@@ -79,6 +79,7 @@ pub use reviewed::{
 mod running;
 mod settings;
 mod styles;
+mod tabs;
 mod ticks;
 mod title;
 pub use across::Across;
@@ -98,6 +99,7 @@ pub use table::{CellBlock, CellsChange, Lines, Shades, TableChange};
 mod unnumbered;
 mod view;
 mod wide;
+pub use tabs::{TAB, with_tabs};
 pub use ticks::with_ticks;
 pub use unnumbered::{UNNUMBERED, unnumbered_rule};
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
@@ -1944,6 +1946,9 @@ impl Document {
     }
 
     fn kind_of_block(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        if kind != BlockKind::Paragraph && self.is_aligned(block) {
+            return self.aligned_to_kind(block, &sign_of(&kind)?);
+        }
         let b = &self.blocks[block];
         let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
@@ -1974,17 +1979,7 @@ impl Document {
     ) -> Result<Patch, EditError> {
         let b = &self.blocks[block];
         let text = &self.src.text()[b.range.clone()];
-        let marker = match kind {
-            BlockKind::Paragraph => String::new(),
-            BlockKind::Heading(level) if (1..=6).contains(&level) => {
-                format!("{} ", "=".repeat(level as usize))
-            }
-            BlockKind::Heading(_) => return Err(EditError::BadLevel),
-            BlockKind::ListItem => "- ".to_string(),
-            BlockKind::TickItem(done) => ticks::sign(done),
-            BlockKind::EnumItem => "+ ".to_string(),
-            _ => return Err(EditError::WrongKind),
-        };
+        let marker = sign_of(&kind)?;
         let mut patch = Patch {
             range: b.range.start..b.range.start + marker_len,
             text: marker,
@@ -2821,7 +2816,11 @@ fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String 
         if escape {
             out.push('\\');
         }
-        out.push(c);
+        match c {
+            // On its own it is a space like any other.
+            '\t' => out.push_str(TAB),
+            c => out.push(c),
+        }
     }
     out
 }
@@ -2839,6 +2838,21 @@ pub(crate) fn mark_at_start(text: &str) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+/// What a block of `kind` starts with.
+fn sign_of(kind: &BlockKind) -> Result<String, EditError> {
+    Ok(match kind {
+        BlockKind::Paragraph => String::new(),
+        BlockKind::Heading(level) if (1..=6).contains(level) => {
+            format!("{} ", "=".repeat(usize::from(*level)))
+        }
+        BlockKind::Heading(_) => return Err(EditError::BadLevel),
+        BlockKind::ListItem => "- ".to_string(),
+        BlockKind::TickItem(done) => ticks::sign(*done),
+        BlockKind::EnumItem => "+ ".to_string(),
+        _ => return Err(EditError::WrongKind),
+    })
 }
 
 /// Whether the locked `code` shapes the whole document and prints nothing.

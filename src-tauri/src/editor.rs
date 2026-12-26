@@ -120,6 +120,11 @@ pub enum Edit {
     StartAfter {
         block: usize,
     },
+    /// The same after words in the middle or to one side, and the paragraph
+    /// goes there too (#438).
+    GoOnSide {
+        block: usize,
+    },
     JoinWithNext {
         block: usize,
     },
@@ -130,6 +135,9 @@ pub enum Edit {
     SetBlockKind {
         block: usize,
         kind: Kind,
+        /// Where the cursor is, in words that come out of the middle.
+        #[serde(default)]
+        at: Option<usize>,
     },
     /// The same for all the blocks from `first` to `last`, which have
     /// `from..to` selected in them.
@@ -578,6 +586,10 @@ pub enum Edit {
     },
     /// Puts what is after `at` in its line at the right (#424).
     InsertToRight {
+        at: usize,
+    },
+    /// Has what is after `at` start at the next stop (#437).
+    InsertTab {
         at: usize,
     },
     /// Puts a contents list at `at` (#199). No title is Typst's own, and an
@@ -1182,6 +1194,7 @@ impl EditorDoc {
         edit: &Edit,
         first: Option<Patch>,
         titled: Option<String>,
+        tabs: bool,
     ) -> Vec<Patch> {
         let title = |d: &Document| d.title_again(titled.as_deref()?);
         let needs = edit.needs();
@@ -1190,7 +1203,7 @@ impl EditorDoc {
             _ => &[],
         };
         let stray = self.doc.stray_labels();
-        if needs.is_empty() && held.is_empty() && stray.is_empty() {
+        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
         let mut doc = self.doc.clone();
@@ -1204,6 +1217,10 @@ impl EditorDoc {
             add(&mut doc, Some(patch));
         }
         add(&mut doc, first);
+        if tabs {
+            let patch = doc.ready_tabs();
+            add(&mut doc, patch);
+        }
         for need in needs {
             let patch = match need {
                 Needs::Index(functions) => doc.import_index(functions),
@@ -1605,6 +1622,7 @@ impl EditorDoc {
             },
             Edit::BreakLine { at } => d.break_line(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
+            Edit::GoOnSide { block } => with_caret(d.go_on_side(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
                 Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
                 made => {
@@ -1613,8 +1631,11 @@ impl EditorDoc {
                 }
             },
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
-            Edit::SetBlockKind { block, kind } => match kind.of_block() {
-                Some(kind) => d.set_block_kind(*block, kind),
+            Edit::SetBlockKind { block, kind, at } => match kind.of_block() {
+                Some(kind) => {
+                    set_caret = at.and_then(|at| d.caret_out_of_side(*block, &kind, at));
+                    d.set_block_kind(*block, kind)
+                }
                 None => d.set_title(*block),
             },
             Edit::SetBlockKinds {
@@ -2079,6 +2100,7 @@ impl EditorDoc {
                 with_caret(d.insert_blanks(*at, *lines), &mut set_caret)
             }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
+            Edit::InsertTab { at } => with_caret(d.insert_tab(*at), &mut set_caret),
             Edit::InsertLine { at } => with_caret(d.insert_line(*at), &mut set_caret),
             Edit::InsertSpace { at, high } => {
                 with_caret(d.insert_space(*at, high), &mut set_caret)
@@ -2374,7 +2396,7 @@ impl EditorDoc {
             _ => None,
         };
         let titled = self.doc.title_in_both();
-        let ticks = self.doc.ticks();
+        let (ticks, tabs) = (self.doc.ticks(), self.doc.tabs());
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         back.moved = moved;
@@ -2414,7 +2436,7 @@ impl EditorDoc {
             _ => None,
         };
         let mut needed: Vec<Change> = self
-            .needed_after(edit, needed, titled)
+            .needed_after(edit, needed, titled, self.doc.tabs() > tabs)
             .into_iter()
             .map(|patch| Change {
                 patch,

@@ -280,3 +280,40 @@ fn the_title_can_stand_in_the_middle() {
     let round = doc.set_side(title, title, Some(quoin_source::Across::Centre), 0);
     assert!(round.is_err());
 }
+
+/// So do the headings of a level, all of them (#438).
+#[test]
+fn the_headings_of_a_level_stand_together() {
+    let mut d = Document::open(
+        "#set text(lang: \"en\")\n\n= One\n\n== Two\n",
+        Config::default(),
+    );
+    let mut set = |name: &str, side: Option<&str>| {
+        let patch = d.set_doc_setting("heading", name, side)?;
+        d.apply_locked(&patch).unwrap();
+        let sides = d
+            .doc_settings()
+            .heading_sides
+            .into_iter()
+            .collect::<Vec<_>>();
+        Ok::<_, quoin_source::EditError>((d.source().to_string(), sides))
+    };
+    let (text, sides) = set("align 2", Some("center")).unwrap();
+    assert_eq!(
+        text,
+        "#set text(lang: \"en\")\n#show heading.where(level: 2): set align(center)\n\n= One\n\n== Two\n"
+    );
+    assert_eq!(sides, [(2, "center".to_string())]);
+    let (_, sides) = set("align 1", Some("right")).unwrap();
+    assert_eq!(sides, [(1, "right".into()), (2, "center".into())]);
+    set("align 1", None).unwrap();
+    assert_eq!(
+        set("align 2", None).unwrap(),
+        (
+            "#set text(lang: \"en\")\n\n= One\n\n== Two\n".into(),
+            vec![]
+        )
+    );
+    assert!(set("align 7", Some("center")).is_err());
+    assert!(set("align 1", Some("top")).is_err());
+}

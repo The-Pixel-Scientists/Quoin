@@ -82,7 +82,7 @@ words and their structure, and leave out most of the page layout. Word and LaTeX
 keep the columns you choose in **Settings**, with what runs across them, and the
 look of a [template](templates.md) as far as each can have it. Words in
 a grid, a box or columns of your own follow one another in reading order, and
-centred words stay centred.
+centred words and headings stay centred. Tabs line words up in all of them.
 
 In Word, a figure or a table with a caption stays on one page with it.
 

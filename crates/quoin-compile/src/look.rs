@@ -2,6 +2,7 @@
 //! spacing and lined-up edges, for the Word and LaTeX exports. What a
 //! template does is in `dress.rs`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use quoin_source::{Config, Document, OwnStyle};
@@ -36,6 +37,8 @@ pub(crate) struct Look {
     pub(crate) title_across: bool,
     /// Where it stands, `left`, `center` or `right`, if not where lines start.
     pub(crate) title_side: Option<String>,
+    /// The same for the headings of each level that say.
+    pub(crate) heading_sides: BTreeMap<u8, String>,
     /// The lines are numbered.
     pub(crate) lines: bool,
     /// The styles the document made for itself.
@@ -174,6 +177,7 @@ impl Look {
             columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
             title_across: document.title_across(),
             title_side: s.title_side,
+            heading_sides: s.heading_sides,
             lines: s.lines.is_some(),
             own: Vec::new(),
             dress: None,
@@ -219,7 +223,14 @@ impl Look {
             }
             let title = line.contains("w:styleId=\"Title\"");
             let mut line = self.worn(line);
-            if let Some(side) = self.title_side.as_ref().filter(|_| title) {
+            let level = (1..=6).find(|n| line.contains(&format!("w:styleId=\"Heading{n}\"")));
+            let side = match title {
+                true => self.title_side.as_ref(),
+                false => level.and_then(|n| self.heading_sides.get(&n)),
+            };
+            if let Some(side) = side {
+                // Words that are justified have their headings at the left.
+                line = line.replacen("<w:jc w:val=\"left\"/>", "", 1);
                 let side = format!("<w:jc w:val=\"{side}\"/></w:pPr>");
                 line = match line.contains("</w:pPr>") {
                     true => line.replacen("</w:pPr>", &side, 1),
@@ -363,7 +374,7 @@ impl Look {
             "\\color{headings}"
         });
         let colour = colour.unwrap_or_default();
-        if !colour.is_empty() || self.heading_font.is_some() {
+        if !colour.is_empty() || self.heading_font.is_some() || !self.heading_sides.is_empty() {
             out.push_str("\\usepackage{sectsty}\n");
         }
         if !colour.is_empty() {
@@ -374,6 +385,26 @@ impl Look {
                 out,
                 "\\ifPDFTeX\\else\\IfFontExistsTF{{{f}}}{{\\newfontfamily\\headingfont{{{f}}}\\allsectionsfont{{{colour}\\headingfont}}}}{{}}\\fi"
             );
+        }
+        // After those for all of them, which it adds to.
+        for (level, side) in &self.heading_sides {
+            let name = match level {
+                1 => "section",
+                2 => "subsection",
+                3 => "subsubsection",
+                4 => "paragraph",
+                _ => "subparagraph",
+            };
+            let way = match side.as_str() {
+                "center" => "\\centering",
+                "right" => "\\raggedleft",
+                _ => "\\raggedright",
+            };
+            let font = match self.heading_font {
+                Some(_) => "\\ifdefined\\headingfont\\headingfont\\fi",
+                None => "",
+            };
+            let _ = writeln!(out, "\\{name}font{{{colour}{font}{way}}}");
         }
         if let Some(ems) = self.line {
             let _ = writeln!(out, "\\linespread{{{:.2}}}", ems / 1.2);

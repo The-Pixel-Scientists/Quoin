@@ -3,6 +3,7 @@
 //! `#set page(..)` and `#set text(..)` rules at the top level, and changing
 //! one rewrites one argument of one rule, or adds the rule after the others.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use serde::Serialize;
@@ -70,6 +71,9 @@ pub struct DocSettings {
     /// start (issue #430).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title_side: Option<String>,
+    /// The same for the headings of each level that say (issue #438).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub heading_sides: BTreeMap<u8, String>,
 }
 
 /// `#show heading: set text(..)`, by the name the form gives that rule.
@@ -94,6 +98,17 @@ const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
 const TITLE_SIDE: (&str, &str) = ("title", "align");
 const TITLE_ALIGN: (&str, &str) = ("show title: set align(", ")");
 const SIDES: [&str; 3] = ["left", "center", "right"];
+
+/// The side of every heading of a level, by the name the form gives it.
+const HEADING_SIDES: [&str; 6] = [
+    "align 1", "align 2", "align 3", "align 4", "align 5", "align 6",
+];
+
+/// What the rule for the headings of `level` starts with, as that for the
+/// title does.
+fn heading_align(level: u8) -> String {
+    format!("show heading.where(level: {level}): set align(")
+}
 
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
@@ -256,8 +271,13 @@ impl Document {
 
     /// Where the rule is that sets the side of the title, and which it is.
     fn title_side(&self) -> Option<(Range<usize>, &'static str)> {
+        self.side_by(TITLE_ALIGN.0)
+    }
+
+    /// Where the rule is that starts with `open`, and the side it sets.
+    fn side_by(&self, open: &str) -> Option<(Range<usize>, &'static str)> {
         self.show_rule(|text| {
-            let side = text.strip_prefix(TITLE_ALIGN.0)?;
+            let side = text.strip_prefix(open)?;
             let side = side.strip_suffix(TITLE_ALIGN.1)?.trim();
             SIDES.into_iter().find(|s| *s == side)
         })
@@ -286,11 +306,20 @@ impl Document {
 
     /// Patch to set the title to `side`, or back to where lines start.
     fn set_title_side(&self, side: Option<&str>) -> Result<Patch, EditError> {
-        if side.is_some_and(|s| !SIDES.contains(&s)) || !self.title_names_typsts() {
+        if !self.title_names_typsts() {
             return Err(EditError::WrongKind);
         }
-        let rule = |side: &str| format!("#{}{side}{}", TITLE_ALIGN.0, TITLE_ALIGN.1);
-        Ok(match (side, self.title_side()) {
+        self.set_side_by(TITLE_ALIGN.0, side)
+    }
+
+    /// Patch to have the rule that starts with `open` set `side`, or to take
+    /// it out.
+    fn set_side_by(&self, open: &str, side: Option<&str>) -> Result<Patch, EditError> {
+        if side.is_some_and(|s| !SIDES.contains(&s)) {
+            return Err(EditError::WrongKind);
+        }
+        let rule = |side: &str| format!("#{open}{side}{}", TITLE_ALIGN.1);
+        Ok(match (side, self.side_by(open)) {
             (Some(side), None) => self.settings_patch(rule(side) + "\n"),
             (Some(side), Some((range, _))) => Patch {
                 range,
@@ -308,6 +337,9 @@ impl Document {
         let mut d = DocSettings {
             chapters: self.chapters().is_some(),
             title_side: self.title_side().map(|(_, side)| side.into()),
+            heading_sides: (1..=6)
+                .filter_map(|n| Some((n, self.side_by(&heading_align(n))?.1.into())))
+                .collect(),
             ..DocSettings::default()
         };
         for rule in self.top_rules() {
@@ -366,6 +398,10 @@ impl Document {
         name: &str,
         value: Option<&str>,
     ) -> Result<Patch, EditError> {
+        let level = HEADING_SIDES.iter().position(|n| *n == name);
+        if let Some(level) = level.filter(|_| func == "heading") {
+            return self.set_side_by(&heading_align(level as u8 + 1), value);
+        }
         if !ALLOWED.contains(&(func, name)) {
             return Err(EditError::WrongKind);
         }

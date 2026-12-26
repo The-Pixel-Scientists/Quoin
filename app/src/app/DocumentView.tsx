@@ -63,7 +63,7 @@ import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import { HANGING, PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, CellBlock, CellPlace, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { BlockKind, CellBlock, CellPlace, ChosenKind, Citation, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, Side, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -283,7 +283,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [place, setPlace] = useState<Place | null>(null);
   /** What the cursor is on when the kind menu has no entry for it. */
   const [thing, setThing] = useState('Other');
-  const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
+  const block: BlockKind | null = place?.role === 'block' || place?.frame?.side ? place.kind : null;
   /** What the kind menu shows. */
   const kind = place?.role === 'block' && place.title ? 'title' : kindId(place?.promptLevel ? { type: 'heading', level: place.promptLevel } : block);
   // A template puts the title where it goes, and a chapter has a heading.
@@ -388,6 +388,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
   const [wordsAdded, setWordsAdded] = useState(0);
   /** The document's language, which a chapter leaves to the main file. */
+  const headingSides = useMemo(() => ({ ...rest?.main?.settings?.headingSides, ...shown?.view.settings?.headingSides }), [rest?.main?.settings?.headingSides, shown?.view.settings?.headingSides]);
   const written = languageOf(shown?.view.settings) ?? languageOf(rest?.main?.settings);
   /** The side that lines do not start on. */
   const far = isFromRight(written) ? 'left' : 'right';
@@ -701,10 +702,21 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const left = first === undefined ? '' : ` Not in it: “${first}”${more.length > 0 ? ` and ${more.length} more` : ''}, which ${more.length > 0 ? 'are' : 'is'} no number.`;
     say(`${sum.text} is the sum of ${sum.count === 1 ? 'one number' : `${sum.count} numbers`}.${left}`);
   };
+  const putSide = (side: Side) => {
+    pane.current?.toggleSide(side);
+    const like = block?.type === 'heading' ? (shown?.view.blocks.filter((b) => b.kind.type === 'heading' && b.kind.level === block.level).length ?? 0) : 0;
+    if (like > 1) say(`All ${like} headings of this level go there, so that they look alike.`);
+  };
   const putAtRight = useCallback(() => {
     const sel = cursor();
     // Selected words are the ones to go there.
     if (sel) void pane.current?.apply({ op: 'insertToRight', at: sel.from });
+    pane.current?.focus();
+  }, [cursor]);
+  const putTab = useCallback(() => {
+    const sel = cursor();
+    // Selected words are the ones to line up.
+    if (sel) void pane.current?.apply({ op: 'insertTab', at: sel.from });
     pane.current?.focus();
   }, [cursor]);
   const putAtFoot = useCallback(() => {
@@ -1632,7 +1644,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     ...(['center', far] as const).map(
       (side) =>
         onBar(side === 'center' ? side : 'right') && { id: side, group: 'Paragraph', fold: 12, node: (
-            <Button variant="quiet" aria-pressed={place?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : `Set the paragraph on the ${side}, or back`}>
+            <Button variant="quiet" aria-pressed={place?.side === side} onClick={() => putSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : `Set the paragraph on the ${side}, or back`}>
               {side === 'center' ? 'Centre' : side === 'left' ? 'Left' : 'Right'}
             </Button>
           ) },
@@ -1795,9 +1807,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')],
       ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
-      ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
-      [`Set the paragraph on the ${far}`, 'align', () => pane.current?.toggleSide(far)],
-      place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => pane.current?.toggleSide(place.side!)],
+      ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
+      [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
+      place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => putSide(place.side!)],
       backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
@@ -1821,6 +1833,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
+      ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between justify push far edge same line cv exam', putAtRight],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
@@ -2291,7 +2304,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

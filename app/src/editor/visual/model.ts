@@ -293,7 +293,12 @@ export interface DocSettings {
   chapters?: boolean;
   /** Where the title stands, if not where lines start (issue #430). */
   titleSide?: Side;
+  /** The same for the headings of each level that say (issue #438). */
+  headingSides?: HeadingSides;
 }
+
+/** Where the headings of a level stand, by that level. */
+export type HeadingSides = Partial<Record<number, Side>>;
 
 /** Whether the first line of a paragraph starts further in: `1.5em`, or `(amount: 1.5em, all: true)`. */
 export const isIndented = (indent: string | undefined) => /[1-9]/.test(indent ?? '');
@@ -402,9 +407,11 @@ export type Edit =
   | { op: 'breakLine'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */
   | { op: 'startAfter'; block: number }
+  /** The same after words in the middle or to one side, and the paragraph goes there too. */
+  | { op: 'goOnSide'; block: number }
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
-  | { op: 'setBlockKind'; block: number; kind: ChosenKind }
+  | { op: 'setBlockKind'; block: number; kind: ChosenKind; /** Where the cursor is, in words that come out of the middle. */ at?: number }
   /** The same for all the blocks from `first` to `last`, with `from` to `to` selected in them. */
   | { op: 'setBlockKinds'; first: number; last: number; kind: ChosenKind; from: number; to: number }
   | { op: 'setNumbered'; block: number; on: boolean }
@@ -460,6 +467,8 @@ export type Edit =
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
   | { op: 'insertBlanks'; at: number; lines: number }
   | { op: 'insertToRight'; at: number }
+  /** What follows starts at the next stop (issue #437). */
+  | { op: 'insertTab'; at: number }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -1066,6 +1075,8 @@ export interface Built {
   pictures: Picture[];
   /** The template's slots, in its order. */
   slots: readonly Slot[];
+  /** Where this file says that its headings stand. */
+  headingSides: HeadingSides;
 }
 
 const encoder = new TextEncoder();
@@ -1820,8 +1831,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         continue;
       }
       // A paragraph break inside a frame shows as a mark; other spacing that
-      // is not plain text (a line end after a call) has nothing to show.
-      if (i.type === 'text' && !i.exact && i.text.trim() === '') {
+      // is not plain text (a line end after a call) has nothing to show. A tab
+      // and a space that keeps a line together are there on purpose (issue #437).
+      if (i.type === 'text' && !i.exact && !/^[\t\u00a0]$/.test(i.text) && i.text.trim() === '') {
         if (!/\n[ \t]*\n/.test(i.text)) {
           // A space, or a line end inside a paragraph, reads as one space.
           // Show it, so a space typed at the end of a paragraph stays put
@@ -2112,7 +2124,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true, blank: { start: end, end }, keep: true });
   }
   placed.set(view, pictures);
-  return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures, slots: view.slots ?? [] };
+  return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures, slots: view.slots ?? [], headingSides: view.settings?.headingSides ?? {} };
 }
 
 /** The pictures of each view that has been built. */

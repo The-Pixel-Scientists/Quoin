@@ -1388,6 +1388,12 @@ impl Writer<'_> {
                         p.stop(Stop::Gap);
                         return;
                     }
+                    "span" if rules::is_tab(el) => {
+                        let p = self.paragraph();
+                        p.xml.push_str("<w:r><w:tab/></w:r>");
+                        p.last = None;
+                        return;
+                    }
                     "span" if let Some(entry) = index::entry(el) => {
                         if !self.in_contents {
                             let p = self.paragraph();

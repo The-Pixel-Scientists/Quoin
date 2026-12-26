@@ -463,3 +463,17 @@ fn a_line_round_the_page_is_still_there() {
         assert_eq!(back.frame, Some(frame), "{word}");
     }
 }
+
+#[test]
+fn headings_in_the_middle_stay_there() {
+    let text = "#show heading.where(level: 1): set align(center)\n\n#title[Menu]\n\n= To start\n\nSoup.\n\n== Hot\n\n= After\n";
+    let imported = by_way_of(&ExportFormat::Docx, text);
+    let rules = imported
+        .main
+        .lines()
+        .filter(|l| l.contains("set align(center)"));
+    assert_eq!(
+        rules.collect::<Vec<_>>(),
+        ["#show heading.where(level: 1): set align(center)"]
+    );
+}

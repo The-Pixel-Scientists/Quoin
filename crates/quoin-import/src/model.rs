@@ -2,6 +2,8 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
+use std::collections::BTreeMap;
+
 use quoin_source::{BLANK, Entry, Lines, Running, Shades, StyleLook, TO_RIGHT};
 
 pub use crate::headings::Pattern;
@@ -37,6 +39,8 @@ pub struct Doc {
     pub pattern: Option<Pattern>,
     /// The title stands in the middle.
     pub centred_title: bool,
+    /// The levels of heading that do not stand where lines start.
+    pub heading_sides: BTreeMap<u8, Align>,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     pub equations: Equations,
@@ -439,6 +443,8 @@ pub enum Inline {
     Coloured(String, Vec<Inline>),
     Picture(Picture),
     LineBreak,
+    /// What follows starts at the next stop.
+    Tab,
     /// The name that references have for the numbered item it is in.
     Name(String),
 }
@@ -560,6 +566,49 @@ pub fn settle_gaps(runs: &mut [Inline]) {
     }
 }
 
+/// Has the tabs in `runs` be spaces where nothing comes after them, and the
+/// only one before its first words, which sets in the first line.
+pub fn settle_tabs(runs: &mut [Inline]) {
+    fn each(runs: &mut [Inline], see: &mut impl FnMut(&mut Inline)) {
+        for run in runs {
+            match run {
+                Inline::Marked(_, body)
+                | Inline::Coloured(_, body)
+                | Inline::Link { body, .. }
+                | Inline::Jump { body, .. }
+                | Inline::Styled { body, .. } => each(body, see),
+                run => see(run),
+            }
+        }
+    }
+    let (mut before, mut open, mut words) = (0, 0, false);
+    let mut tabs = 0;
+    each(runs, &mut |run| match run {
+        Inline::Tab => {
+            tabs += 1;
+            open += 1;
+        }
+        Inline::Text(t) if t.trim().is_empty() => {}
+        Inline::Name(_) | Inline::LineBreak => {}
+        _ => {
+            if !std::mem::replace(&mut words, true) {
+                before = open;
+            }
+            open = 0;
+        }
+    });
+    let kept = usize::from(before == 1)..tabs - open;
+    let mut n = 0;
+    each(runs, &mut |run| {
+        if *run == Inline::Tab {
+            if !kept.contains(&n) {
+                *run = Inline::Text(" ".into());
+            }
+            n += 1;
+        }
+    });
+}
+
 /// The signs for a box to tick, the first of which is not ticked.
 pub const BOXES: [char; 3] = ['☐', '☑', '☒'];
 
@@ -587,6 +636,9 @@ pub fn take_box(runs: &mut Vec<Inline>) -> Option<bool> {
         Inline::Text(words) if !rest.is_empty() => *words = rest,
         _ if rest.is_empty() => {
             runs.remove(0);
+            while runs.first() == Some(&Inline::Tab) {
+                runs.remove(0);
+            }
             if let Some(Inline::Text(words)) = runs.first_mut() {
                 *words = words.trim_start().to_string();
             }
@@ -615,7 +667,7 @@ fn push_plain(inlines: &[Inline], out: &mut String) {
             | Inline::Jump { body, .. }
             | Inline::Styled { body, .. } => push_plain(body, out),
             Inline::Picture(p) => out.push_str(&p.alt),
-            Inline::LineBreak => out.push(' '),
+            Inline::LineBreak | Inline::Tab => out.push(' '),
             Inline::Footnote { .. }
             | Inline::FootnoteAgain(_)
             | Inline::Call(_)

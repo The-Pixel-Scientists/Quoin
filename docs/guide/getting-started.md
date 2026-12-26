@@ -66,6 +66,11 @@ they will in the finished document.
   rest of the line at the right**. What comes next is at the right of the line. For words
   that are there already, select the ones to move first. Do it twice in one line for some
   at the left, in the middle and at the right. Backspace takes it away.
+- To line words up under each other, such as the times of a programme and what happens
+  then, press Tab between them. What follows starts at the next of a row of places
+  half an inch apart, as in Word, and **Pages** shows exactly where. Press Tab again for
+  the place after that. Backspace takes a tab away. For more than a few lines, or words
+  that need a second line, a table with no lines does it better.
 - For empty space down the page, press Ctrl+K and type `space`. **Add empty space** takes
   a number of lines or centimetres, or all that the page has left, which puts what
   follows at the foot of the page. **Put what comes next at the foot of the page** does
@@ -105,7 +110,9 @@ they will in the finished document.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
 - **Centre** and **Right** set the paragraph you are in, or all you have selected, in
-  the middle or on the right. Choose the same one again to put it back.
+  the middle or on the right. Choose the same one again to put it back. Enter goes on
+  there, and Enter again on the empty line goes back to the left. In a heading they
+  move all the headings of that level, so that they look alike.
 - **Contents** adds a table of contents, with the title and the depth of heading
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
@@ -257,8 +264,8 @@ they will in the finished document.
   Backspace to bring it back out. It gets a number, a bullet or a box to match the
   items it is among then. In a table, Tab and Shift+Tab go from cell to
   cell. At the end of one of a template's slots, Tab goes to the next, as in a
-  form. Anywhere else, Tab moves on from the page to the buttons; type to carry
-  on where you were.
+  form. After words in a paragraph it lines up what comes next. To move on from the
+  page to the buttons, press Escape and then Tab; type to carry on where you were.
 - F6 goes to the next part of the window: the files, the buttons, the writing and
   each panel. Shift+F6 goes to the one before. Each part remembers where you were.
 - Ctrl+Z takes back the last thing you typed, up to where you last paused, or

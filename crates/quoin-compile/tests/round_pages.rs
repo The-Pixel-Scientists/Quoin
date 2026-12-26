@@ -79,3 +79,33 @@ fn the_title_stands_where_it_does_on_the_pages() {
     assert!(line("h1 { font").contains("text-align: center"), "{page}");
     assert!(!line("h2 { font").contains("text-align"));
 }
+
+/// The same for the headings of a level (#438).
+#[test]
+fn headings_stand_where_they_do_on_the_pages() {
+    let text = "#show heading.where(level: 1): set align(center)\n#set par(justify: true)\n\n#title[Menu]\n\n= To start\n\nSoup.\n\n== Hot\n";
+    let word = export_of(text, &ExportFormat::Docx, "word/styles.xml");
+    let style = |id: &str| {
+        let line = word
+            .lines()
+            .find(|l| l.contains(&format!("w:styleId=\"{id}\"")));
+        line.unwrap().to_string()
+    };
+    let first = style("Heading1");
+    assert!(
+        first.contains("<w:jc w:val=\"center\"/></w:pPr>"),
+        "{first}"
+    );
+    assert_eq!(first.matches("<w:jc ").count(), 1, "{first}");
+    assert!(!style("Heading2").contains("center"));
+    let page = export_of(text, &ExportFormat::Html, "");
+    let line = |name: &str| page.lines().find(|l| l.trim().starts_with(name)).unwrap();
+    assert!(line("h2 { font").contains("text-align: center"), "{page}");
+    assert!(!line("h1 { font").contains("text-align"));
+    assert!(!line("h3 { font").contains("text-align"));
+    let tex = export_of(text, &ExportFormat::Latex, "main.tex");
+    assert!(
+        tex.contains("\\usepackage{sectsty}\n\\sectionfont{\\centering}"),
+        "{tex}"
+    );
+}

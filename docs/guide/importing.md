@@ -25,9 +25,9 @@ These come across:
   start with one of Word's check boxes, and lists with boxes for bullets, become a
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are, and
   the lines that a form has to write on are still that long. Words that a tab puts at
-  the right of a line, such as dates in a CV, are still there. Four or more empty
-  paragraphs in a row become as much empty space
-  Captions can have names of their own, such as "Map 1"
+  the right of a line, such as dates in a CV, are still there, and so are tabs between
+  words. Four or more empty paragraphs in a row become as much empty space. Captions
+  can have names of their own, such as "Map 1"
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead
 - pictures, with their alt text, and those that stand side by side in a table of

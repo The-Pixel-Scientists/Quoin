@@ -24,7 +24,7 @@ mod table;
 mod tabs;
 mod template;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
 use quoin_source::{Frame, Running, StyleLook};
@@ -130,6 +130,7 @@ fn read_with(
         labels: HashMap::new(),
         equations: equations::Counted::default(),
         centred_title: false,
+        heading_sides: BTreeMap::new(),
         title_across: false,
         works,
         signs,
@@ -137,6 +138,7 @@ fn read_with(
         sections: Vec::new(),
         text_width: tabs::text_width(body),
         tabs: Default::default(),
+        keeps_tabs: false,
         size: Page::default().size,
         from_right: letters::from_right(language.as_deref()),
         english: language.as_ref().is_none_or(|l| l.starts_with("en")),
@@ -348,12 +350,16 @@ struct Word<'a> {
     text_width: i64,
     /// The paragraph last looked at for its tabs, and what those are for.
     tabs: (Option<NodeId>, HashMap<NodeId, tabs::Tab>),
+    /// Whether what is read now lines words up with them.
+    keeps_tabs: bool,
     /// The document's paper.
     size: PageSize,
     /// The label that what each bookmark is on got.
     labels: HashMap<String, (String, Target)>,
     equations: equations::Counted,
     centred_title: bool,
+    /// Where the headings of each level stand, when all of it do.
+    heading_sides: BTreeMap<u8, Option<Align>>,
     /// The title is in a section with one column, over those of the rest.
     title_across: bool,
     /// The document is in a language that runs from the right.
@@ -684,6 +690,8 @@ impl Word<'_> {
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
         doc.centred_title = self.centred_title;
+        let sides = std::mem::take(&mut self.heading_sides).into_iter();
+        doc.heading_sides = sides.filter_map(|(level, a)| Some((level, a?))).collect();
         doc.page.title_across = self.title_across;
         title_by_its_words(doc);
         // Only the first title is one.

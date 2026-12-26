@@ -182,6 +182,8 @@ struct Writer<'a> {
     for_index: String,
     /// Inside the document's title, whose footnotes are LaTeX's thanks.
     in_title: bool,
+    /// In words set in the middle or to one side, where nothing lines up.
+    to_a_side: bool,
     /// Inside a figure, a table or underlined words, which lose footnotes:
     /// they wait here until after it.
     floating: bool,
@@ -192,6 +194,9 @@ struct Writer<'a> {
     /// is being written.
     sideways: [bool; 2],
 }
+
+/// Has what follows start at the next stop, with the package `tabto`.
+const TO_STOP: &str = "\\tab{}";
 
 /// The paragraphs in `el`, or all of it where it has none.
 fn lines_of(el: &HtmlElement) -> Vec<&HtmlElement> {
@@ -1018,7 +1023,9 @@ impl<'a> Writer<'a> {
                 };
                 self.paragraph_break();
                 let _ = writeln!(self.out, "\\begin{{{env}}}");
+                let outside = std::mem::replace(&mut self.to_a_side, true);
                 self.children(el);
+                self.to_a_side = outside;
                 let trimmed = self.out.trim_end().len();
                 self.out.truncate(trimmed);
                 let _ = write!(self.out, "\n\\end{{{env}}}");
@@ -1238,6 +1245,15 @@ impl<'a> Writer<'a> {
                         self.out.push_str(match at_start {
                             true => "\\hspace*{\\fill}",
                             false => "\\hfill{}",
+                        });
+                    }
+                    "span" if rules::is_tab(el) => {
+                        let apart =
+                            self.in_heading || self.in_contents || self.in_title || self.to_a_side;
+                        let stops = !(apart || self.in_cell || self.in_figure || self.floating);
+                        self.out.push_str(match stops {
+                            true => TO_STOP,
+                            false => "\\quad{}",
                         });
                     }
                     // A line up to the side of the text. The rule with no
@@ -1631,6 +1647,16 @@ impl<'a> Writer<'a> {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
             }
+        }
+        if self.out.contains(TO_STOP) {
+            let stops: Vec<String> = (1..=12)
+                .map(|n| format!("{:.2}cm", f64::from(n) * rules::STOP))
+                .collect();
+            let _ = writeln!(
+                tex,
+                "\\usepackage{{tabto}}\n\\TabPositions{{{}}}",
+                stops.join(",")
+            );
         }
         if self.out.contains(",alt={") {
             tex.push_str(ALT_TEXT);

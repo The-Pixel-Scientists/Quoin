@@ -198,6 +198,51 @@ impl Document {
         Ok((Patch { range, text }, caret))
     }
 
+    /// Patch for Return at the end of the words that `block` sets to one
+    /// side: another paragraph like it goes under it (issue #438). With where
+    /// its words go.
+    pub fn go_on_side(&self, block: usize) -> Result<(Patch, usize), EditError> {
+        let words = self.aligned(block).ok_or(EditError::WrongKind)?.words;
+        let start = self.blocks[block].range.start;
+        let open = self.source()[start..words.start].trim_end();
+        let (mut patch, line) = self.start_after(block)?;
+        // The empty line is there already.
+        if patch.text.is_empty() {
+            patch.range = line..line;
+        }
+        patch
+            .text
+            .insert_str(line - patch.range.start, &format!("{open}]"));
+        Ok((patch, line + open.len()))
+    }
+
+    /// Patch to make words set to one side a heading or an item, which are not
+    /// in an `#align`: moving a section, and the numbers, go by the headings
+    /// at the start of a line.
+    pub(crate) fn aligned_to_kind(&self, block: usize, sign: &str) -> Result<Patch, EditError> {
+        let b = &self.blocks[block].range;
+        let held = self.aligned(block).ok_or(EditError::WrongKind)?;
+        let (words, _) = self.words_held(block).ok_or(EditError::WrongKind)?;
+        let s = self.source();
+        let words = match s[words.clone()].contains('\n') {
+            true => self.on_one_line(words)?,
+            false => s[words].to_string(),
+        };
+        Ok(Patch {
+            range: b.start..b.start + s[b.clone()].trim_end().len(),
+            text: format!("{sign}{words}{}", &s[held.label]),
+        })
+    }
+
+    /// Where the place `at` in words set to one side is once they are of
+    /// `kind`.
+    pub fn caret_out_of_side(&self, block: usize, kind: &BlockKind, at: usize) -> Option<usize> {
+        let words = self.aligned(block)?.words;
+        let sign = crate::sign_of(kind).ok()?;
+        let within = at.clamp(words.start, words.end) - words.start;
+        Some(self.blocks[block].range.start + sign.len() + within)
+    }
+
     /// Patch to start a paragraph set to `side` on the empty line at `at`,
     /// with where its words go.
     pub fn start_side(&self, at: usize, side: Across) -> Result<(Patch, usize), EditError> {

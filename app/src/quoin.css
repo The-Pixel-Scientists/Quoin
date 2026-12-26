@@ -172,6 +172,27 @@
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
+  /* 1.27 cm in type of 11 points, as on the pages (#437). */
+  tab-size: 3.27em;
+}
+/* Where the document says that the headings of a level stand (#438). */
+.q-visual h1:not(.q-title) {
+  text-align: var(--h1-side, start);
+}
+.q-visual h2:not(.q-title) {
+  text-align: var(--h2-side, start);
+}
+.q-visual h3:not(.q-title) {
+  text-align: var(--h3-side, start);
+}
+.q-visual h4:not(.q-title) {
+  text-align: var(--h4-side, start);
+}
+.q-visual h5:not(.q-title) {
+  text-align: var(--h5-side, start);
+}
+.q-visual h6:not(.q-title) {
+  text-align: var(--h6-side, start);
 }
 .q-visual .q-block {
   margin-block: 0 0.75em;

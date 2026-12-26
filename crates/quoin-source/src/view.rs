@@ -572,10 +572,10 @@ impl Walker<'_> {
                 }
                 let t = n.leaf_text();
                 let exact = !t.contains(['\n', '\r']);
-                let shown = if exact {
-                    t.to_string()
-                } else {
-                    " ".to_string()
+                let shown = match exact {
+                    // One that is no more than a space in Typst.
+                    true => t.replace("\t", " ").into(),
+                    false => " ".to_string(),
                 };
                 self.text(shown, range, exact, marks, out)
             }

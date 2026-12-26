@@ -96,8 +96,9 @@ describe('slots in the visual editor', () => {
     const at = () => ref.current!.selection()!.from;
     const tab = (shiftKey = false) => fireEvent.keyDown(box, { key: 'Tab', shiftKey });
     const body = view.source.indexOf('Background');
-    // From the middle of the words it leaves them, as it does elsewhere.
+    // From the middle of the words it leaves them after Escape, as it does elsewhere.
     act(() => ref.current!.reveal(view.source.indexOf('Harbour') + 3));
+    fireEvent.keyDown(box, { key: 'Escape' });
     expect(tab()).toBe(true);
     act(() => ref.current!.reveal(blank));
     expect(tab()).toBe(false);
@@ -153,7 +154,7 @@ describe('slots in the visual editor', () => {
       const blank = words[words.length - 1] === '';
       const here = { index: 0, kind: { type: 'paragraph' }, role: 'block', pmFrom: blank ? at : at - 1, pmTo: at, runs: [], editable: true, ...(blank ? { blank: { start: 7, end: 9 }, keep: words.length === 1 } : {}) } as unknown as BlockMap;
       const slots = [{ name, kind }, { name: 'photo', kind: 'picture' }, { name: 'body', kind: 'text' }] as Slot[];
-      return pastLine(EditorState.create({ doc, selection: TextSelection.create(doc, at) }), { doc, blocks: [here], pictures: [], slots });
+      return pastLine(EditorState.create({ doc, selection: TextSelection.create(doc, at) }), { doc, blocks: [here], pictures: [], slots, headingSides: {} });
     };
     const body = { op: 'openSlot', name: 'body' };
     // A slot for a picture is no place to write.

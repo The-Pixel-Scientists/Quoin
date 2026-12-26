@@ -104,3 +104,64 @@ fn one_starts_on_an_empty_line() {
     assert_eq!(&doc.source()[..caret], "One.\n\n#align(right)[");
     assert!(doc.source()[caret..].starts_with(']'));
 }
+
+/// `source`, whose `|` is the cursor, once `edit` has changed the block there.
+fn done(
+    source: &str,
+    edit: impl Fn(&Document, usize) -> Result<(quoin_source::Patch, usize), EditError>,
+) -> String {
+    let at = source.find('|').expect("a cursor");
+    let mut doc = Document::open(source.replacen('|', "", 1), Config::default());
+    let block = doc.blocks().iter().position(|b| b.range.contains(&at));
+    let (patch, caret) = edit(&doc, block.unwrap()).unwrap();
+    doc.apply(&patch).unwrap();
+    let mut text = doc.source().to_string();
+    text.insert(caret, '|');
+    text
+}
+
+#[test]
+fn return_goes_on_in_the_middle() {
+    let next = |source: &str| done(source, |d, block| d.go_on_side(block));
+    assert_eq!(
+        next("#align(center)[One.|]\n\nTwo.\n"),
+        "#align(center)[One.]\n\n#align(center)[|]\n\nTwo.\n"
+    );
+    assert_eq!(
+        next("#align(right)[\n  One.\n\n  Two.|\n] <a>"),
+        "#align(right)[\n  One.\n\n  Two.\n] <a>\n\n#align(right)[|]\n"
+    );
+    // An empty line is there already.
+    assert_eq!(
+        next("#align(center)[One.|]\n\n\n\nTwo.\n"),
+        "#align(center)[One.]\n\n#align(center)[|]\n\nTwo.\n"
+    );
+}
+
+#[test]
+fn words_in_the_middle_can_be_a_heading() {
+    let kind = |source: &str, kind: BlockKind| {
+        let at = source.find('|').unwrap();
+        let made = |d: &Document, b| {
+            let caret = d.caret_out_of_side(b, &kind, at).unwrap();
+            Ok((d.set_block_kind(b, kind.clone())?, caret))
+        };
+        done(source, made)
+    };
+    let heading = BlockKind::Heading(2);
+    assert_eq!(
+        kind("#align(center)[Pro|gramme] <p>\n\nMore.\n", heading.clone()),
+        "== Pro|gramme <p>\n\nMore.\n"
+    );
+    assert_eq!(
+        kind("#align(right)[\n  O|ne\n  line\n]\n", heading),
+        "== O|ne line\n"
+    );
+    assert_eq!(
+        kind("#align(center)[Te|a]\n", BlockKind::ListItem),
+        "- Te|a\n"
+    );
+    // Two paragraphs are no heading.
+    let two = Document::open("#align(center)[One\n\nTwo]\n", Config::default());
+    assert!(two.set_block_kind(0, BlockKind::Heading(1)).is_err());
+}
