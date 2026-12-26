@@ -451,6 +451,7 @@ export type Edit =
   | { op: 'insertPicture'; at: number; path: string; alt: string; /** Where the page reads the alt text instead, so that it follows the picture (issue #286). */ altFrom?: DataItem; caption: string }
   /** Places for `people` to sign, with a line after each of `words` (issue #417). */
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
+  | { op: 'insertBlanks'; at: number; lines: number }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -711,15 +712,16 @@ export function drawEquationIn(el: HTMLElement, drawn: EquationDrawing) {
   svg.style.verticalAlign = `${-drawn.below}em`;
 }
 
-/** An equation as the pages show it (issue #291). A copy of it holds its source, as `toDOM` has it. */
+/** An equation, or a table or code in an item, as the pages show it (issues #291, #423). A copy of it holds its source, as `toDOM` has it. */
 export function drawnEquation(chip: PMNode): HTMLElement {
   const { drawn, label, target, title, ownLine, number } = chip.attrs as { drawn: EquationDrawing; label: string; target: string | null; title: string | null; ownLine: boolean; number: string | null };
   const el = document.createElement('span');
-  el.className = `q-chip q-chip-math q-drawn${ownLine ? ' q-own-line' : ''}`;
+  const { kind, words } = chip.attrs as { kind: string; words: string | null };
+  el.className = `q-chip q-chip-math q-drawn${ownLine ? ' q-own-line' : ''}${kind === 'math' ? '' : ' q-drawn-piece'}`;
   el.contentEditable = 'false';
   el.title = title ?? label;
   el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', number ? `${target ?? label} ${number}` : (target ?? label));
+  el.setAttribute('aria-label', number ? `${target ?? label} ${number}` : (target ?? words ?? label));
   if (number) el.dataset['number'] = number;
   drawEquationIn(el, drawn);
   return el;
@@ -1091,6 +1093,13 @@ function citationChip(key: string, c: Citation | undefined, words: string | unde
   return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}), ...(note ? { note } : {}) };
 }
 
+/** An empty box with a line under it, up to the side of the page: something to write an answer on (issue #423). */
+function isBlank(i: Inline): boolean {
+  if (i.type !== 'call' || i.name !== 'box') return false;
+  const said = (name: string) => i.args?.find((a) => a.type === 'value' && a.name === name) as { source: string } | undefined;
+  return (i.args ?? []).every((a) => a.name !== null) && /^\d*\.?\d*fr$/.test(said('width')?.source.trim() ?? '') && /^\(\s*bottom:[^,]*,?\s*\)$/.test(said('stroke')?.source.trim() ?? '');
+}
+
 /** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
 function referenceChip(target: string, written: string, words: string | undefined, ctx?: ChipContext) {
   const t = ctx?.targets.get(target);
@@ -1138,6 +1147,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const says = entry.type === 'glossary' ? `In the glossary: ${entry.word}, ${entry.meaning}` : `In the index as ${entry.word}${entry.under ? `, under ${entry.under}` : ''}`;
         return { label, kind: 'entry', note: JSON.stringify(entry), title: `${says}${/[.?!…]$/.test(says) ? '' : '.'} Click to change it.` };
       }
+      if (isBlank(i)) return { label: '', kind: 'blank', title: 'A line to write on, up to the side of the page. To take it out, click it and press Delete.' };
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
       // How Quoin writes a reference that touches a word.
       const after = i.args?.find((a) => a.name === 'supplement');
@@ -1760,7 +1770,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const width = named(call.args, 'width');
     return shows(pic, { width: width?.type === 'value' ? width.source.trim() : null, stands: 'left', fixed: true, onLine: true }, { within: true }, 'shot');
   };
-  const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
+  const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = [], block?: BlockKind) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
     for (const [n, i] of inlines.entries()) {
@@ -1813,7 +1823,17 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, ...(i.exact ? { exactText: i.text } : {}) });
         at += i.text.length;
       } else {
-        const { label, kind, title, target, words, note, drawn, ownLine } = chipLabel(i, ctx);
+        const said = chipLabel(i, ctx);
+        const { label, kind: is, title, target, note } = said;
+        const source = block ? standsIn(block, inlines, n, (r) => new TextDecoder().decode(raw.subarray(r.start, r.end))) : null;
+        const piece = source === null ? null : ctx.equations.get(source);
+        const drawn = piece ?? said.drawn;
+        const ownLine = piece ? true : said.ownLine;
+        // What a screen reader says for one that is drawn.
+        const words = piece && i.type === 'call' ? `${label}: ${wordsOf([i])}` : said.words;
+        // Words after it on the same line need room of their own.
+        const next = inlines.slice(n + 1).find((o) => o.type !== 'text' || o.text.trim() !== '');
+        const kind = is === 'blank' && next && next.type !== 'linebreak' ? 'blank-short' : is;
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
         content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false, number: ownLine ? numbered(i.range.start) : null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
@@ -2043,7 +2063,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const styled = b.style || b.prompt ? paragraphBody(b) : null;
     const prompt = b.prompt === true && styled !== null;
     const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
-    const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
+    const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1, [], b.kind);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
     const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: markerOf(b.kind), number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
@@ -2417,6 +2437,28 @@ export function bibliographyCall(view: EditorView): { call: SourceRange; style: 
     }
   }
   return null;
+}
+
+/** What the pages lay out as a block, drawn in the writing where it stands in an item. */
+const DRAWN = new Set(['align', 'block', 'data-chart', 'data-table', 'figure', 'grid', 'line', 'quote', 'rect', 'stack', 'table']);
+
+/** The source of `i` when it stands on its own in the item `b` and is drawn as the pages have it (issue #423). */
+function standsIn(kind: BlockKind, inlines: Inline[], n: number, source: (range: SourceRange) => string): string | null {
+  if (!['list_item', 'enum_item', 'tick_item'].includes(kind.type)) return null;
+  const i = inlines[n]!;
+  if (!(i.type === 'raw' ? i.block : i.type === 'call' && DRAWN.has(i.name))) return null;
+  // A picture has a place of its own.
+  const shown = figureIn([i]);
+  if (shown && isPicture(shown)) return null;
+  const apart = (o: Inline | undefined) => o === undefined || (o.type === 'text' && /^\s*\n/.test(o.text)) || o.type === 'label';
+  return apart(inlines[n - 1]) && apart(inlines[n + 1]) ? source(i.range) : null;
+}
+
+/** The sources of what stands on its own in the items of a view. */
+export function piecesIn(view: EditorView): string[] {
+  const raw = new TextEncoder().encode(view.source);
+  const source = (r: SourceRange) => new TextDecoder().decode(raw.subarray(r.start, r.end));
+  return view.blocks.flatMap((b) => b.inlines.flatMap((_, n) => standsIn(b.kind, b.inlines, n, source) ?? []));
 }
 
 /** Every equation in a view, those in notes, captions and cells too. */

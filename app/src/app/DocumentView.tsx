@@ -27,7 +27,7 @@ import { hold } from '../editor/visual/copied.ts';
 import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
-import { PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
+import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
@@ -646,7 +646,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing'; at: number; path: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -689,7 +689,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
   const add = useCallback(
-    async (kind: 'picture' | 'table' | 'signing') => {
+    async (kind: 'picture' | 'table' | 'signing' | 'blanks') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
@@ -1773,6 +1773,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
+      ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
@@ -2159,6 +2160,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <BlanksDialog open={adding?.kind === 'blanks'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <SigningDialog open={adding?.kind === 'signing'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />

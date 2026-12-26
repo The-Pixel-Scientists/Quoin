@@ -562,6 +562,12 @@ pub enum Edit {
         people: Vec<String>,
         words: Vec<String>,
     },
+    /// Puts `lines` to write an answer on at `at`: one after the words there,
+    /// and more under them (#423).
+    InsertBlanks {
+        at: usize,
+        lines: usize,
+    },
     /// Puts a contents list at `at` (#199). No title is Typst's own, and an
     /// empty one is none.
     InsertContents {
@@ -2019,6 +2025,13 @@ impl EditorDoc {
             Edit::InsertEntry { at, entry } => d.insert_entry(*at, entry),
             Edit::SetEntry { from, to, entry } => d.set_entry(*from..*to, entry),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
+            Edit::InsertBlanks { at, lines } => {
+                if !(1..=quoin_source::MOST_BLANKS).contains(lines) {
+                    let most = quoin_source::MOST_BLANKS;
+                    return Err(format!("Add 1 to {most} lines at a time."));
+                }
+                with_caret(d.insert_blanks(*at, *lines), &mut set_caret)
+            }
             Edit::InsertLine { at } => with_caret(d.insert_line(*at), &mut set_caret),
             Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
             // The window's command turns it into the next (chapters.rs).

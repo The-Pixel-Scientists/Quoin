@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::{Entry, Lines, Running, Shades, StyleLook};
+use quoin_source::{BLANK, Entry, Lines, Running, Shades, StyleLook};
 
 pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
@@ -355,7 +355,7 @@ pub enum Inline {
         body: Vec<Block>,
     },
     FootnoteAgain(String),
-    /// A call in Typst that prints nothing where it stands, with no `#`. None
+    /// A call in Typst that prints no words where it stands, with no `#`. None
     /// of it is taken from a file.
     Call(String),
     /// "Figure 2" and the like, written by Typst from the label.
@@ -444,6 +444,15 @@ pub fn index_mark(levels: &[String]) -> Option<Inline> {
         }
     };
     entry.to_call().map(Inline::Call)
+}
+
+/// Puts a line to write on at the end of `runs`, up to the side of the page.
+/// Tabs one after the other make one such line.
+pub fn push_blank(runs: &mut Vec<Inline>) {
+    let blank = Inline::Call(BLANK.into());
+    if runs.last() != Some(&blank) {
+        runs.push(blank);
+    }
 }
 
 /// The signs for a box to tick, the first of which is not ticked.

@@ -115,7 +115,9 @@ impl Document {
     pub(crate) fn tick_typed(&self, block: &Block, at: usize) -> Option<Patch> {
         let start = match block.kind {
             BlockKind::Paragraph => block.range.start,
-            BlockKind::ListItem => self.words_from(block),
+            BlockKind::ListItem | BlockKind::EnumItem | BlockKind::TickItem(_) => {
+                self.words_from(block)
+            }
             _ => return None,
         };
         let typed = self.source().get(start..at)?.replace('\\', "");

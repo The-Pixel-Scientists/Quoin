@@ -67,7 +67,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         toprule midrule bottomrule endhead endfirsthead endfoot endlastfoot arraybackslash \
         makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \
-        globalcolor nobreak hrulefill dotfill startcolumn";
+        globalcolor nobreak startcolumn";
     const ONE: &str = "vspace hspace hypersetup linespread \
         selectlanguage enlargethispage hyphenation markright glossary stepcounter \
         refstepcounter usetikzlibrary captionsetup sisetup lstset setstretch pgfplotsset \

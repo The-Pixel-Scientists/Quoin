@@ -48,6 +48,7 @@ use crate::maths;
 use crate::numbers::Form;
 use crate::own_styles;
 use crate::remarks::{self, Remark, Remarks};
+use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::turns::{self, Paper, Turn};
 
@@ -342,6 +343,10 @@ pub(crate) struct Paragraph {
     inside: usize,
     /// Bookmarks at its start, and the box to tick.
     marks: String,
+    /// How many blanks to the side of the page its last line has, and the
+    /// most that any before it has.
+    blanks: usize,
+    most_blanks: usize,
     pub(crate) xml: String,
     /// The run properties of the last run, so text in the same style joins it.
     pub(crate) last: Option<String>,
@@ -503,6 +508,8 @@ impl Writer<'_> {
             last: None,
             flush: false,
             boxed: None,
+            blanks: 0,
+            most_blanks: 0,
             inside: self.lists.len(),
         });
     }
@@ -546,7 +553,14 @@ impl Writer<'_> {
         let named = p.style.map(str::to_owned).or(own);
         let keep = self.keep && !self.in_note;
         let on_top = std::mem::take(&mut self.on_top);
-        if on_top || named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() || keep
+        let blanks = p.blanks.max(p.most_blanks);
+        if on_top
+            || named.is_some()
+            || p.number.is_some()
+            || p.new_page
+            || p.side.is_some()
+            || keep
+            || blanks > 0
         {
             self.body.push_str("<w:pPr>");
             if let Some(style) = named {
@@ -565,6 +579,19 @@ impl Writer<'_> {
                     level.min(8),
                     num
                 );
+            }
+            if blanks > 0 {
+                // They share a line evenly, as they do on the pages.
+                let all = self.text_width();
+                self.body.push_str("<w:tabs>");
+                for n in 1..=blanks {
+                    let _ = write!(
+                        self.body,
+                        "<w:tab w:val=\"right\" w:leader=\"underscore\" w:pos=\"{}\"/>",
+                        all * n / blanks
+                    );
+                }
+                self.body.push_str("</w:tabs>");
             }
             if on_top {
                 self.body.push_str("<w:spacing w:before=\"0\"/>");
@@ -1281,6 +1308,18 @@ impl Writer<'_> {
                         p.last = None;
                         return;
                     }
+                    // A tab with a line before it, up to the side of the text.
+                    "span" if let Some(high) = rules::fills(el) => {
+                        let size = (high.clamp(8.0, 72.0) * 2.0).round();
+                        let p = self.paragraph();
+                        let _ = write!(
+                            p.xml,
+                            "<w:r><w:rPr><w:sz w:val=\"{size}\"/></w:rPr><w:tab/></w:r>"
+                        );
+                        p.last = None;
+                        p.blanks += 1;
+                        return;
+                    }
                     "span" if let Some(entry) = index::entry(el) => {
                         if !self.in_contents {
                             let p = self.paragraph();
@@ -1305,6 +1344,7 @@ impl Writer<'_> {
                         let p = self.paragraph();
                         p.xml.push_str("<w:r><w:br/></w:r>");
                         p.last = None;
+                        p.most_blanks = p.most_blanks.max(std::mem::take(&mut p.blanks));
                         return;
                     }
                     "img" => {
@@ -1372,6 +1412,8 @@ impl Writer<'_> {
                 last: None,
                 flush: false,
                 boxed: None,
+                blanks: 0,
+                most_blanks: 0,
                 inside: 0,
             });
             self.inlines(el, style);

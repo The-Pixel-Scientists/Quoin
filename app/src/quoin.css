@@ -407,6 +407,14 @@
   margin-block: 0.5em;
   text-align: center;
 }
+/* A table or code in an item of a list (issue #423), at the size of the words. */
+.q-visual .q-chip.q-drawn.q-own-line.q-drawn-piece {
+  text-align: start;
+}
+.q-visual .q-drawn-piece svg {
+  font-size: 1em;
+  height: auto;
+}
 /* The number that the pages print at its side. */
 .q-visual .q-own-line[data-number] {
   position: relative;
@@ -1005,6 +1013,32 @@
 .q-visual .q-chip-linebreak::after {
   content: '\A';
   white-space: pre;
+}
+/* A line to write on (issue #423). It is as wide as the whole line and takes
+   up no room, so that it starts after the words, and the end is cut off. */
+.q-visual .q-chip-blank,
+.q-visual .q-chip-blank-short {
+  width: 10em;
+  /* No higher than the words, or the number of an item would stand above them. */
+  height: 1.1em;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: 1em;
+}
+.q-visual .q-chip-blank {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0 -100%;
+}
+.q-visual :has(> .q-chip-blank) {
+  clip-path: inset(-1em 0 -1em -5em);
+}
+.q-visual :has(> .q-chip-blank):dir(rtl) {
+  clip-path: inset(-1em -5em -1em 0);
 }
 /* So does the next paragraph, with the space there is between two. */
 .q-visual .q-chip-parbreak {

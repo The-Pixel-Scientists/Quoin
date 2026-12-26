@@ -61,6 +61,10 @@ fn brackets_typed_at_the_start_make_a_box() {
     for typed in ["\\[\\]|", "\\[ \\]|", "[ ]|"] {
         assert_eq!(space(&format!("{typed}Tea\n")).unwrap(), "- ☐ Tea\n");
         assert_eq!(space(&format!("- {typed}Tea\n")).unwrap(), "- ☐ Tea\n");
+        // An answer under a question, which starts as a number (#423).
+        let asked = space(&format!("+ Why?\n  + {typed}Tea\n")).unwrap();
+        assert_eq!(asked, "+ Why?\n  - ☐ Tea\n");
+        assert_eq!(space(&format!("- ☐ {typed}Tea\n")).unwrap(), "- ☐ Tea\n");
     }
     assert_eq!(space("\\[x\\]|\n").unwrap(), "- ☑ \n");
     assert_eq!(space("Tea \\[\\]|\n"), None);

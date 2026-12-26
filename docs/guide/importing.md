@@ -23,7 +23,8 @@ These come across:
 
 - the title, headings, lists, tables, captions, cross-references and links. Lines that
   start with one of Word's check boxes, and lists with boxes for bullets, become a
-  list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are.
+  list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are, and
+  the lines that a form has to write on are still that long.
   Captions can have names of their own, such as "Map 1"
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead

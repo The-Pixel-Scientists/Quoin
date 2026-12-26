@@ -59,3 +59,26 @@ fn what_the_file_defines_is_known() {
     assert!(draw(&files, "parts/one.typ", &["$v$ "])[0].is_some());
     assert!(draw(&files, "parts/one.typ", &["$vv$"])[0].is_none());
 }
+
+#[test]
+fn what_stands_in_an_item_is_drawn_as_the_pages_have_it() {
+    let main = "#set page(width: 1cm)\n#set text(size: 20pt)\n#show table.cell.where(y: 0): set text(fill: red)\n#show figure.where(kind: table): it => panic()\n#let two = 2\n\nWords.";
+    let drawn = draw(
+        &[("main.typ", main)],
+        "main.typ",
+        &[
+            "#table(columns: (1fr, two * 1fr), [A], [B])",
+            "```sh\nquoin --version\n```",
+            "#figure(table([A]), caption: [Ports])",
+            "#quote(block: true)[See @nothing]",
+            "$x$",
+        ],
+    );
+    let table = drawn[0].as_ref().unwrap();
+    assert!(table.svg.contains("#ff4136"), "its rules hold");
+    // As wide as the words are, at their size.
+    assert!((39.0..41.0).contains(&table.width) && table.height < 4.0);
+    assert!(drawn[1].is_some() && drawn[2].is_some());
+    assert!(drawn[3].is_none(), "it points out of what is drawn");
+    assert!(drawn[4].as_ref().unwrap().width < 1.0);
+}
