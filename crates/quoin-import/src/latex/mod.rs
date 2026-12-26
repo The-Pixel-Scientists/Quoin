@@ -654,7 +654,7 @@ impl Reader<'_> {
             "includegraphics" | "includesvg" => self.picture(),
             "epsfbox" | "epsfig" | "plotone" => {
                 let name = self.input.group();
-                self.show_picture(&name, None);
+                self.show_picture(&name, String::new(), None);
             }
             "caption" | "captionof" => {
                 // Only in a figure, which reads its own.
@@ -2438,7 +2438,10 @@ impl Reader<'_> {
         // The older way has the picture's corners in brackets.
         self.input.option();
         let name = self.input.group();
-        let width = settings(&options)
+        let options = settings(&options);
+        let alt = options.iter().find(|(k, _)| k == "alt");
+        let alt = alt.map_or(String::new(), |(_, words)| self.words(words));
+        let width = options
             .iter()
             .find(|(k, _)| k == "width")
             .and_then(|(_, v)| {
@@ -2459,10 +2462,10 @@ impl Reader<'_> {
                 Width::Cm(w) => (0.1..100.0).contains(w),
                 Width::Percent(w) => (1.0..=200.0).contains(w),
             });
-        self.show_picture(&name, width);
+        self.show_picture(&name, alt, width);
     }
 
-    fn show_picture(&mut self, name: &str, width: Option<Width>) {
+    fn show_picture(&mut self, name: &str, alt: String, width: Option<Width>) {
         if !self.body {
             return;
         }
@@ -2483,11 +2486,7 @@ impl Reader<'_> {
                 };
                 found = true;
                 if let Some(path) = self.pictures.add(&path, bytes) {
-                    self.push(Inline::Picture(Picture {
-                        path,
-                        alt: String::new(),
-                        width,
-                    }));
+                    self.push(Inline::Picture(Picture { path, alt, width }));
                     return;
                 }
             }

@@ -557,7 +557,7 @@ fn every_text_export_gets_the_chart_as_a_picture_with_its_alt_text() {
     let zip = c.export(&ExportFormat::Latex).unwrap().remove(0);
     let tex = String::from_utf8(part(&zip, "main.tex")).unwrap();
     assert!(
-        tex.contains("{pictures/picture1.png}% The North East leads."),
+        tex.contains(",alt={The North East leads.}]{pictures/picture1.png}"),
         "{tex}"
     );
     assert!(tex.contains("\\caption{"), "{tex}");

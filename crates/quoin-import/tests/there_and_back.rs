@@ -59,6 +59,34 @@ fn tables_have_the_same_lines_and_colours() {
 }
 
 #[test]
+fn pictures_stay_in_their_steps() {
+    // #420.
+    let text = "+ Open\n\n  #image(\"a.svg\", alt: \"A\", width: 4cm)\n+ Choose\n\n  Then wait\n\n  - Early\n\n    #image(\"a.svg\", alt: \"A\", width: 2cm)\n  - Late\n+ Pay\n\n  #figure(\n    image(\"a.svg\", alt: \"A\", width: 4cm),\n    caption: [Paid],\n  )";
+    let back = words(&there_and_back(text));
+    let file = back.split('"').nth(1).unwrap();
+    assert_eq!(back.replace(file, "a.svg"), text);
+}
+
+#[test]
+fn pictures_stay_in_their_cells() {
+    // #420.
+    let text = "#table(\n  columns: (1fr, 1fr),\n  [Ada], [#image(\"a.svg\", alt: \"A\", width: 4cm)],\n  [Bea], [Low\n\n    #image(\"a.svg\", alt: \"A\", width: 2cm)],\n)";
+    let text = text.replace("\"A\"", "\"Low {tide, 4]\"");
+    let back = words(&there_and_back(&text));
+    assert!(back.contains("[Ada], [#image("), "{back}");
+    assert!(back.contains("Low\n\n    #image("), "{back}");
+    for width in ["width: 4cm", "width: 2cm"] {
+        let picture = format!("alt: \"Low {{tide, 4]\", {width})");
+        assert!(back.contains(&picture), "no {picture} in {back}");
+    }
+    let from_latex = words(&by_way_of(&ExportFormat::Latex, &text));
+    // A centimetre is 28.35 points, and LaTeX's points are a little smaller.
+    let from_latex = from_latex.replace("3.99cm", "4cm").replace("1.99cm", "2cm");
+    let columns = |text: &str| text.replace("columns: (1fr, 1fr)", "columns: 2");
+    assert_eq!(from_latex, columns(&back));
+}
+
+#[test]
 fn citations_are_still_citations() {
     let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);

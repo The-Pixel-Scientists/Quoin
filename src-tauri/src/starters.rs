@@ -1061,6 +1061,7 @@ mod tests {
                         "#show: ",
                         "#show link: ",
                         "#show table: ",
+                        "#show table.cell: ",
                         "#show figure.where(kind: table): ",
                         "#import \"template/",
                     ]

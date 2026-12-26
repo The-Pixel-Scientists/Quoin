@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -275,8 +275,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // A template puts the title where it goes, and a chapter has a heading.
   const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
   /** The picture that is being changed, and what of it. */
-  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' | 'crop' } | null>(null);
-  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' | 'crop' = 'alt') => {
+  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' | 'crop' | 'caption' } | null>(null);
+  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' | 'crop' | 'caption' = 'alt') => {
     // The dialog gives the focus back to the writing: the picture's own buttons are new ones once it has changed.
     pane.current?.reveal(picture.call.start);
     setAlt({ picture, at });
@@ -2192,7 +2192,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           apply={applySetting}
         />
       )}
-      <ChangePictureDialog picture={altFor && altFor.at !== 'crop' ? altFor.picture : null} at={altFor?.at === 'size' ? 'size' : 'alt'} apply={changePicture} onClose={() => setAlt(null)} />
+      <ChangePictureDialog picture={altFor?.at === 'alt' || altFor?.at === 'size' ? altFor.picture : null} at={altFor?.at === 'size' ? 'size' : 'alt'} apply={changePicture} onClose={() => setAlt(null)} />
+      <CaptionDialog picture={altFor?.at === 'caption' ? altFor.picture : null} apply={changePicture} onClose={() => setAlt(null)} />
       <CropDialog picture={altFor?.at === 'crop' ? altFor.picture : null} url={cropped && 'url' in cropped ? cropped.url : undefined} file={file} backend={backend} apply={changePicture} onClose={() => setAlt(null)} />
       <LockedDrawer
         source={lockedText}

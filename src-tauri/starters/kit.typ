@@ -200,6 +200,8 @@
   }
   set figure(gap: 0.9em)
   set table(stroke: (x, y) => (top: if y <= 1 { 0.7pt + colour(look, "headings") }, bottom: 0.4pt + colour(look, "rule")), inset: (x: 0.6em, y: 0.5em))
+  // A table stands in the middle of the page, and its words at the left.
+  show table.cell: set align(start)
   show table: it => if it.children.any(c => c.func() == table.header) {
     show table.cell.where(y: 0): set text(font: heads, weight: "bold")
     it

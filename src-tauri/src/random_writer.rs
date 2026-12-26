@@ -24,6 +24,7 @@ const DOCUMENTS: &[&str] = &[
     "#set heading(numbering: \"1.\")\n#show <unnumbered>: set heading(numbering: none)\n\n= Thanks *all* <unnumbered>\n\nOne two.\nThree.\n\n= Head\n\n- An item\n\n== Notes <unnumbered>\n\nLast @h.\n\n= More <h>\n",
     "Before.\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.png\"),\n    caption: [Low *w*],\n  ) <low>],\n  [#figure(image(\"b.png\"), caption: [High])],\n)\n\n#figure(image(\"c.png\"), caption: [Slack])\n\n#image(\"d.png\")\n\nSee @low.\n",
     "To do:\n\n- ☐ Tea *and* milk\n- ☑ Bread\n  - ☐ Brown\n- ☐ \n\nAfter.\n\n- Plain\n- ☐ Mixed\n",
+    "Steps:\n\n+ One *b*\n\n  #figure(\n    image(\"a.png\"),\n    numbering: none,\n  )\n+ Two #image(\"b.png\")\n  - Deep\n\n    #figure(image(\"c.png\"), caption: [Low])\n+ #image(\"d.png\")\n+ Three\n\n  More of it\n\nAfter.\n\n#table(columns: 2, [A #image(\"a.png\")], [])\n",
 ];
 
 /// A template's prompts (#363). They have no letters, which a key may take.
@@ -358,8 +359,23 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             keeps = dice.upto(3) > 0;
             edits = vec![match keeps {
                 true => Edit::AddCaption { from, to },
-                false => Edit::TakeCaption { from, to },
+                false if dice.upto(2) == 0 => Edit::TakeCaption { from, to },
+                false => Edit::SetCaption {
+                    from,
+                    to,
+                    text: "- What it] shows".into(),
+                },
             }];
+        }
+        if dice.upto(12) == 0 {
+            edits = vec![Edit::InsertPicture {
+                at,
+                path: "a.png".into(),
+                alt: String::new(),
+                alt_from: None,
+                caption: String::new(),
+            }];
+            keeps = true;
         }
         if !view.sections.is_empty() && dice.upto(10) == 0 {
             let block = dice.of(&view.sections).block;

@@ -681,6 +681,42 @@ fn captions_join_their_pictures_and_tables() {
 }
 
 #[test]
+fn pictures_between_steps_are_in_them() {
+    // #420. Word counts on past a picture, whether it is under the words in the
+    // same paragraph or in one of its own.
+    let set_in = r#"<w:pPr><w:ind w:left="720"/></w:pPr>"#;
+    let shown = |settings: &str| format!("<w:p>{settings}{}</w:p>", picture("pic", "The quay"));
+    let under = format!("<w:r><w:br/></w:r>{}</w:p>", picture("pic", "The quay"));
+    let caption = p(
+        "Caption",
+        &[t("Figure "), field("SEQ Figure", &t("1")), t(": Tide")].concat(),
+    );
+    let (text, notes) = body(
+        &[
+            item(1, 0, "Open").replace("</w:p>", &under),
+            item(1, 0, "Choose"),
+            shown(""),
+            caption,
+            item(1, 0, "Pay"),
+            shown(set_in),
+            p("Normal", &t("Done.")),
+            item(2, 0, "Boat"),
+            shown(""),
+            item(2, 0, "Sail"),
+        ]
+        .concat(),
+    );
+    let image = "image(\"assets/quay.png\", alt: \"The quay\", width: 5cm)";
+    assert_eq!(
+        text,
+        format!(
+            "+ Open\n\n  #{image}\n+ Choose\n\n  #figure(\n    {image},\n    caption: [Tide],\n  )\n+ Pay\n\n  #{image}\n\nDone.\n\n- Boat\n\n#{image}\n\n- Sail"
+        )
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
 fn a_box_of_one_cell_is_no_table() {
     let boxed = |settings: &str, inside: &str| {
         format!("<w:tbl><w:tblPr>{settings}</w:tblPr><w:tr><w:tc>{inside}</w:tc></w:tr></w:tbl>")

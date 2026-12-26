@@ -638,6 +638,35 @@
 .q-visual .q-picture-shown[data-stands='right'] > img {
   margin-right: 0;
 }
+/* One among words, such as in a step, is on lines of its own (issue #420). */
+.q-visual .q-shot {
+  margin: 0.4em 0;
+}
+/* What can be done with one on the line is in Find anything, and Enter asks for its alt text. */
+.q-visual .q-shot-within {
+  display: inline-block;
+  margin: 0;
+  vertical-align: baseline;
+}
+.q-visual .q-shot-within > :is(.q-picture-alt, .q-picture-action) {
+  display: none;
+}
+.q-visual .q-shot-within > .q-picture-shown {
+  padding: 0;
+  background: none;
+}
+.q-visual .q-shot-caption {
+  flex: 1 0 100%;
+  text-align: center;
+}
+.q-visual .q-cell .q-shot {
+  font-size: 0.8em;
+  font-weight: normal;
+}
+.q-visual .q-cell .q-shot .q-picture-shown {
+  padding: 0;
+  background: none;
+}
 .q-visual .q-picture-file {
   font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
   font-weight: 600;
@@ -977,8 +1006,15 @@
   content: '\A';
   white-space: pre;
 }
+/* So does the next paragraph, with the space there is between two. */
 .q-visual .q-chip-parbreak {
-  font-family: inherit;
+  display: block;
+  height: 0.6em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  overflow: hidden;
 }
 
 /* Spelling (issue #22): a wavy line that survives forced colours. */

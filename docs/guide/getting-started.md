@@ -209,6 +209,12 @@ they will in the finished document.
   own: the whole picture stays in the document's folder, and **Crop** can show it again.
   If there is something in it that nobody should see, take the whole one out of the
   folder before you send that. Drawings in SVG and PDF cannot be cropped.
+- In a list, a picture goes in the item you are in, under its words, and the numbers go
+  on after it: press Enter for the next step, or write on for more words in the same one.
+  In a table it goes in the cell. **Change caption** beside its alt text opens a box
+  to write the caption in.
+- A small picture on a line of words, as Word files often have, is chosen with a click.
+  Enter then asks for its alt text, and Ctrl+K has its size and crop.
 - Two to four pictures or charts can stand side by side, each with its own caption
   and number. Add them one under the other, then choose **Put beside the one above**
   on the lower one. **Move left** changes the order and **Take out of the row** puts

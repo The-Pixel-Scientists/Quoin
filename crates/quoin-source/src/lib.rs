@@ -31,6 +31,7 @@ pub use find::Counts;
 mod frame_looks;
 pub use frame_looks::{Border, Colour, FramePicture, Holds, Look};
 mod frames;
+mod steps;
 mod stories;
 pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod held;
@@ -674,7 +675,11 @@ impl Document {
     /// Patch to insert plain text at byte `at`, escaped so it reads as
     /// text and nothing else.
     pub fn insert_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
-        Ok(self.apart_from_code(self.insert_plain(at, text)?))
+        let made = self.insert_plain(at, text)?;
+        Ok(match self.under_figure(at, text) {
+            Some(under) => under,
+            None => self.apart_from_code(made),
+        })
     }
 
     /// What `text`, typed at `at`, makes of the signs before it: a space

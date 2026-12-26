@@ -15,7 +15,7 @@ const PNG: &[u8] = &[
 ];
 
 /// How links and heading rows look, which every import says.
-const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
+const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table.cell: set align(start)\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
 
 fn body(main: &str) -> &str {
     let (_, rest) = main

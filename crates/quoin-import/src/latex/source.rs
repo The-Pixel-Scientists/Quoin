@@ -459,13 +459,14 @@ pub fn split(text: &str, at_rows: bool) -> Vec<String> {
 
 /// `key=value` settings, as options have them.
 pub fn settings(text: &str) -> Vec<(String, String)> {
-    let mut depth = 0;
+    let (mut depth, mut escaped) = (0, false);
     text.split(|c| {
         match c {
-            '{' => depth += 1,
-            '}' => depth -= 1,
+            '{' if !escaped => depth += 1,
+            '}' if !escaped => depth -= 1,
             _ => {}
         }
+        escaped = c == '\\' && !escaped;
         c == ',' && depth == 0
     })
     .map(|part| {

@@ -96,6 +96,11 @@ pub(crate) fn is_block(el: &HtmlElement) -> bool {
     BLOCK_TAGS.contains(&tag(el).as_str())
 }
 
+/// Whether the picture `img` has a line of its own, apart from the words.
+pub(crate) fn is_on_its_own(img: &HtmlElement) -> bool {
+    attr(img, "style").is_some_and(|s| s.contains("display: block"))
+}
+
 pub(crate) fn find_title(el: &HtmlElement) -> Option<String> {
     el.children.iter().find_map(|c| match c {
         HtmlNode::Element(e) if tag(e) == "title" => Some(text_of(e)),

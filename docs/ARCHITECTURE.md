@@ -406,6 +406,13 @@ Both are written in the document in plain Typst, so it is the same without Quoin
 export does not call such functions, so `quoin-compile/src/numbers.rs` works the numbers
 out there, for web pages, EPUB, Word and LaTeX alike.
 
+## Pictures among words
+
+A picture in an item of a list is a paragraph of that item, set in under its words
+(`quoin-source/src/steps.rs`), as Typst needs for the numbers to go on after it. The
+writing view shows it as a `shot`: a node among the words of the item or the cell, with
+its range in the source like a chip has. A picture in a `box` stays on its line.
+
 ## Lines and colours of tables
 
 Each choice in **Lines and shading** is one short `stroke:` or `fill:` value

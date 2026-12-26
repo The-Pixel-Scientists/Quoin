@@ -9,7 +9,7 @@ use typst::syntax::Span;
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElement, HtmlNode, attr as names};
 use typst_layout::PagedDocument;
 
-use crate::dom::{attr, tag};
+use crate::dom::{attr, data_uri, pixel_size, tag};
 use crate::laid_out;
 
 /// A width as it was written.
@@ -43,6 +43,25 @@ pub(crate) fn wide(img: &HtmlElement) -> Option<Wide> {
         return read(share).map(|n| Wide::Share(n / 100.0));
     }
     read(value.strip_suffix("pt")?).map(Wide::Points)
+}
+
+/// How wide the widest picture in `el` wants to be, in points. One that does
+/// not say, and whose file is no photo, wants all there is.
+pub(crate) fn widest(el: &HtmlElement) -> Option<f64> {
+    if tag(el) == "img" {
+        return Some(match wide(el) {
+            Some(Wide::Points(points)) => points,
+            Some(Wide::Share(_)) => f64::INFINITY,
+            None => (attr(el, "src").and_then(data_uri))
+                .and_then(|(ext, bytes)| pixel_size(ext, &bytes))
+                .map_or(f64::INFINITY, |(w, _)| f64::from(w) * 0.75),
+        });
+    }
+    let inside = el.children.iter().filter_map(|c| match c {
+        HtmlNode::Element(e) => widest(e),
+        _ => None,
+    });
+    inside.max_by(f64::total_cmp)
 }
 
 /// Gives each picture with no width of its own the one it has on the pages,

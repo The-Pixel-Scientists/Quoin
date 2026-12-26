@@ -316,6 +316,13 @@ pub enum Edit {
         from: usize,
         to: usize,
     },
+    /// Gives the picture whose call is at `from..to` the caption `text`, or
+    /// none when that is empty (issue #420).
+    SetCaption {
+        from: usize,
+        to: usize,
+        text: String,
+    },
     /// Has the pictures side by side in `block` share one caption, or gives
     /// each its own again (issue #373).
     OneCaption {
@@ -829,6 +836,7 @@ const NOT_CUT: &str = "Nothing was cut. Quoin could not paste all of it again fr
 
 /// Said once its words are in instead.
 const ONLY_WORDS: &str = "Only the words went in. Pictures, live data and pieces of Typst go between paragraphs, not in a heading, a list or a table.";
+const NEEDS_CAPTION: &str = "Something in the text points at this by its number, so it needs its caption. Take that reference out first.";
 const OF_ANOTHER: &str = "Only the words went in. The rest needs something that is in the file it came from and not in this one.";
 
 /// The functions of Quoin's own Typst files that an edit uses.
@@ -1871,9 +1879,11 @@ impl EditorDoc {
                 with_caret(d.add_caption(range(*from, *to)), &mut set_caret)
             }
             Edit::TakeCaption { from, to } => match d.take_caption(range(*from, *to)) {
-                Err(EditError::Referred) => {
-                    return Err("Something in the text points at this by its number, so it needs its caption. Take that reference out first.".into());
-                }
+                Err(EditError::Referred) => return Err(NEEDS_CAPTION.into()),
+                made => made,
+            },
+            Edit::SetCaption { from, to, text } => match d.set_caption(range(*from, *to), text) {
+                Err(EditError::Referred) => return Err(NEEDS_CAPTION.into()),
                 made => made,
             },
             Edit::OneCaption { block, on } => match d.one_caption(*block, *on) {
@@ -1949,12 +1959,16 @@ impl EditorDoc {
                     Some(from) => quoin_source::described_picture_markup(path, from, caption),
                     None => quoin_source::picture_markup(path, alt, caption),
                 };
-                let made = d.insert_block(*at, &markup).and_then(|p| {
-                    match d.past_picture_slot(*at, &p) {
-                        Some(caret) => Ok((p, caret)),
-                        None => d.insert_and_go_on(*at, p),
-                    }
-                });
+                let among = d.insert_in_item(*at, &markup);
+                let made = match among.or_else(|| d.insert_in_cell(*at, &markup)) {
+                    Some(made) => Ok(made),
+                    None => d.insert_block(*at, &markup).and_then(|p| {
+                        match d.past_picture_slot(*at, &p) {
+                            Some(caret) => Ok((p, caret)),
+                            None => d.insert_and_go_on(*at, p),
+                        }
+                    }),
+                };
                 with_caret(made, &mut set_caret)
             }
             Edit::InsertTable {
@@ -2260,6 +2274,7 @@ impl EditorDoc {
                 | Edit::ChangeRow { .. }
                 | Edit::AddCaption { .. }
                 | Edit::TakeCaption { .. }
+                | Edit::SetCaption { .. }
                 | Edit::OneCaption { .. }
                 | Edit::SetNumbered { .. }
                 | Edit::SignHeading { .. }
@@ -4418,6 +4433,42 @@ mod tests {
         assert!(v.source.contains(yellow), "{}", v.source);
         edit(&mut doc, Edit::Undo);
         assert_eq!(edit(&mut doc, Edit::Undo).source, table);
+    }
+
+    #[test]
+    fn a_picture_goes_in_the_step_or_the_cell_with_the_cursor() {
+        // #420.
+        let mut doc = EditorDoc::open("+ Open\n+ Pay\n\n#table(columns: 2, [Boat], [])\n", None);
+        let picture = |at: usize| Edit::InsertPicture {
+            at,
+            path: "a.png".into(),
+            alt: "A".into(),
+            alt_from: None,
+            caption: String::new(),
+        };
+        let v = doc.edit(&picture(5)).unwrap();
+        let step =
+            "+ Open\n\n  #figure(\n    image(\"/a.png\", alt: \"A\"),\n    numbering: none,\n  )";
+        assert_eq!(v.caret, Some(step.len()));
+        assert!(
+            v.source.starts_with(&format!("{step}\n+ Pay\n")),
+            "{}",
+            v.source
+        );
+        let cell = v.source.find("[])").unwrap() + 1;
+        let v = doc.edit(&picture(cell)).unwrap();
+        let end = "[Boat], [#image(\"/a.png\", alt: \"A\", width: 4cm)])\n";
+        assert!(v.source.ends_with(end), "{}", v.source);
+        let from = v.source.find("image(").unwrap();
+        let text = "What you see".to_string();
+        let to = from + "image(\"/a.png\", alt: \"A\")".len();
+        let v = doc.edit(&Edit::SetCaption { from, to, text }).unwrap();
+        assert!(
+            v.source
+                .contains("    caption: [What you see],\n  )\n+ Pay"),
+            "{}",
+            v.source
+        );
     }
 
     #[test]
