@@ -13,7 +13,8 @@ rust-version = "1.88"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# A fault in one edit is held where it happens (steady.rs in src-tauri).
+panic = "unwind"
 strip = true
 
 # Optimised like a release but quicker to build, for CI's speed checks.
@@ -21,5 +22,4 @@ strip = true
 inherits = "release"
 lto = false
 codegen-units = 16
-panic = "unwind"
 strip = false

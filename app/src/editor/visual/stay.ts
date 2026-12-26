@@ -25,7 +25,9 @@ const staying: NodeViewConstructor = (node): NodeView => {
     drawn = next;
     return true;
   };
-  return contentDOM ? { dom, contentDOM, update } : { dom, update };
+  // A table has other widths while an edge of a column is dragged.
+  const ignoreMutation: NodeView['ignoreMutation'] = (m) => m.type === 'attributes' && m.target === dom;
+  return contentDOM ? { dom, contentDOM, update, ...(node.type.name === 'table' ? { ignoreMutation } : {}) } : { dom, update };
 };
 
 /** Only nodes that draw nothing of their place. */

@@ -308,7 +308,7 @@ fn the_authors_are_named_once() {
 #[test]
 fn pages_on_their_side_and_cells_that_reach_down() {
     let (tex, _) = made(
-        "Up.\n#set page(flipped: true)\n#table(columns: 2, table.cell(rowspan: 2)[a], [b], [c], table.cell(rowspan: 3)[d], [e])\n",
+        "Up.\n#set page(flipped: true)\n#table(columns: (1fr, 1fr), table.cell(rowspan: 2)[a], [b], [c], table.cell(rowspan: 3)[d], [e])\n",
     );
     has(
         &tex,

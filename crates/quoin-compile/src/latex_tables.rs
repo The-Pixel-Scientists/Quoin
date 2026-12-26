@@ -4,9 +4,9 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use typst_html::HtmlElement;
+use typst_html::{HtmlElement, HtmlNode};
 
-use crate::dom::{Placed, text_of};
+use crate::dom::{Placed, tag, text_of};
 use crate::sizes;
 use crate::table_look::{self, Edges, Width};
 
@@ -16,6 +16,8 @@ const ROOM: f64 = 450.0;
 const SHORT: usize = 28;
 /// So does a picture of up to this many points.
 const PICTURE: f64 = 150.0;
+/// The letters across a table that surely fits on the page as it is.
+const ACROSS: usize = 60;
 
 pub(crate) struct Table {
     /// Whether there is a line over each place, from the top one to the one
@@ -24,6 +26,8 @@ pub(crate) struct Table {
     /// Whether there is one before each column, and after the last.
     upright: Vec<bool>,
     columns: Vec<Column>,
+    /// How much of the width of the text it takes, up to 1.
+    pub(crate) taken: f64,
     heights: Vec<Option<f64>>,
 }
 
@@ -50,6 +54,9 @@ impl Table {
             level,
             upright,
             columns: sizes(table, rows, columns),
+            taken: table_look::shares(table, ROOM)
+                .filter(|shares| shares.len() == columns)
+                .map_or(1.0, |shares| shares.iter().sum::<f64>().clamp(0.05, 1.0)),
             heights: table_look::heights(table),
         }
     }
@@ -79,6 +86,11 @@ impl Table {
         out
     }
 
+    /// Whether all of them are only as wide as their words.
+    pub(crate) fn is_narrow(&self) -> bool {
+        self.columns.iter().all(|c| *c == Column::Fits)
+    }
+
     /// Whether a column is only as wide as its words.
     pub(crate) fn fits(&self, at: usize) -> bool {
         self.columns.get(at) == Some(&Column::Fits)
@@ -94,8 +106,8 @@ impl Table {
             Column::Fits => None,
         });
         match each.sum::<Option<f64>>() {
-            Some(n) if (n - at.len() as f64).abs() > 0.005 => {
-                format!("{:.0}/1000", n / all as f64 * 1000.0)
+            Some(n) if (n * self.taken - at.len() as f64).abs() > 0.005 => {
+                format!("{:.0}/1000", n * self.taken / all as f64 * 1000.0)
             }
             _ => format!("{}/{all}", at.len()),
         }
@@ -181,12 +193,46 @@ fn lines(rows: &[Vec<Placed>], own: &[Edges], columns: usize) -> (Vec<Vec<bool>>
     (level, upright)
 }
 
+/// Whether nothing in `el` starts a line of its own, which LaTeX has no way to
+/// do in a column that is as wide as its words.
+fn on_one_line(el: &HtmlElement) -> bool {
+    el.children.iter().all(|c| match c {
+        HtmlNode::Element(e) => {
+            !["br", "p", "ul", "ol", "dl", "pre", "table", "blockquote"].contains(&&*tag(e))
+                && on_one_line(e)
+        }
+        _ => true,
+    })
+}
+
+/// Whether every column can be as wide as its words, so that the table is no
+/// wider than on the pages (issue #431).
+fn narrow(rows: &[Vec<Placed>], columns: usize) -> bool {
+    let mut most = vec![0; columns];
+    for cell in rows.iter().flatten() {
+        let letters = text_of(cell.cell).trim().chars().count();
+        if cell.across > 1
+            || letters > SHORT
+            || !on_one_line(cell.cell)
+            || sizes::widest(cell.cell).is_some()
+        {
+            return false;
+        }
+        most[cell.at] = letters.max(most[cell.at]);
+    }
+    // The room between two columns is about that of two letters.
+    most.iter().map(|n| n + 2).sum::<usize>() <= ACROSS
+}
+
 /// How wide each column is. One that fits its words keeps them on one line,
 /// so where they are long it shares the room like the others.
 fn sizes(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Vec<Column> {
     let alike = vec![Column::Shares(1.0); columns];
     let Some(widths) = table_look::widths(table).filter(|w| w.len() == columns) else {
-        return alike;
+        return match narrow(rows, columns) {
+            true => vec![Column::Fits; columns],
+            false => alike,
+        };
     };
     let shares = table_look::shares(table, ROOM);
     if let Some(shares) = shares {
@@ -202,9 +248,10 @@ fn sizes(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Vec<Colum
         // A column as wide as its words is as wide as its pictures too.
         let mut cells = cells.map(|c| {
             let picture = sizes::widest(c.cell).unwrap_or(0.0);
-            (text_of(c.cell).trim().chars().count(), picture)
+            let letters = text_of(c.cell).trim().chars().count();
+            letters <= SHORT && picture <= PICTURE && on_one_line(c.cell)
         });
-        cells.all(|(letters, picture)| letters <= SHORT && picture <= PICTURE)
+        cells.all(|fits| fits)
     };
     let fits: Vec<bool> = widths
         .iter()

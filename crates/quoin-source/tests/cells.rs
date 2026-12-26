@@ -133,3 +133,11 @@ fn the_words_in_a_block_are_marked_together() {
         "#table(columns: 2, [a], [_b_], [c], [_d_])\n"
     );
 }
+
+#[test]
+fn cells_that_are_not_in_the_table_change_nothing() {
+    for (rows, columns) in [([1, 1], [2, 3]), ([1, 1], [2, 1]), ([2, 1], [0, 0])] {
+        let made = change(TABLE, block(rows, columns), CellsChange::Clear);
+        assert_eq!(made, Err(EditError::OutOfBounds));
+    }
+}

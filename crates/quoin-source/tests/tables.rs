@@ -526,3 +526,30 @@ fn cells_take_a_colour_and_keep_the_rest() {
     );
     assert_eq!(fill(&red, [0, 2], [0, 1], None), MERGED);
 }
+
+#[test]
+fn a_new_column_gets_a_fair_share_of_the_room() {
+    let table = |widths: &str| format!("#table(\n  columns: {widths},\n  [a], [b],\n)\n");
+    let widths = |from: &str, change| {
+        let out = after(&table(from), 0, 1, change);
+        let start = out.find("columns: ").unwrap() + 9;
+        out[start..out.find(",\n").unwrap()].to_owned()
+    };
+    // As wide as the others, whatever they are counted in (issue #431).
+    let one = C::ColumnAfter;
+    assert_eq!(widths("(1fr, 1fr)", one), "(1fr, 1fr, 1fr)");
+    assert_eq!(widths("(1.5fr, 0.5fr)", one), "(1.5fr, 0.5fr, 1fr)");
+    assert_eq!(widths("(40%, 20%)", one), "(26.67%, 13.33%, 20%)");
+    assert_eq!(widths("(auto, 1fr)", one), "(auto, 1fr, auto)");
+    assert_eq!(widths("(3cm, 2cm)", one), "(3cm, 2cm, auto)");
+
+    // As wide as the text, and only as wide as the words.
+    assert_eq!(widths("2", C::Wide), "(1fr, 1fr)");
+    assert_eq!(widths("(auto, 4cm)", C::Wide), "(1fr, 1fr)");
+    assert_eq!(widths("(45%, 15%)", C::Wide), "(1.5fr, 0.5fr)");
+    assert_eq!(widths("(1.5fr, 0.5fr)", C::Fit), "2");
+    let refused = |from: &str, change| refused(&table(from), 0, 1, change);
+    assert_eq!(refused("(auto, 1fr)", C::Wide), EditError::WrongKind);
+    assert_eq!(refused("2", C::Fit), EditError::WrongKind);
+    assert_eq!(refused("2 * 1", C::Wide), EditError::Locked);
+}

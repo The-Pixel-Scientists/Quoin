@@ -12,7 +12,7 @@ use serde::Deserialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::pictures::{arguments, find};
-use crate::wide::without;
+use crate::wide::{apart, without};
 use crate::{BlockKind, Document, EditError, Patch, PictureLook, callee_name};
 
 /// The most pictures there can be next to each other.
@@ -283,8 +283,7 @@ impl Document {
                 gone.extend(without(arg, i + 1 == args.len()));
             }
         }
-        gone.sort_by_key(|r| r.start);
-        for range in gone.into_iter().rev() {
+        for range in apart(gone).into_iter().rev() {
             text.replace_range(range, "");
         }
         Ok(text)

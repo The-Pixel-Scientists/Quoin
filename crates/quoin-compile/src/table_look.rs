@@ -560,6 +560,13 @@ fn size(table: &mut HtmlElement, widths: &[Width]) {
         _ => None,
     });
     let parts: f64 = parts.sum();
+    let own = |w: &Width| match w {
+        Width::Share(n) => Some(*n),
+        _ => None,
+    };
+    // A browser goes by shares only in a table that has a width itself.
+    let taken: Option<f64> = widths.iter().map(own).sum();
+    let taken = taken.map(|n| n.clamp(0.05, 1.0));
     let others = widths.iter().filter(|w| !matches!(w, Width::Part(_)));
     let left = (100.0 - 15.0 * others.count() as f64).max(40.0);
     let mut columns = HtmlElement::new(HtmlTag::constant("colgroup"));
@@ -568,7 +575,7 @@ fn size(table: &mut HtmlElement, widths: &[Width]) {
         let css = match width {
             Width::Auto => None,
             Width::Part(n) => Some(format!("{:.1}%", left * n / parts.max(0.001))),
-            Width::Share(n) => Some(format!("{:.1}%", n * 100.0)),
+            Width::Share(n) => Some(format!("{:.1}%", n * 100.0 / taken.unwrap_or(1.0))),
             Width::Points(n) => Some(format!("{n:.1}pt")),
         };
         if let Some(css) = css {
@@ -581,5 +588,7 @@ fn size(table: &mut HtmlElement, widths: &[Width]) {
     table.children = std::iter::once(columns).chain(rest).collect();
     if parts > 0.0 {
         style(table, "width: 100%");
+    } else if let Some(taken) = taken {
+        style(table, &format!("width: {:.1}%", taken * 100.0));
     }
 }

@@ -198,3 +198,44 @@ fn pictures_are_no_wider_than_their_cell() {
         ],
     );
 }
+
+#[test]
+fn a_table_that_takes_part_of_the_width_does_so_everywhere() {
+    let part = "#figure(table(columns: (45%, 15%), [Ada], [4]))\n";
+    let web = export(part, &ExportFormat::Html, "");
+    has(&web, &["width: 75.0%", "width: 25.0%", "width: 60.0%"]);
+    let latex = export(part, &ExportFormat::Latex, "main.tex");
+    has(&latex, &["{0.600\\linewidth}", "\\hsize=1.500\\hsize"]);
+    let word = export(part, &ExportFormat::Docx, "word/document.xml");
+    let columns = word.split("<w:gridCol w:w=\"").skip(1);
+    let columns: Vec<f64> = columns
+        .map(|c| c[..c.find('"').unwrap()].parse().unwrap())
+        .collect();
+    assert_eq!(columns.len(), 2, "{word}");
+    assert!((columns[0] / columns[1] - 3.0).abs() < 0.01, "{columns:?}");
+    // A4 with the usual margins.
+    let share = (columns[0] + columns[1]) / 9070.0;
+    assert!((share - 0.6).abs() < 0.03, "{columns:?}");
+    let whole = export(TABLE, &ExportFormat::Latex, "main.tex");
+    has(&whole, &["{tabularx}{\\linewidth}"]);
+}
+
+#[test]
+fn latex_keeps_a_table_as_narrow_as_its_words() {
+    let latex = |cells: &str| {
+        let text = format!("#table(columns: 2, table.header[Boat][Trips], {cells})\n");
+        export(&text, &ExportFormat::Latex, "main.tex")
+    };
+    let short = latex("[Ada], table.cell(align: right)[4]");
+    has(&short, &["\\begin{tabular}{lr}", "\\end{tabular}"]);
+    // Words that need more than a line, and a list, are in columns that wrap.
+    let long = "[Ada], [Went out twice before noon and once more in the evening]";
+    for cells in [long, "[Ada], [- One\n- Two]", "[Ada \\ Bea], [4]"] {
+        has(&latex(cells), &["\\begin{tabularx}{\\linewidth}{XX}"]);
+    }
+    // One that lies over two columns is as wide as they are, in a table that
+    // takes part of the width.
+    let over = "#table(columns: (30%, 30%), table.cell(colspan: 2)[Boats], [Ada], [4])\n";
+    let over = export(over, &ExportFormat::Latex, "main.tex");
+    has(&over, &["{0.600\\linewidth}", "\\linewidth*600/1000"]);
+}

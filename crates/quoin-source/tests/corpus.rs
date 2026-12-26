@@ -246,6 +246,8 @@ fn table_shape_edits_apply_cleanly_in_every_file() {
                 TableChange::MergeDown,
                 TableChange::AlignRight,
                 TableChange::SortDown,
+                TableChange::Wide,
+                TableChange::Fit,
             ];
             for change in changes {
                 let made = doc.change_table(call.clone(), 0, 0, change);

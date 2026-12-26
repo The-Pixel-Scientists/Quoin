@@ -23,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 use crate::editor::{Edit, EditorDoc, Needs, View};
 use crate::frames::{self, Drawn};
 use crate::setter::Setters;
+use crate::steady::held;
 use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
@@ -950,7 +951,8 @@ pub async fn compile<R: Runtime>(
         let started = open.lock().map_err(|e| e.to_string())?.compiler.start();
         let done = started.finish(&known);
         let mut open = open.lock().map_err(|e| e.to_string())?;
-        Ok(frames::draw(&mut open, done, &known))
+        // Held here too, or nobody could write in the document afterwards.
+        held(|| frames::draw(&mut open, done, &known)).ok_or("The pages could not be drawn.".into())
     };
     setter.run(work).await?
 }
@@ -1074,10 +1076,13 @@ pub async fn export_document<R: Runtime>(
         let files = {
             let mut open = open.lock().map_err(|e| failed(e.to_string()))?;
             let remarks = remarks.as_deref().unwrap_or_default();
-            let made = match smaller {
+            let made = held(|| match smaller {
                 Some(true) => open.compiler.export_smaller(&format, remarks),
                 _ => open.compiler.export_remarked(&format, remarks),
-            };
+            });
+            let made = made.ok_or_else(|| {
+                failed("The file could not be made, because of a fault in Quoin. Your document is as it was.".into())
+            })?;
             made.map_err(|diagnostics| ExportError {
                 message: match format {
                     ExportFormat::Pdf { standard: Some(_) } => {
@@ -1231,6 +1236,44 @@ mod tests {
         fs::write(dir.join("a.json"), b"caf\xe9").unwrap();
         assert!(read_if_there(&dir, "a.json").is_err());
         assert!(read_if_there(&dir, "../a.json").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fault_in_an_edit_leaves_the_document_as_it_was() {
+        let dir = temp("fault");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.typ"), "One.\n").unwrap();
+        let documents = Documents::default();
+        documents.put_for_test("main", &dir);
+        let open = documents.get("main").unwrap();
+        let mut open = open.lock().unwrap();
+        let doc = EditorDoc::open("One.\n", std::iter::empty());
+        open.editors.insert("main.typ".into(), doc);
+        let typed = |at: usize| Edit::InsertText {
+            at,
+            text: "x".into(),
+        };
+        let go = |open: &mut Open, at| {
+            or_as_it_was(open, "main.typ", |open| {
+                make_edit(open, "main.typ", &[], |doc| doc.edit(&typed(at)))
+            })
+        };
+        go(&mut open, 3).unwrap();
+        // One that stopped before it changed anything can still be undone.
+        let why = or_as_it_was(&mut open, "main.typ", |_| panic!("as a test"));
+        assert!(why.unwrap_err().contains("a fault in Quoin"));
+        assert_eq!(open.editors["main.typ"].source(), "Onex.\n");
+        // One that stopped half way is put back to what the pages have.
+        let half = |open: &mut Open| {
+            make_edit(open, "main.typ", &[], |doc| {
+                doc.edit(&typed(0)).unwrap();
+                panic!("as a test")
+            })
+        };
+        assert!(or_as_it_was(&mut open, "main.typ", half).is_err());
+        assert_eq!(open.editors["main.typ"].source(), "Onex.\n");
+        assert_eq!(go(&mut open, 4).unwrap().source, "Onexx.\n");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1533,21 +1576,51 @@ pub fn editor_edit<R: Runtime>(
     documents: tauri::State<'_, Documents>,
     assistant: tauri::State<'_, crate::assistant::Assistant>,
     path: String,
-    mut edit: Edit,
+    edit: Edit,
 ) -> Result<View, String> {
     let open = documents.get(window.label())?;
-    let mut guard = open.lock().map_err(|e| e.to_string())?;
-    let open = &mut *guard;
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    or_as_it_was(&mut open, &path, |open| {
+        make_asked(open, &assistant, window.label(), &path, edit)
+    })
+}
+
+/// What `make` does to the editor's copy of `path`. Where a fault stops it, the
+/// copy is as Typst has the text, which hears of every edit once it is made.
+fn or_as_it_was(
+    open: &mut Open,
+    path: &str,
+    make: impl FnOnce(&mut Open) -> Result<View, String>,
+) -> Result<View, String> {
+    if let Some(made) = held(|| make(open)) {
+        return made;
+    }
+    let before = open.compiler.source(path);
+    if let (Some(text), Some(doc)) = (before, open.editors.get_mut(path))
+        && doc.source() != text
+    {
+        doc.start_over(&text);
+    }
+    Err("That could not be done, because of a fault in Quoin. Your document is as it was.".into())
+}
+
+fn make_asked(
+    open: &mut Open,
+    assistant: &crate::assistant::Assistant,
+    window: &str,
+    path: &str,
+    mut edit: Edit,
+) -> Result<View, String> {
     if edit.uses_frames() {
         crate::frames::bring(open)?;
     }
     if let Some(blocks) = edit.pasted_references() {
-        let known = known_names(open, &path);
+        let known = known_names(open, path);
         crate::clip::settle(blocks, &|name| known.contains(name));
     }
     if let Some(held) = edit.held_mut() {
-        held.known = known_names(open, &path);
-        held.go_to(&path, &crate::chapters::texts(open));
+        held.known = known_names(open, path);
+        held.go_to(path, &crate::chapters::texts(open));
     }
     if let Edit::AddChapter {
         at,
@@ -1556,17 +1629,17 @@ pub fn editor_edit<R: Runtime>(
         appendix,
     } = &edit
     {
-        return crate::chapters::add(open, &path, *at, chapter, *new, *appendix);
+        return crate::chapters::add(open, path, *at, chapter, *new, *appendix);
     }
     if matches!(edit, Edit::SetCounting { .. } | Edit::SetClauses { .. }) {
-        let counting = crate::chapters::counting(open, &path);
-        if let Some(doc) = open.editors.get_mut(&path) {
+        let counting = crate::chapters::counting(open, path);
+        if let Some(doc) = open.editors.get_mut(path) {
             doc.starts_counting(counting);
         }
     }
     let needs = edit.needs();
-    make_edit(open, &path, &needs, |doc| match edit {
-        Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
+    make_edit(open, path, &needs, |doc| match edit {
+        Edit::Assistant { id } => assistant.make(id, window, path, doc),
         edit => doc.edit(&edit),
     })
 }

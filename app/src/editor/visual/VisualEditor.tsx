@@ -21,7 +21,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, leaving, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -31,6 +31,8 @@ import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
+import { dragEdge, edgeUnder } from './columnDrag.ts';
+import { written as columnsOf } from './columns.ts';
 import { fitGaps } from './gaps.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
@@ -976,7 +978,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         selection = range(b.doc, toPm(b, next.selection[0]), toPm(b, next.selection[1]));
       } else if (next.caret !== undefined) {
         const whole = keep?.whole ? wholeAt(b, next.caret) : undefined;
-        selection = near(b.doc, whole ?? toPm(b, next.caret));
+        selection = near(b.doc, whole ?? toPm(b, caretAt(b, next.caret, keep?.from)));
       } else if (keep) selection = chosenAt(b, keep);
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
@@ -1650,6 +1652,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         },
+        mousemove(view, e) {
+          view.dom.classList.toggle('q-on-edge', e.buttons === 0 && edgeUnder(view, e) !== null);
+          return false;
+        },
         // The buttons on a picture or data card.
         mousedown: (view, e) => {
           // The box of an item to tick off is beside its words.
@@ -1657,6 +1663,30 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (item) {
             e.preventDefault();
             run(() => [{ op: 'setTick', block: item.attrs['index'] as number, done: item.attrs['marker'] === 'tick' }]);
+            return true;
+          }
+          const edge = e.button === 0 && !e.shiftKey ? edgeUnder(view, e) : null;
+          if (edge) {
+            e.preventDefault();
+            const nth = alike(view.state.doc, 'table').indexOf(edge.pos);
+            const widen = async (widths: string[]) => {
+              let sent = false;
+              const why = await run((_, { doc }) => {
+                // Letters on their way may have moved the table.
+                const table = doc.nodeAt(alike(doc, 'table')[nth] ?? 0);
+                const now = columnsOf(widths);
+                if (table?.type.name !== 'table' || table.attrs['columns'] !== widths.length || table.attrs['widths'] === now) return [];
+                sent = true;
+                return [{ op: 'setArg', from: table.attrs['from'] as number, to: table.attrs['to'] as number, name: 'columns', value: now }];
+              });
+              return sent && why === null;
+            };
+            // Only a click puts the cursor there, as it does elsewhere.
+            dragEdge(view, edge, e, widen, () => {
+              const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+              if (at) view.dispatch(view.state.tr.setSelection(near(view.state.doc, at.pos)));
+              view.focus();
+            });
             return true;
           }
           clicking.current = true;

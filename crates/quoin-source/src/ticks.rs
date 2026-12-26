@@ -13,8 +13,9 @@ pub(crate) const BOXES: [char; 3] = [BOX, TICKED, '☒'];
 
 /// Prints a list whose items all start with a box without its bullets, with
 /// the words of each lined up after the box. DejaVu Sans Mono comes with
-/// Typst, and the sign after the box asks for a plain one, not an emoji.
-const TICKS: &str = "#show list: it => if it.body-indent != 1.4em and it.children.all(i => i.body.fields().at(\"children\", default: (i.body,)).first().fields().at(\"text\", default: \"\").starts-with(regex(\"[☐☑☒]\"))) { show regex(\"^[☐☑☒]( |$)\"): t => h(-1.4em) + box(width: 1.4em, text(1.2em, font: \"DejaVu Sans Mono\", t.text.first() + \"\\u{fe0e}\")) + h(0pt, weak: true); list(marker: [], body-indent: 1.4em, tight: it.tight, ..it.children) } else { it }\n";
+/// Typst, and the sign after the box asks for a plain one, not an emoji. An
+/// item with nothing in it yet has no first word.
+const TICKS: &str = "#show list: it => if it.body-indent != 1.4em and it.children.all(i => i.body.fields().at(\"children\", default: (i.body,)).first(default: []).fields().at(\"text\", default: \"\").starts-with(regex(\"[☐☑☒]\"))) { show regex(\"^[☐☑☒]( |$)\"): t => h(-1.4em) + box(width: 1.4em, text(1.2em, font: \"DejaVu Sans Mono\", t.text.first() + \"\\u{fe0e}\")) + h(0pt, weak: true); list(marker: [], body-indent: 1.4em, tight: it.tight, ..it.children) } else { it }\n";
 
 /// What an item with a box starts with.
 pub(crate) fn sign(done: bool) -> String {
@@ -106,8 +107,19 @@ impl Document {
     /// Patch that has the pages show boxes in place of bullets, or nothing
     /// where the document says so already.
     pub fn ready_ticks(&self) -> Option<Patch> {
-        let there = self.source().contains(TICKS.trim_end());
-        (!there).then(|| self.settings_patch(TICKS.to_string()))
+        let rule = TICKS.trim_end();
+        if self.source().contains(rule) {
+            return None;
+        }
+        // At first it stopped the pages at an item with nothing in it.
+        let before = rule.replacen("first(default: [])", "first()", 1);
+        Some(match self.source().find(&before) {
+            Some(at) => Patch {
+                range: at..at + before.len(),
+                text: rule.into(),
+            },
+            None => self.settings_patch(TICKS.to_string()),
+        })
     }
 
     /// What a space makes of `[]`, `[ ]` or `[x]` typed ahead of `at` where

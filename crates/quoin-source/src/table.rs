@@ -52,6 +52,10 @@ pub enum TableChange {
     /// Puts the rows under the header in the order of this column.
     SortUp,
     SortDown,
+    /// Makes the table as wide as the text (issue #431).
+    Wide,
+    /// Makes each column as wide as what is in it.
+    Fit,
 }
 
 /// One cell as written.
@@ -328,7 +332,7 @@ impl Draft {
         self.sides
             .extend(each_by_column(shape, |v| v.insert(at, v[like].clone())));
         self.sides
-            .push(doc.columns_edit(shape, |w| w.insert(at, "auto".into()))?);
+            .push(doc.columns_edit(shape, |w| add_width(w, at))?);
         self.to.2 = at;
         Ok(())
     }
@@ -340,7 +344,7 @@ impl Draft {
             let last = v.last().cloned().unwrap_or_default();
             v.resize(v.len() + by, last);
         }));
-        let widths = doc.columns_edit(shape, |w| w.resize(w.len() + by, "auto".into()))?;
+        let widths = doc.columns_edit(shape, |w| (0..by).for_each(|_| add_width(w, w.len())))?;
         self.sides.push(widths);
         Ok(())
     }
@@ -757,6 +761,12 @@ impl Document {
                 draft.sides.push(edit);
             }
             C::SortUp | C::SortDown => self.sort(&shape, &mut draft, change == C::SortDown)?,
+            C::Wide => draft.sides.push(self.widen_table(&shape)?),
+            C::Fit => {
+                let (range, widths) = shape.count.clone().ok_or(EditError::Locked)?;
+                widths.ok_or(EditError::WrongKind)?;
+                draft.sides.push((range, shape.columns.to_string()));
+            }
         }
         let (patch, caret) = self.write_table(&shape, &draft)?;
         Ok((patch, caret.unwrap_or(call.start)))
@@ -1221,6 +1231,27 @@ impl Document {
         ))
     }
 
+    /// The edit that has the columns share the whole width of the text, in
+    /// the proportions they have now where those are known.
+    fn widen_table(&self, shape: &Shape) -> Result<(Range<usize>, String), EditError> {
+        let (range, widths) = shape.count.clone().ok_or(EditError::Locked)?;
+        let widths = widths.unwrap_or_default();
+        if widths
+            .iter()
+            .any(|w| amount(w).is_some_and(|(_, u)| u == "fr"))
+        {
+            return Err(EditError::WrongKind);
+        }
+        let shares = match alike(&widths) {
+            Some((amounts, _)) => {
+                let each = shape.columns as f64 / amounts.iter().sum::<f64>();
+                amounts.iter().map(|n| written(n * each, "fr")).collect()
+            }
+            None => vec!["1fr".to_owned(); shape.columns],
+        };
+        Ok((range, array(&shares)))
+    }
+
     /// One patch from several non-overlapping edits.
     pub(crate) fn combine(&self, mut edits: Vec<(Range<usize>, String)>) -> Patch {
         edits.sort_by_key(|(r, _)| r.start);
@@ -1569,6 +1600,50 @@ fn sorted(words: &[String], down: bool) -> Vec<usize> {
         by_empty.then(if down { by.reverse() } else { by })
     });
     order
+}
+
+/// A width with its unit, such as `1.5fr`, `20%` or `3cm`.
+fn amount(width: &str) -> Option<(f64, &str)> {
+    let digits = width.trim_end_matches(|c: char| c.is_ascii_lowercase() || c == '%');
+    let n: f64 = digits.parse().ok().filter(|n| *n > 0.0)?;
+    let unit = &width[digits.len()..];
+    ["fr", "%", "cm", "mm", "in", "pt", "em"]
+        .contains(&unit)
+        .then_some((n, unit))
+}
+
+/// What `widths` are, when all of them have the same unit.
+fn alike(widths: &[String]) -> Option<(Vec<f64>, &str)> {
+    let (_, unit) = amount(widths.first()?)?;
+    let one = |w: &String| amount(w).filter(|(_, u)| *u == unit).map(|(n, _)| n);
+    let amounts: Option<Vec<f64>> = widths.iter().map(one).collect();
+    Some((amounts?, unit))
+}
+
+fn written(n: f64, unit: &str) -> String {
+    format!("{}{unit}", (n * 100.0).round() / 100.0)
+}
+
+/// Adds the width of a new column at `at`. Where all the others share the
+/// room it is as wide as they are on average, and a table that takes some of
+/// the width of the text goes on taking as much (issue #431).
+fn add_width(widths: &mut Vec<String>, at: usize) {
+    let shares = alike(widths).filter(|(_, unit)| ["fr", "%"].contains(unit));
+    let Some((amounts, unit)) = shares else {
+        widths.insert(at, "auto".into());
+        return;
+    };
+    let count = amounts.len() as f64;
+    let mean = amounts.iter().sum::<f64>() / count;
+    if unit == "fr" {
+        let width = written(mean, "fr");
+        widths.insert(at, width);
+        return;
+    }
+    let less = count / (count + 1.0);
+    let mut now: Vec<_> = amounts.iter().map(|n| written(n * less, "%")).collect();
+    now.insert(at, written(mean * less, "%"));
+    *widths = now;
 }
 
 /// The column count, and the widths when written as an array.

@@ -98,6 +98,10 @@ impl Document {
         }
         let [top, bottom] = block.rows;
         let [left, right] = block.columns;
+        let shape = self.table_shape(&call)?;
+        if top > bottom || left > right || right >= shape.columns {
+            return Err(EditError::OutOfBounds);
+        }
         let every = |rows: usize, column: usize, change: TableChange| {
             self.each_in_turn(&call, (0..rows).map(|_| (top, column, change)))
         };
@@ -121,7 +125,6 @@ impl Document {
                 return Ok((self.each_in_turn(&call, each)?.0, None));
             }
         }
-        let shape = self.table_shape(&call)?;
         let cells = shape.cells_of(&block)?;
         let &(n, first, row) = cells.first().ok_or(EditError::OutOfBounds)?;
         let one = shape.cell(n, first).ok_or(EditError::OutOfBounds)?;

@@ -212,3 +212,25 @@ fn nothing_goes_in_between_a_heading_and_its_label() {
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "- One <one>\n- \n");
 }
+
+#[test]
+fn an_empty_heading_without_a_number_can_become_an_item() {
+    // Its sign and its label share a space (#433).
+    let mut doc =
+        open("#show <unnumbered>: set heading(numbering: none)\n\n=  <unnumbered>\n\nWords.\n");
+    let heading = doc
+        .blocks()
+        .iter()
+        .position(|b| matches!(b.kind, BlockKind::Heading(_)));
+    let patch = doc
+        .set_block_kind(heading.unwrap(), BlockKind::ListItem)
+        .unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source().matches("unnumbered").count(),
+        1,
+        "{}",
+        doc.source()
+    );
+    assert!(doc.source().ends_with("\n\nWords.\n"), "{}", doc.source());
+}

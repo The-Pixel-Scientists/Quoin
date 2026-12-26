@@ -151,6 +151,10 @@ writing is saved or the window closes with the person's say. One still there
 when its document is opened again was left by a crash, and the page offers it
 back as unsaved text, saying so if the saved file has changed since.
 
+A fault in an edit, an export, an import or the drawing of the pages does not
+come to that. `src-tauri/src/steady.rs` holds it to that one piece of work, and
+the document stays as it was. A panic anywhere else still ends the program.
+
 ## Versions
 
 A version is a git commit, made by `crates/quoin-versions` with libgit2
@@ -451,6 +455,11 @@ there is left as it is. Typst's HTML has neither lines nor colours of tables, so
 on its cells, where the Word, LaTeX, web, EPUB and PowerPoint writers find them. A table
 with the lines that Typst or the template gives every table has nothing said of it, and
 each export draws it its own way.
+
+Dragging the edge of a column (`columns.ts` and `columnDrag.ts` in the visual editor) sends
+one new `columns:` value: shares such as `1.4fr` when the table is as wide as the text, and
+per cent of it when not. A column added to such a table has the average of the others
+(`add_width` in `quoin-source/src/table.rs`).
 
 ## Packages
 

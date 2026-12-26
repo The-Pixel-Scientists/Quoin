@@ -1089,10 +1089,7 @@ mod export {
         );
         assert!(web.contains("<td>None</td>"), "{web}");
         let latex = docx_part(&file(ExportFormat::Latex), "main.tex");
-        assert!(
-            latex.contains("{X>{\\raggedleft\\arraybackslash}XX}"),
-            "{latex}"
-        );
+        assert!(latex.contains("\\begin{tabular}{lrl}"), "{latex}");
     }
 
     #[test]
@@ -1584,7 +1581,8 @@ mod export {
             "{tex}"
         );
         assert!(
-            tex.contains("\\begin{tabularx}") && tex.contains("\\textbf{Name} & \\textbf{Count}"),
+            tex.contains("\\begin{tabular}{ll}")
+                && tex.contains("\\textbf{Name} & \\textbf{Count}"),
             "{tex}"
         );
         assert!(

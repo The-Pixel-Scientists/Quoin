@@ -61,6 +61,20 @@ pub(crate) fn without(argument: &LinkedNode, is_last: bool) -> Vec<Range<usize>>
     out
 }
 
+/// `ranges` in order, with those that share something as one: two arguments
+/// next to each other may both take the comma between them.
+pub(crate) fn apart(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        match out.last_mut() {
+            Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
 impl Patch {
     /// What makes `new` of `old`, as small as one patch can be.
     pub(crate) fn between(old: &str, new: &str) -> Patch {
@@ -162,11 +176,10 @@ impl Document {
                 text.replace_range(figure.range(), &s[held.range()]);
                 return Ok(Patch::between(s, &text));
             }
-            for i in placement.filter(|_| ours).into_iter().chain(scope) {
-                let is_last = i + 1 == args.len();
-                let ranges = without(&args[i].1, is_last);
-                changes.extend(ranges.into_iter().map(|r| (r, String::new())));
-            }
+            let gone = placement.filter(|_| ours).into_iter().chain(scope);
+            let gone = gone.flat_map(|i| without(&args[i].1, i + 1 == args.len()));
+            let gone = apart(gone.collect());
+            changes.extend(gone.into_iter().map(|r| (r, String::new())));
         }
         changes.sort_by_key(|(at, _)| at.start);
         for (at, with) in changes.into_iter().rev() {

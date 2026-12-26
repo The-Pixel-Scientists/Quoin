@@ -730,6 +730,12 @@
 .q-visual .q-table-many .q-cell {
   padding-inline: 0.35em;
 }
+/* On the edge of a column, which can be dragged (issue #431). */
+.q-visual.q-on-edge .q-cell,
+.q-pulling,
+.q-pulling * {
+  cursor: col-resize !important;
+}
 /* The table lays out the cells of every row itself. */
 .q-visual .q-row {
   display: contents;

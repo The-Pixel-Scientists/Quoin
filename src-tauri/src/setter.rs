@@ -12,11 +12,12 @@
 //! the thread has been at one thing for long, what comes after goes to a new
 //! one, and the writer who takes the loop out sees pages again.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::steady::held;
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -57,7 +58,7 @@ impl Setter {
                 // One that fails is told to whoever asked, by no answer
                 // coming, and the next still has its turn.
                 now(Some(Instant::now()));
-                let _ = catch_unwind(AssertUnwindSafe(job));
+                let _ = held(job);
                 now(None);
             }
         })?;
