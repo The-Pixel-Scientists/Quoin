@@ -732,6 +732,83 @@ fn table_cells_merge() {
 }
 
 #[test]
+fn tables_keep_their_lines_and_colours() {
+    let line = |side: &str, val: &str| format!(r#"<w:{side} w:val="{val}" w:sz="4"/>"#);
+    let whole = |sides: &[&str]| {
+        let lines: String = sides.iter().map(|s| line(s, "single")).collect();
+        format!("<w:tblPr><w:tblBorders>{lines}</w:tblBorders></w:tblPr>")
+    };
+    let cell = |settings: &str, words: &str| {
+        format!("<w:tcPr>{settings}</w:tcPr>{}", p("Normal", &t(words)))
+    };
+    let under = format!("<w:tcBorders>{}</w:tcBorders>", line("bottom", "single"));
+    let behind = |fill: &str| format!(r#"<w:shd w:val="clear" w:fill="{fill}"/>"#);
+    let plain = [row(&["a", "b"]), row(&["c", "d"]), row(&["e", "f"])].concat();
+    let table = |settings: &str, rows: &str| {
+        let (text, _) = body(&format!("<w:tbl>{settings}{rows}</w:tbl>"));
+        let text = text.strip_prefix("#table(\n  columns: 2,\n  ").unwrap();
+        text.strip_suffix(",\n)").unwrap().to_string()
+    };
+    let words = "[a], [b],\n  [c], [d],\n  [e], [f]";
+    let all = ["top", "left", "bottom", "right", "insideH", "insideV"];
+    assert_eq!(table(&whole(&all), &plain), words);
+    assert_eq!(
+        table(&whole(&["top", "bottom", "insideH"]), &plain),
+        format!("stroke: (x: none, y: 0.5pt),\n  {words}")
+    );
+    assert_eq!(
+        table(&whole(&[]), &plain),
+        format!("stroke: none,\n  {words}")
+    );
+    // A style that Word does not have in the file says nothing.
+    let unknown = r#"<w:tblPr><w:tblStyle w:val="Grid"/></w:tblPr>"#;
+    assert_eq!(table(unknown, &plain), words);
+
+    let top = [
+        row(&[&cell(&under, "a"), &cell(&under, "b")]),
+        row(&["c", "d"]),
+        row(&["e", "f"]),
+    ];
+    assert_eq!(
+        table(&whole(&[]), &top.concat()),
+        format!("stroke: (_, y) => if y == 0 {{ (bottom: 0.5pt) }},\n  {words}")
+    );
+    // A place to sign has a line where the name goes.
+    let sign = row(&["Signed", &cell(&under, "")]) + &row(&["Name", &cell(&under, "")]);
+    assert_eq!(
+        table(&whole(&[]), &sign),
+        "stroke: none,\n  [Signed], table.cell(stroke: (bottom: 0.5pt))[],\n  [Name], table.cell(stroke: (bottom: 0.5pt))[]"
+    );
+
+    let grey = |words: &str, fill: &str| cell(&behind(fill), words);
+    let rows = [
+        row(&[&grey("a", "D9D9D9"), &grey("b", "D9D9D9")]),
+        row(&["c", &grey("d", "FFFFFF")]),
+        row(&[&grey("e", "F2F2F2"), &grey("f", "F2F2F2")]),
+    ];
+    assert_eq!(
+        table(&whole(&all), &rows.concat()),
+        format!(
+            "fill: (_, y) => if y == 0 {{ luma(225) }} else if calc.even(y) {{ luma(242) }},\n  {words}"
+        )
+    );
+    // Words with no colour of their own are white on a dark cell, in Word.
+    let red = format!(
+        "<w:tcPr>{}</w:tcPr>{}",
+        behind("1F3864"),
+        p(
+            "Normal",
+            &(t("a ") + &r(r#"<w:color w:val="FF8800"/>"#, "b"))
+        )
+    );
+    let rows = row(&[&red, &grey("c", "FFF2CC")]);
+    assert_eq!(
+        table(&whole(&all), &rows),
+        "table.cell(fill: rgb(\"#1f3864\"))[#text(fill: rgb(\"#ffffff\"))[a ]#text(fill: rgb(\"#ff8800\"))[b]], table.cell(fill: rgb(\"#fff2cc\"))[c]"
+    );
+}
+
+#[test]
 fn equations() {
     let half =
         "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>";

@@ -51,6 +51,14 @@ fn words(imported: &Imported) -> String {
 }
 
 #[test]
+fn tables_have_the_same_lines_and_colours() {
+    let text = "#table(\n  columns: (1fr, 1fr),\n  stroke: (x: none, y: 0.5pt),\n  fill: (_, y) => if y > 0 and calc.even(y) { luma(242) },\n  table.header[Boat][Trips],\n  [Ada], [4],\n  [Bea], [7],\n)";
+    assert_eq!(words(&there_and_back(text)), text);
+    let sign = "#table(\n  columns: (1fr, 1fr),\n  stroke: none,\n  [Signed], table.cell(stroke: (bottom: 0.5pt))[],\n  [Paid], table.cell(stroke: (bottom: 0.5pt), fill: rgb(\"#fff2b8\"))[],\n)";
+    assert_eq!(words(&there_and_back(sign)), sign);
+}
+
+#[test]
 fn citations_are_still_citations() {
     let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);

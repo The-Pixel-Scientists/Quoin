@@ -32,6 +32,7 @@ use crate::docx_language;
 use crate::docx_lists::{self, Clauses, Forms};
 use crate::docx_numbers::{self, Counted, Numbers};
 use crate::docx_sides;
+use crate::docx_tables;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
     lay_cells, span, tag, text_of, words_of,
@@ -266,12 +267,13 @@ fn note_format(mark: &str) -> &'static str {
 type Rel = (String, &'static str, String, bool);
 
 /// A place in a table that a cell above reaches down into.
-#[derive(Clone, Copy, Default)]
-struct Reach {
+#[derive(Clone, Default)]
+struct Reach<'a> {
     /// Rows still to cover.
     down: usize,
     /// Columns the cell covers.
     across: usize,
+    look: docx_tables::Cell<'a>,
 }
 
 /// The abstract numberings in numbering.xml, by id.
@@ -1553,25 +1555,38 @@ impl Writer<'_> {
             return;
         }
         let mut reach = vec![Reach::default(); columns];
-        self.body.push_str(
-            "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/>",
-        );
+        let mut look = docx_tables::Table::of(el, &placed, columns);
+        let room = self.text_width();
+        // Most letters are about half as wide as they are high.
+        let letter = self.look.points() * 10.0;
+        let fits = match look.fits() {
+            true => wants.iter().map(|w| w[1] * letter as usize).collect(),
+            false => widths(&wants, (room as f64 / letter) as usize, room),
+        };
+        let (wide, known) = look.columns(el, room, &fits);
+        self.body
+            .push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/>");
+        self.body.push_str(look.width());
         // In the middle of the page with its caption, as it is drawn.
         if self.pending_style == Some("Figure") {
             self.body.push_str("<w:jc w:val=\"center\"/>");
         }
+        self.body.push_str(&look.lines());
+        if known {
+            self.body.push_str("<w:tblLayout w:type=\"fixed\"/>");
+        }
         // The style may have a line of its own under the header.
-        if rows[0].iter().all(|(head, _)| *head) {
+        if look.has_lines() {
+            self.body
+                .push_str("<w:tblLook w:val=\"0000\" w:firstRow=\"0\"/>");
+        } else if rows[0].iter().all(|(head, _)| *head) {
             self.body
                 .push_str("<w:tblLook w:val=\"0020\" w:firstRow=\"1\"/>");
         }
         self.body.push_str("</w:tblPr><w:tblGrid>");
         // Word fits the columns to their words. The widths are for the other
         // programs, which keep to them.
-        // Most letters are about half as wide as they are high.
-        let letter = self.look.points() * 10.0;
-        let room = self.text_width();
-        for width in widths(&wants, (room as f64 / letter) as usize, room) {
+        for width in wide {
             let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
         }
         self.body.push_str("</w:tblGrid>");
@@ -1583,8 +1598,10 @@ impl Writer<'_> {
             self.keep = whole && (n < last || self.caption_below);
             let header = row.iter().all(|(h, _)| *h);
             self.body.push_str("<w:tr>");
-            if header {
-                self.body.push_str("<w:trPr><w:tblHeader/></w:trPr>");
+            let height = look.height(n).unwrap_or_default();
+            if header || !height.is_empty() {
+                let header = if header { "<w:tblHeader/>" } else { "" };
+                let _ = write!(self.body, "<w:trPr>{height}{header}</w:trPr>");
             }
             let mut cells = row.iter();
             let mut at = 0;
@@ -1593,11 +1610,13 @@ impl Writer<'_> {
                     // Covered by a cell above, which Word wants said again.
                     let across = reach[at].across;
                     reach[at].down -= 1;
-                    self.body.push_str("<w:tc><w:tcPr>");
+                    let (wide, own) = (look.wide(at, across), &reach[at].look);
+                    let own = look.cell(own, n..n + 1 + reach[at].down, at..at + across);
+                    let _ = write!(self.body, "<w:tc><w:tcPr>{wide}");
                     if across > 1 {
                         let _ = write!(self.body, "<w:gridSpan w:val=\"{across}\"/>");
                     }
-                    self.body.push_str("<w:vMerge/></w:tcPr><w:p/></w:tc>");
+                    let _ = write!(self.body, "<w:vMerge/>{own}</w:tcPr><w:p/></w:tc>");
                     at += across;
                     continue;
                 }
@@ -1608,21 +1627,25 @@ impl Writer<'_> {
                 };
                 let across = span(cell, "colspan").min(columns - at);
                 let down = span(cell, "rowspan");
+                let own = docx_tables::Cell::of(cell);
+                let wide = look.wide(at, across);
+                let said = look.cell(&own, n..n + down, at..at + across);
                 reach[at] = Reach {
                     down: down - 1,
                     across,
+                    look: own,
                 };
                 at += across;
                 self.body.push_str("<w:tc>");
-                if across > 1 || down > 1 {
-                    self.body.push_str("<w:tcPr>");
+                if across > 1 || down > 1 || !(wide.is_empty() && said.is_empty()) {
+                    let _ = write!(self.body, "<w:tcPr>{wide}");
                     if across > 1 {
                         let _ = write!(self.body, "<w:gridSpan w:val=\"{across}\"/>");
                     }
                     if down > 1 {
                         self.body.push_str("<w:vMerge w:val=\"restart\"/>");
                     }
-                    self.body.push_str("</w:tcPr>");
+                    let _ = write!(self.body, "{said}</w:tcPr>");
                 }
                 let lists = std::mem::take(&mut self.lists);
                 let side = self.side;

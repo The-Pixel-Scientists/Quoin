@@ -13,6 +13,7 @@ mod cite;
 mod clauses;
 mod edges;
 mod equations;
+mod lines;
 mod links;
 mod package;
 mod remarks;

@@ -234,8 +234,20 @@ export function cellsChanges({ rows, columns, part }: CellPlace, block: CellBloc
   ];
 }
 
+/** The button that asks for a colour behind the cells. */
+const behindTool = (cell: CellPlace, ask: (what: 'behind') => void): Tool => ({
+  id: 'behind',
+  group: 'Cells',
+  fold: 4,
+  node: (
+    <Button variant="quiet" aria-pressed={cell.behind !== null} onClick={() => ask('behind')}>
+      Colour behind
+    </Button>
+  ),
+});
+
 /** Controls for the cells that are selected, when they are more than one. */
-export function CellsTools({ cell, block, apply }: { cell: CellPlace; block: CellBlock; apply: (edit: Edit) => void }) {
+export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block: CellBlock; apply: (edit: Edit) => void; ask: (what: 'lines' | 'behind') => void }) {
   const go = (change: CellsChange) => apply({ op: 'changeCells', from: cell.table.start, to: cell.table.end, block, change });
   const side = (id: CellsChange, name: string): Tool => ({
     id,
@@ -255,12 +267,12 @@ export function CellsTools({ cell, block, apply }: { cell: CellPlace; block: Cel
       </Button>
     ),
   }));
-  tools.splice(2, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'));
+  tools.splice(2, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'), behindTool(cell, ask));
   return <ToolRow label="Cells" more="More for the cells" bare tools={tools} />;
 }
 
 /** Row and column controls for the table the cursor is in. */
-export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void }) {
+export function TableTools({ cell, fromRight = false, apply, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; ask: (what: 'lines' | 'behind') => void }) {
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
   const { row, column } = cell;
@@ -321,6 +333,17 @@ export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace
     },
     under('Columns', 'deleteColumn'),
     under('Cells', 'mergeDown'),
+    behindTool(cell, ask),
+    {
+      id: 'lines',
+      group: 'Table',
+      fold: 4,
+      node: (
+        <Button variant="quiet" onClick={() => ask('lines')}>
+          Lines and shading
+        </Button>
+      ),
+    },
     ...(cell.bare
       ? [
           {

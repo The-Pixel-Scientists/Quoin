@@ -1,7 +1,7 @@
 //! What can be done to a table's rows, columns and cells.
 
 use quoin_source::TableChange as C;
-use quoin_source::{Config, Document, EditError};
+use quoin_source::{CellBlock, Config, Document, EditError, Lines, Shades};
 
 const TABLE: &str = "Intro.\n\n#table(\n  columns: 2,\n  table.header[Name][Age],\n  [Ann], [32],\n  [Bo], [41],\n)\n";
 
@@ -440,4 +440,89 @@ fn lines_stay_under_rows_that_are_merged_downwards() {
         out.contains("[b],\n  table.hline(),\n  [c], [d],\n  [], [|],"),
         "{out}"
     );
+}
+
+/// The table with other lines and shades, and back.
+#[track_caller]
+fn looks(src: &str, lines: Option<Lines>, shades: Option<Shades>) -> String {
+    let mut doc = open(src);
+    let patch = doc.set_table_look(call(&doc), lines, shades).unwrap();
+    let undo = doc.apply(&patch).unwrap();
+    assert_eq!(doc.error_count(), 0, "{}", doc.source());
+    let out = doc.source().to_string();
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+    out
+}
+
+#[test]
+fn a_table_takes_other_lines_and_shades_and_gives_them_up() {
+    let ruled = looks(TABLE, Some(Lines::Across), None);
+    assert!(
+        ruled.contains("  columns: 2,\n  stroke: (x: none, y: 0.5pt),\n  table.header"),
+        "{ruled}"
+    );
+    let both = looks(&ruled, Some(Lines::Top), Some(Shades::Rows));
+    assert!(
+        both.contains("  stroke: (_, y) => if y == 0 { (bottom: 0.5pt) },\n"),
+        "{both}"
+    );
+    assert!(
+        both.contains("\n  fill: (_, y) => if y > 0 and calc.even(y) { luma(242) },\n"),
+        "{both}"
+    );
+    let back = looks(&both, Some(Lines::Document), Some(Shades::Document));
+    assert_eq!(back, TABLE);
+    // On one line, and without columns.
+    let short = "#table(columns: 2, [a], [b])";
+    assert_eq!(
+        looks(short, Some(Lines::None), None),
+        "#table(columns: 2, stroke: none, [a], [b])"
+    );
+    assert_eq!(
+        looks("#table([a], [b])", Some(Lines::None), None),
+        "#table([a], [b], stroke: none)"
+    );
+    // The lines of single cells go with those of the table.
+    let single = "#table(columns: 2, stroke: none, table.cell(stroke: (bottom: 0.5pt), fill: red)[a], table.cell(stroke: (right: 0.5pt))[b])";
+    let view = format!("{:?}", open(single).view());
+    assert!(!view.contains("Chip"), "{view}");
+    assert_eq!(
+        looks(single, Some(Lines::All), None),
+        "#table(columns: 2, stroke: 0.5pt, table.cell(fill: red)[a], [b])"
+    );
+    let nothing = open(TABLE).set_table_look(call(&open(TABLE)), Some(Lines::Document), None);
+    assert_eq!(nothing.unwrap_err(), EditError::NoNeighbour);
+}
+
+#[test]
+fn the_editor_can_read_the_lines_it_wrote() {
+    let own = looks(TABLE, Some(Lines::Top), Some(Shades::Both));
+    let view = format!("{:?}", open(&own).view());
+    assert!(!view.contains("Chip"), "{view}");
+    let by_hand = own.replace("y == 0 { luma", "y == 1 { luma");
+    let view = format!("{:?}", open(&by_hand).view());
+    assert!(view.contains("Chip { name: Some(\"fill\")"), "{view}");
+}
+
+#[test]
+fn cells_take_a_colour_and_keep_the_rest() {
+    let fill = |src: &str, rows, columns, colour| {
+        let mut doc = open(src);
+        let block = CellBlock { rows, columns };
+        let patch = doc.fill_behind(call(&doc), block, colour).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        doc.source().to_string()
+    };
+    let red = fill(MERGED, [0, 2], [0, 1], Some([255, 0, 16]));
+    assert!(
+        red.contains("table.header(table.cell(colspan: 2, fill: rgb(\"#ff0010\"))[When], [Boats])"),
+        "{red}"
+    );
+    assert!(
+        red.contains("table.cell(rowspan: 2, fill: rgb(\"#ff0010\"))[2024], table.cell(fill: rgb(\"#ff0010\"))[May], [12]"),
+        "{red}"
+    );
+    assert_eq!(fill(&red, [0, 2], [0, 1], None), MERGED);
 }

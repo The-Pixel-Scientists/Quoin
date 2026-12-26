@@ -756,6 +756,11 @@ fn table(t: &Table) -> String {
             .collect();
         let _ = writeln!(out, "  align: ({}{comma}),", names.join(", "));
     }
+    for (name, value) in [("stroke", t.lines.typst()), ("fill", t.shades.typst())] {
+        if let Some(value) = value {
+            let _ = writeln!(out, "  {name}: {value},");
+        }
+    }
     let spans = t.rows.iter().chain(&t.header).flatten().any(|c| c.rows > 1);
     // Rows cut short are filled out, unless a cell from above fills them.
     let filled = |row: &Vec<Cell>| -> Vec<(bool, String)> {
@@ -812,6 +817,17 @@ fn cell(c: &Cell) -> (bool, String) {
     }
     if c.align != Align::Auto {
         settings.push(format!("align: {}", side(c.align)));
+    }
+    let sides = ["top", "right", "bottom", "left"].iter().zip(c.lines);
+    let sides: Vec<String> = sides
+        .filter(|(_, on)| *on)
+        .map(|(side, _)| format!("{side}: 0.5pt"))
+        .collect();
+    if !sides.is_empty() {
+        settings.push(format!("stroke: ({})", sides.join(", ")));
+    }
+    if let Some([r, g, b]) = c.fill {
+        settings.push(format!("fill: rgb(\"#{r:02x}{g:02x}{b:02x}\")"));
     }
     if settings.is_empty() {
         (false, body)

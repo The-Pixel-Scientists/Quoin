@@ -4,6 +4,7 @@
 use roxmltree::Node;
 
 use super::Word;
+use super::lines::{self, Placed};
 use super::styles::twips;
 use crate::model::{Align, Block, Cell, Inline, Mark, Table, without_mark};
 use crate::notes::Kind;
@@ -22,6 +23,9 @@ impl Word<'_> {
             /// Cells with the column each starts in, and whether it goes on
             /// from the one above.
             cells: Vec<(usize, Cell, bool)>,
+            /// What the file says of the lines and colour of each, by the
+            /// column it starts in.
+            looks: Vec<(usize, lines::Cell)>,
             width: usize,
         }
         let mut rows: Vec<Row> = Vec::new();
@@ -56,6 +60,7 @@ impl Word<'_> {
             };
             let mut at = number("gridBefore");
             let mut cells = Vec::new();
+            let mut looks = Vec::new();
             for blank in 0..at {
                 cells.push((blank, Cell::new(Vec::new()), false));
             }
@@ -76,6 +81,7 @@ impl Word<'_> {
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(1)
                     .clamp(1, 200);
+                looks.push((at, lines::Cell::read(settings)));
                 let merge = settings.and_then(|s| child(s, "vMerge"));
                 let goes_on = merge.is_some_and(|m| attr(m, "val") != Some("restart"));
                 let mut cell = Cell::new(self.story(tc));
@@ -112,6 +118,7 @@ impl Word<'_> {
                     .and_then(|s| child(s, "tblHeader"))
                     .is_some_and(is_on),
                 cells,
+                looks,
                 width: at,
             });
         }
@@ -174,7 +181,18 @@ impl Word<'_> {
             }
         }
         let mut table = Table::default();
-        for (i, row) in rows.into_iter().enumerate() {
+        let mut placed = Vec::new();
+        for (i, mut row) in rows.into_iter().enumerate() {
+            for (at, cell, _) in &row.cells {
+                let look = row.looks.iter().position(|(a, _)| a == at);
+                placed.push(Placed {
+                    cell: look.map(|n| row.looks.swap_remove(n).1).unwrap_or_default(),
+                    row: i,
+                    column: *at,
+                    rows: cell.rows,
+                    columns: cell.columns,
+                });
+            }
             let cells = row.cells.into_iter().map(|(_, c, _)| c);
             if i < heads {
                 table.header.push(cells.collect());
@@ -189,6 +207,7 @@ impl Word<'_> {
                 .map(|w| (w / least * 100.0).round() / 100.0)
                 .collect();
         }
+        lines::settle(&mut table, node, &self.styles.tables, &placed);
         // A side every body cell of a column shares belongs to the column.
         lift_alignment(&mut table, columns);
         Block::Table(table)

@@ -2,8 +2,9 @@
 //
 //! Which slide each piece of the document goes on.
 
-use super::{Beside, Cell, Kind, Para, Piece, Run, Section, Table, width};
+use super::{Beside, Kind, Para, Piece, Run, Section, Table, width};
 use crate::drawn::Picture;
+use crate::table_look;
 
 // Places on the slide in points, 960 by 540: left, top, width, height.
 pub(super) type Place = (f64, f64, f64, f64);
@@ -388,6 +389,10 @@ impl Table {
                 *w = w.max(longest.min(60.0));
             }
         }
+        if let Some(own) = self.widths.as_ref().filter(|w| w.len() == columns) {
+            let fits: Vec<f64> = widths.iter().map(|w| (w + 1.0) * LETTER + PAD).collect();
+            return table_look::laid(own, BODY.2, &fits);
+        }
         let asked: f64 = widths.iter().map(|w| (w + 1.0) * LETTER + PAD).sum();
         let total = asked.clamp(BODY.2 * 0.5, BODY.2);
         widths
@@ -396,7 +401,10 @@ impl Table {
             .collect()
     }
 
-    pub(super) fn row_height(row: &[Cell], widths: &[f64]) -> f64 {
+    /// How high the row `n` is.
+    pub(super) fn row_height(&self, n: usize, widths: &[f64]) -> f64 {
+        let row = &self.rows[n];
+        let least = self.heights.get(n).copied().flatten().unwrap_or(0.0);
         let even = widths.iter().sum::<f64>() / widths.len().max(1) as f64;
         let lines = row
             .iter()
@@ -415,7 +423,7 @@ impl Table {
                     .max(1.0)
             })
             .fold(1.0, f64::max);
-        lines * ROW_LINE + 9.0
+        (lines * ROW_LINE + 9.0).max(least)
     }
 }
 
@@ -428,11 +436,8 @@ pub(super) fn cut(table: Table, room: f64) -> Vec<Table> {
         .iter()
         .take_while(|r| !r.is_empty() && r.iter().all(|c| c.head))
         .count();
-    let heights: Vec<f64> = table
-        .rows
-        .iter()
-        .map(|r| Table::row_height(r, &widths))
-        .collect();
+    let heights = 0..table.rows.len();
+    let heights: Vec<f64> = heights.map(|n| table.row_height(n, &widths)).collect();
     let head: f64 = heights[..heads].iter().sum();
     let mut parts: Vec<Vec<usize>> = vec![Vec::new()];
     let mut used = head;
@@ -450,21 +455,15 @@ pub(super) fn cut(table: Table, room: f64) -> Vec<Table> {
     if parts.len() == 1 {
         return vec![table];
     }
-    let again = |row: &Vec<Cell>| -> Vec<Cell> {
-        row.iter()
-            .map(|c| Cell {
-                paras: c.paras.clone(),
-                ..*c
-            })
-            .collect()
-    };
-    parts
-        .iter()
-        .map(|rows| Table {
-            rows: (0..heads)
-                .chain(rows.iter().copied())
-                .map(|i| again(&table.rows[i]))
+    let part = |rows: &Vec<usize>| {
+        let rows = (0..heads).chain(rows.iter().copied());
+        Table {
+            rows: rows.clone().map(|i| table.rows[i].clone()).collect(),
+            widths: table.widths.clone(),
+            heights: rows
+                .map(|i| table.heights.get(i).copied().flatten())
                 .collect(),
-        })
-        .collect()
+        }
+    };
+    parts.iter().map(part).collect()
 }

@@ -1,22 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// A colour for the selected words (issue #281): the template's own first,
-// then any other, with a warning when it would be hard to read.
+// A colour for the selected words (issue #281), or behind the selected cells
+// of a table (#416): the template's own first, then any other, with a
+// warning when it would be hard to read.
 
 import { useEffect, useId, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import { LOOK_COLOURS, cleanColour, hardToRead } from '../../template/look.ts';
+import { LOOK_COLOURS, READABLE, cleanColour, contrast, hardToRead } from '../../template/look.ts';
 import type { LookValue } from '../../template/look.ts';
 import type { At } from './InsertTools.tsx';
-import type { Edit } from './model.ts';
+import type { CellBlock, Edit } from './model.ts';
+
+/** Light enough for black words in any print. */
+const BEHIND = [
+  ['Grey', '#e8e8e8'],
+  ['Yellow', '#fff2b8'],
+  ['Green', '#d9f0dd'],
+  ['Blue', '#dbe9fb'],
+  ['Pink', '#fbdfe2'],
+] as const;
 
 interface Props {
   open: boolean;
   /** The selected words, in source bytes. */
   at: At | null;
+  /** The cells of the table at `at`, when the colour goes behind them. */
+  behind?: CellBlock | null;
   /** The colour they all have now, or `mixed` when only some have one or they differ. */
   now: string | null;
   /** The colours of the template, by their names in its look file. */
@@ -26,7 +38,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function ColourDialog({ open, at, now, template, apply, onClose }: Props) {
+export function ColourDialog({ open, at, behind = null, now, template, apply, onClose }: Props) {
   const id = useId();
   const [typed, setTyped] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
@@ -38,17 +50,21 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
 
   const colour = cleanColour(typed);
   const wrong = typed.trim() !== '' && colour === null;
-  const warning = colour && hardToRead({ text: colour }, 'text');
+  const dark = colour !== null && contrast('#000000', colour) < READABLE;
+  const warning = behind ? (dark ? 'Black words are hard to read on this one. Give the words in the cells a light colour too.' : null) : colour && hardToRead({ text: colour }, 'text');
   // Two of a template's colours are often the same.
-  const own = LOOK_COLOURS.flatMap(([key, name]) => {
+  const own = LOOK_COLOURS.flatMap(([key, name]): { name: string; value: string }[] => {
     const value = cleanColour(String(template[key] ?? ''));
     return value ? [{ name, value }] : [];
-  }).filter((c, i, all) => all.findIndex((o) => o.value === c.value) === i);
+  })
+    .concat(behind ? BEHIND.map(([name, value]) => ({ name, value })) : [])
+    .filter((c, i, all) => all.findIndex((o) => o.value === c.value) === i);
 
   const send = async (set: string | null) => {
     if (!at) return;
     const numbers = set === null ? null : ([1, 3, 5].map((i) => parseInt(set.slice(i, i + 2), 16)) as [number, number, number]);
-    const why = await apply({ op: 'colour', from: at.from, to: at.to, colour: numbers });
+    const range = { from: at.from, to: at.to, colour: numbers };
+    const why = await apply(behind ? { op: 'fillCells', ...range, block: behind } : { op: 'colour', ...range });
     if (why) setRefused(why);
     else onClose();
   };
@@ -60,7 +76,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Text colour"
+      title={behind ? 'Colour behind the cells' : 'Text colour'}
       description="Say it in words too: some readers cannot tell colours apart, and a black and white print has none."
       actions={
         <>
@@ -77,7 +93,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
       }
     >
       {own.length > 0 && (
-        <div role="group" aria-label="The template's colours" className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label={behind ? 'Colours' : "The template's colours"} className="flex flex-wrap gap-1.5">
           {own.map((c) => (
             <button
               key={c.value}
@@ -115,7 +131,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
           className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm"
         />
         {colour && (
-          <span aria-hidden className="rounded-md border border-divider px-2.5 py-1.5 text-sm whitespace-nowrap" style={{ color: colour, background: '#fff' }}>
+          <span aria-hidden className="rounded-md border border-divider px-2.5 py-1.5 text-sm whitespace-nowrap" style={behind ? { color: '#000', background: colour } : { color: colour, background: '#fff' }}>
             Like this
           </span>
         )}

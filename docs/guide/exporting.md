@@ -126,7 +126,8 @@ alt text says what the picture shows.
 ## Word document
 
 A document made from a template looks like it in Word: the same fonts, sizes and
-colours, margins, columns, table lines and width of pictures. What stands on a coloured
+colours, margins, columns, table lines and width of pictures. Tables keep the lines
+and the colours you gave them. What stands on a coloured
 panel, such as a report's summary, is in a shaded box. Lines that a template draws round
 or between things stay behind, and so do panels in the main text.
 The styles in Word have the look, so whatever is written there gets it too. The two
@@ -241,6 +242,8 @@ work on it:
   no others, without abstracts or notes. BibLaTeX makes the list, in its style
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
+- Tables have the lines and colours you gave them, but for the colour of a cell that
+  runs over several rows. All the lines are of one thickness.
 - Pages you turned on their side stay that way, for wide tables, and a page break
   still starts a page.
 - In a document made from a template, the authors, the date and the abstract are

@@ -685,6 +685,52 @@
   font-weight: 650;
   background: var(--color-sunken);
 }
+/* Lines that the person chose (issue #416) are drawn as on paper. Where they
+   chose none, a faint one still shows where the cells are. */
+.q-visual :is(.q-lines-all, .q-lines-across, .q-lines-top, .q-lines-signing, .q-lines-none) {
+  --chosen: var(--color-muted);
+  --guide: 1px dotted color-mix(in srgb, var(--color-divider) 70%, transparent);
+  border-top: var(--guide);
+  border-inline-start: var(--guide);
+}
+.q-visual :is(.q-lines-all, .q-lines-across, .q-lines-top, .q-lines-signing, .q-lines-none) .q-cell {
+  border-inline-end: var(--guide);
+  border-bottom: var(--guide);
+}
+.q-visual .q-lines-all,
+.q-visual .q-lines-across {
+  border-top: 1px solid var(--chosen);
+}
+.q-visual .q-lines-all {
+  border-inline-start: 1px solid var(--chosen);
+}
+.q-visual .q-lines-all .q-cell {
+  border-inline-end: 1px solid var(--chosen);
+}
+.q-visual :is(.q-lines-all, .q-lines-across) .q-cell,
+.q-visual .q-lines-top .q-cell-first,
+.q-visual .q-lines-signing .q-cell-odd {
+  border-bottom: 1px solid var(--chosen);
+}
+/* Lines of one cell (issue #416). */
+.q-visual .q-table .q-edge-top {
+  border-top: 1px solid var(--chosen, var(--color-muted));
+}
+.q-visual .q-table .q-edge-right {
+  border-right: 1px solid var(--chosen, var(--color-muted));
+}
+.q-visual .q-table .q-edge-bottom {
+  border-bottom: 1px solid var(--chosen, var(--color-muted));
+}
+.q-visual .q-table .q-edge-left {
+  border-left: 1px solid var(--chosen, var(--color-muted));
+}
+/* Paper is white and its words are black, on a dark page too. */
+.q-visual .q-cell-behind {
+  background: var(--behind);
+  color: #1b1d21;
+  caret-color: #1b1d21;
+}
 /* A block of cells is drawn as one, not as the words in them. */
 .q-visual .q-cell-chosen {
   background: color-mix(in srgb, Highlight 40%, transparent);

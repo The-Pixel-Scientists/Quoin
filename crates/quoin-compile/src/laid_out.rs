@@ -17,13 +17,14 @@ use typst::layout::{
     Abs, AlignElem, ColumnsElem, Dir, GridChild, GridElem, GridItem, HAlignment, LayoutElem,
     MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
 };
-use typst::model::{FigureElem, ParbreakElem, TableCell};
+use typst::model::{FigureElem, ParbreakElem, TableCell, TableElem};
 use typst::syntax::Span;
 use typst::text::{Lang, SpaceElem, TextElem};
 use typst::visualize::{CircleElem, EllipseElem, ImageElem, RectElem, SquareElem};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
 use crate::dom::{attr, tag};
+use crate::table_look;
 
 const CENTRED: &str = "text-align: center";
 const RIGHT: &str = "text-align: right";
@@ -31,7 +32,7 @@ const LEFT: &str = "text-align: left";
 
 /// Adds a rule for each of them to `library`.
 pub(crate) fn keep_words(library: &mut Library) {
-    let elements: [Element; 16] = [
+    let elements: [Element; 17] = [
         LayoutElem::ELEM,
         AlignElem::ELEM,
         PadElem::ELEM,
@@ -48,6 +49,7 @@ pub(crate) fn keep_words(library: &mut Library) {
         CircleElem::ELEM,
         EllipseElem::ELEM,
         TableCell::ELEM,
+        TableElem::ELEM,
     ];
     for element in elements {
         library.styles.push(Recipe::new(
@@ -123,6 +125,9 @@ static WORDS: NativeFuncData = NativeFuncData {
             };
             let made = layout.func.call(engine, context, [room])?.display();
             return Ok(block(made).pack().into_value());
+        }
+        if let Some(table) = it.to_packed::<TableElem>() {
+            return Ok(table_look::told(table).unwrap_or(it).into_value());
         }
         let rtl = context
             .styles()

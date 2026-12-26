@@ -4,6 +4,7 @@
 // piece a person typed is quoted or escaped here, so what they write is
 // always words, never Typst.
 
+use crate::table::SIGNING;
 use crate::wide::UNCOUNTED;
 use crate::{DataItem, escape_markup, quote};
 
@@ -60,6 +61,57 @@ pub fn table_markup(rows: usize, columns: usize, header: bool, caption: &str) ->
     Some(figure(&table, caption))
 }
 
+/// Most people that one table of places to sign is for.
+const MOST_SIGN: usize = 12;
+
+/// Places for `people` to sign (issue #417), two next to each other, with a
+/// line to write on after each of `words`, such as "Signed" and "Date". They
+/// are a table in a figure, which keeps them on one page. Nobody named is
+/// one place without a name.
+pub fn signing_markup(people: &[String], words: &[String]) -> Option<String> {
+    let clean = |all: &[String]| -> Vec<String> {
+        let all = all.iter().map(|w| w.split_whitespace().collect::<Vec<_>>());
+        let all = all.filter(|w| !w.is_empty());
+        all.map(|w| escape_markup(&w.join(" "))).collect()
+    };
+    let (people, words) = (clean(people), clean(words));
+    if words.is_empty() || words.len() > MOST_CELLS || people.len() > MOST_SIGN {
+        return None;
+    }
+    let beside = people.len().min(2);
+    let columns = vec!["auto, 1fr"; beside.max(1)].join(", ");
+    let mut lines = vec![
+        format!("columns: ({columns}),"),
+        "rows: 2.2em,".into(),
+        "align: left + bottom,".into(),
+        format!("stroke: {SIGNING},"),
+    ];
+    let mut add = |names: &[String]| {
+        let mut row = |cell: &dyn Fn(&str) -> String| {
+            let mut cells: Vec<_> = names.iter().map(|n| cell(n)).collect();
+            if !names.is_empty() && names.len() < beside {
+                cells.push("table.cell(colspan: 2, stroke: none)[]".into());
+            }
+            if names.is_empty() {
+                cells.push(cell(""));
+            }
+            lines.push(format!("{},", cells.join(", ")));
+        };
+        if !names.is_empty() {
+            row(&|name| format!("table.cell(colspan: 2)[*{name}*]"));
+        }
+        for word in &words {
+            row(&|_| format!("[{word}], []"));
+        }
+    };
+    match people.is_empty() {
+        true => add(&[]),
+        false => people.chunks(2).for_each(add),
+    }
+    let table = format!("table(\n    {}\n  )", lines.join("\n    "));
+    Some(figure(&table, ""))
+}
+
 fn figure(body: &str, caption: &str) -> String {
     let caption = caption.trim();
     if caption.is_empty() {
@@ -110,5 +162,32 @@ mod tests {
                 .unwrap()
                 .ends_with("caption: [Sales],\n)")
         );
+    }
+
+    #[test]
+    fn places_to_sign_are_next_to_each_other() {
+        let all = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let words = all(&["Signed", "Date"]);
+        let one = signing_markup(&all(&["", " "]), &words).unwrap();
+        assert_eq!(
+            one,
+            format!(
+                "#figure(\n  table(\n    columns: (auto, 1fr),\n    rows: 2.2em,\n    align: left + bottom,\n    stroke: {SIGNING},\n    [Signed], [],\n    [Date], [],\n  ),\n  numbering: none,\n)"
+            )
+        );
+        let three = signing_markup(&all(&["For A*B", "For C", "Witness"]), &words).unwrap();
+        assert!(
+            three.contains("columns: (auto, 1fr, auto, 1fr),"),
+            "{three}"
+        );
+        assert!(
+            three.contains("    table.cell(colspan: 2)[*For A\\*B*], table.cell(colspan: 2)[*For C*],\n    [Signed], [], [Signed], [],\n"),
+            "{three}"
+        );
+        assert!(
+            three.contains("    [Date], [], table.cell(colspan: 2, stroke: none)[],\n  )"),
+            "{three}"
+        );
+        assert!(signing_markup(&[], &[]).is_none());
     }
 }

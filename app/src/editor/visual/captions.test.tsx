@@ -68,10 +68,10 @@ describe('captions (issue #372)', () => {
     const cells = build(view).blocks.filter((b) => b.cell);
     const [port, tide] = [cells[0]!.cell!, cells.at(-1)!.cell!];
     const apply = vi.fn(async () => null);
-    const { rerender } = render(<TableTools cell={port} apply={apply} />);
+    const { rerender } = render(<TableTools cell={port} apply={apply} ask={vi.fn()} />);
     fireEvent.click(screen.getByText('Add a caption'));
     await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'addCaption', ...call('table(columns: 2') }));
-    rerender(<TableTools cell={tide} apply={apply} />);
+    rerender(<TableTools cell={tide} apply={apply} ask={vi.fn()} />);
     expect(screen.queryByText('Add a caption')).toBeNull();
   });
 

@@ -27,7 +27,7 @@ import { hold } from '../editor/visual/copied.ts';
 import { ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
-import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
+import { PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
@@ -56,12 +56,13 @@ import { canCrop, usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
+import { TableLookDialog } from '../editor/visual/TableLookDialog.tsx';
 import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
 import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import { PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { BlockKind, CellBlock, CellPlace, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -544,6 +545,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The colour the selected words have, and those of the template (issue #281). */
   const [colourNow, setColourNow] = useState<string | null>(null);
   const [lookColours, setLookColours] = useState<Record<string, LookValue>>({});
+  /** The table whose lines are being chosen, or cells whose colour is (issue #416). */
+  const [tableAt, setTableAt] = useState<{ cell: CellPlace; block: CellBlock } | null>(null);
   /** The mark for the index or the glossary being made or changed (issue #307). */
   const [entryAt, setEntryAt] = useState<{ use: EntryUse | null; at: number; words: string } | null>(null);
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
@@ -555,6 +558,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (!sel && pane.current) say('Click in the writing first, where it should go.', 'neutral');
     return sel;
   }, [say]);
+  const readColours = useCallback(() => {
+    setLookColours({});
+    if (doc?.files.includes(LOOK_FILE))
+      void textOf(LOOK_FILE).then(
+        (toml) => setLookColours(readLook(toml)?.['colours'] ?? {}),
+        () => {},
+      );
+  }, [doc?.files, textOf]);
   const ask = useCallback(
     (what: Asking) => {
       const sel = cursor();
@@ -588,12 +599,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         if (on.to <= on.from) return say('Select the words to colour first.', 'neutral');
         setAskedAt({ from: on.from, to: on.to, block: null });
         setColourNow(sel.place?.colour ?? null);
-        setLookColours({});
-        if (doc?.files.includes(LOOK_FILE))
-          void textOf(LOOK_FILE).then(
-            (toml) => setLookColours(readLook(toml)?.['colours'] ?? {}),
-            () => {},
-          );
+        readColours();
+        return setAsking(what);
+      }
+      if (what === 'lines' || what === 'behind') {
+        const cell = sel.place?.cell;
+        if (!cell) return say('Put the cursor in the table first.', 'neutral');
+        const { row, column, span, deep } = cell;
+        setAskedAt({ from: cell.table.start, to: cell.table.end, block: null });
+        setTableAt({ cell, block: sel.place?.cells ?? { rows: [row, row + deep - 1], columns: [column, column + span - 1] } });
+        setColourNow(cell.behind);
+        readColours();
         return setAsking(what);
       }
       if (what === 'entry') {
@@ -608,7 +624,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       void askRest();
       setAsking(what);
     },
-    [shown, readBibliography, say, text, textOf, doc?.files, cursor],
+    [shown, readBibliography, say, text, readColours, cursor],
   );
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
@@ -630,7 +646,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -673,11 +689,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
   const add = useCallback(
-    async (kind: 'picture' | 'table') => {
+    async (kind: 'picture' | 'table' | 'signing') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
-      if (kind === 'table') {
+      if (kind !== 'picture') {
         pane.current?.focus();
         setAdding({ kind, at: sel.to, path: null });
         return;
@@ -931,6 +947,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // the cursor where it was (#273).
   const turning = useRef<number | null>(null);
   const turnTo = (next: EditorMode) => {
+    // Both are the writing, so either leaves the pages, which put the cursor back themselves.
+    if (pagesOnly) toWriting();
+    if (pagesOnly && next === mode) return;
     turning.current = caretWas.current?.file === file ? caretWas.current.offset : 0;
     if (next === mode) return landed();
     choose(next);
@@ -1508,9 +1527,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   ) : place?.role === 'part' && place.frame && !place.frame.side ? (
     <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
   ) : place?.role === 'cell' && place.cell && place.cells ? (
-    <CellsTools cell={place.cell} block={place.cells} apply={(e) => pane.current?.apply(e)} />
+    <CellsTools cell={place.cell} block={place.cells} apply={(e) => pane.current?.apply(e)} ask={ask} />
   ) : place?.role === 'cell' && place.cell ? (
-    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} />
+    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} ask={ask} />
   ) : null;
 
   const styles = shown?.view.styles;
@@ -1746,14 +1765,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && [`Select the whole ${place?.cells && place.cells.rows[1] > place.cells.rows[0] ? 'rows' : 'row'}`, 'table choose mark all cells in', () => pane.current?.selectCells('rows')],
       cell && [`Select the whole ${place?.cells && place.cells.columns[1] > place.cells.columns[0] ? 'columns' : 'column'}`, 'table choose mark all cells in', () => pane.current?.selectCells('columns')],
       cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
+      cell && ['Lines and shading of the table…', 'borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
+      cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
+      ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
@@ -1849,9 +1871,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   <button
                     key={m}
                     type="button"
-                    aria-pressed={mode === m}
+                    aria-pressed={mode === m && !pagesOnly}
                     onClick={() => turnTo(m)}
-                    className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
+                    className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m && !pagesOnly ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
                   >
                     {m === 'visual' ? 'Visual' : 'Typst'}
                   </button>
@@ -1994,7 +2016,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           onClose={doneAsking}
         />
       )}
-      <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
+      <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
+      <TableLookDialog cell={asking === 'lines' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <CitationDialog
         expert={expert}
         open={asking === 'citation'}
@@ -2136,6 +2159,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <SigningDialog open={adding?.kind === 'signing'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />

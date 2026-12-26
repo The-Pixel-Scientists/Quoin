@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::{Entry, Running, StyleLook};
+use quoin_source::{Entry, Lines, Running, Shades, StyleLook};
 
 pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
@@ -257,6 +257,8 @@ pub struct Table {
     pub widths: Vec<f64>,
     /// It only sets what is in it side by side, and has no lines.
     pub beside: bool,
+    pub lines: Lines,
+    pub shades: Shades,
     /// Rows repeated at the top of each page.
     pub header: Vec<Vec<Cell>>,
     /// A row lists the cells that start in it. A cell that spans rows or
@@ -270,6 +272,11 @@ pub struct Cell {
     pub columns: usize,
     pub rows: usize,
     pub align: Align,
+    /// The colour behind it.
+    pub fill: Option<[u8; 3]>,
+    /// Lines of its own at the top, right, bottom and left, in a table with
+    /// none.
+    pub lines: [bool; 4],
 }
 
 impl Cell {
@@ -279,6 +286,8 @@ impl Cell {
             columns: 1,
             rows: 1,
             align: Align::Auto,
+            fill: None,
+            lines: [false; 4],
         }
     }
 }

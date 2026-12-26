@@ -50,6 +50,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::StartSide { at, .. }
         | Edit::InsertPicture { at, .. }
         | Edit::InsertTable { at, .. }
+        | Edit::InsertSigning { at, .. }
         | Edit::InsertContents { at, .. }
         | Edit::InsertEntry { at, .. }
         | Edit::InsertPageBreak { at }

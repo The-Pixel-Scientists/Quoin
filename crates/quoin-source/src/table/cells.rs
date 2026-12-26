@@ -59,7 +59,7 @@ impl Block {
 impl Shape {
     /// The part, the number and the row in the whole table of each cell in
     /// `block`.
-    fn cells_of(&self, block: &Block) -> Result<Vec<(usize, usize, usize)>, EditError> {
+    pub(super) fn cells_of(&self, block: &Block) -> Result<Vec<(usize, usize, usize)>, EditError> {
         let mut out = Vec::new();
         let mut above = 0;
         for (n, part) in self.parts().into_iter().enumerate() {
@@ -75,7 +75,7 @@ impl Shape {
         Ok(out)
     }
 
-    fn cell(&self, part: usize, cell: usize) -> Option<&Cell> {
+    pub(super) fn cell(&self, part: usize, cell: usize) -> Option<&Cell> {
         self.parts()[part]?.cells.get(cell)
     }
 }

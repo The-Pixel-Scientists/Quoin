@@ -81,7 +81,9 @@ mod title;
 pub use across::Across;
 pub use cases::Case;
 pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
-pub use insert::{MOST_CELLS, described_picture_markup, picture_markup, table_markup};
+pub use insert::{
+    MOST_CELLS, described_picture_markup, picture_markup, signing_markup, table_markup,
+};
 pub use marks::Dressing;
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
@@ -89,7 +91,7 @@ pub use running::{Running, Side};
 pub use settings::{CHAPTERS, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
-pub use table::{CellBlock, CellsChange, TableChange};
+pub use table::{CellBlock, CellsChange, Lines, Shades, TableChange};
 mod unnumbered;
 mod view;
 mod wide;
@@ -3556,6 +3558,8 @@ fn owned_arg(
                     .iter()
                     .any(|f| f.as_str() == node.leaf_text().as_str())
         }
+        // The lines and shades that Quoin writes for a table.
+        Closure | Dict => table::is_known(&node.full_text()),
         _ => false,
     }
 }

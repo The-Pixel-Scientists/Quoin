@@ -406,6 +406,16 @@ Both are written in the document in plain Typst, so it is the same without Quoin
 export does not call such functions, so `quoin-compile/src/numbers.rs` works the numbers
 out there, for web pages, EPUB, Word and LaTeX alike.
 
+## Lines and colours of tables
+
+Each choice in **Lines and shading** is one short `stroke:` or `fill:` value
+(`quoin-source/src/table/look.rs`), known again by the same words. Anything else written
+there is left as it is. Typst's HTML has neither lines nor colours of tables, so
+`quoin-compile/src/table_look.rs` reads them from the table as it is laid out and puts them
+on its cells, where the Word, LaTeX, web, EPUB and PowerPoint writers find them. A table
+with the lines that Typst or the template gives every table has nothing said of it, and
+each export draws it its own way.
+
 ## Packages
 
 A document may import packages from Typst Universe. Those on the computer

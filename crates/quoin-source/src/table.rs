@@ -8,7 +8,10 @@
 //! so an edit never guesses at the layout.
 
 mod cells;
+mod look;
 pub use cells::{Block as CellBlock, CellsChange};
+pub use look::{Lines, Shades};
+pub(crate) use look::{SIGNING, is_known};
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -1194,20 +1197,8 @@ impl Document {
         if let Some((range, _)) = &shape.align {
             return Ok((range.clone(), array(&values)));
         }
-        let (count, _) = shape.count.as_ref().ok_or(EditError::Locked)?;
-        let line = s[..count.start].rfind('\n').map_or(0, |i| i + 1);
-        let before = &s[line..count.start];
-        let indent = &before[..before.len() - before.trim_start().len()];
-        let alone = line > 0 && before.trim_start().starts_with("columns");
-        let gap = if alone {
-            format!(",\n{indent}")
-        } else {
-            ", ".into()
-        };
-        Ok((
-            count.end..count.end,
-            format!("{gap}align: {}", array(&values)),
-        ))
+        shape.count.as_ref().ok_or(EditError::Locked)?;
+        Ok(self.after_columns(shape, &[format!("align: {}", array(&values))]))
     }
 
     /// The edit to the `columns:` value, applying `change` to its widths.
