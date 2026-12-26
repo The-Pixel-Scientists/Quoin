@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
+import { onEnter } from '../../ui/onEnter.ts';
 import { ToolRow, type Tool } from '../../ui/ToolRow.tsx';
 import type { CellBlock, CellsChange, CellPlace, Edit, FramePlace, Picture, Side, Stands, TableChange } from './model.ts';
 
@@ -153,7 +154,7 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
                 </p>
               </div>
             )}
-            {across ? null : look.fixed ? (
+            {across || look.onLine ? null : look.fixed ? (
               <p className="text-sm text-muted">A picture with a caption stands in the middle, over its words.</p>
             ) : (
               <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
@@ -174,6 +175,50 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
           </p>
         )}
       </div>
+    </Dialog>
+  );
+}
+
+/** The caption of a picture among words, such as in a step (issue #420). Any other has its caption on the page. */
+export function CaptionDialog({ picture, apply, onClose }: { picture: Picture | null; apply: (edit: Edit) => Promise<string | null>; onClose: () => void }) {
+  const [words, setWords] = useState('');
+  const [refused, setRefused] = useState<string | null>(null);
+  const was = picture?.caption ?? '';
+  useEffect(() => {
+    setWords(picture?.caption ?? '');
+    setRefused(null);
+  }, [picture]);
+  const text = words.trim();
+  const save = async () => {
+    if (!picture || text === was) return;
+    const why = await apply({ op: 'setCaption', from: picture.call.start, to: picture.call.end, text });
+    if (why) setRefused(why);
+    else onClose();
+  };
+  return (
+    <Dialog
+      open={picture !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={was ? 'Change caption' : 'Add a caption'}
+      description={was ? 'It stands under the picture, with its number. Leave it empty to take it off.' : 'It stands under the picture, with a number.'}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => void save()} disabled={text === was}>
+            Save caption
+          </Button>
+        </>
+      }
+    >
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Caption
+        <input data-autofocus value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={onEnter(() => void save())} className={field} />
+      </label>
+      {refused && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {refused}
+        </p>
+      )}
     </Dialog>
   );
 }

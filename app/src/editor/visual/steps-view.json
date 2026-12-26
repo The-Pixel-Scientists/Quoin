@@ -1,0 +1,689 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 7,
+            "start": 0
+          },
+          "text": "Before.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 7,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 9,
+        "start": 7
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 20,
+            "start": 11
+          },
+          "text": "Open the ",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [
+            "strong"
+          ],
+          "range": {
+            "end": 25,
+            "start": 21
+          },
+          "text": "page",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 30,
+            "start": 26
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 59,
+                    "start": 49
+                  },
+                  "source": "\"page.png\"",
+                  "type": "value"
+                },
+                {
+                  "name": "alt",
+                  "range": {
+                    "end": 76,
+                    "start": 66
+                  },
+                  "source": "\"The page\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 77,
+                "start": 43
+              },
+              "type": "call"
+            },
+            {
+              "name": "numbering",
+              "range": {
+                "end": 98,
+                "start": 94
+              },
+              "source": "none",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 103,
+            "start": 30
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 103,
+        "start": 9
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 104,
+        "start": 103
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 112,
+            "start": 106
+          },
+          "text": "Choose",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 116,
+            "start": 112
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 125,
+            "start": 116
+          },
+          "text": "Then wait",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 125,
+        "start": 104
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 126,
+        "start": 125
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 146,
+                "start": 135
+              },
+              "source": "\"times.png\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "image",
+          "range": {
+            "end": 147,
+            "start": 128
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 147,
+        "start": 126
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 148,
+        "start": 147
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 153,
+            "start": 150
+          },
+          "text": "Pay",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 157,
+            "start": 153
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 185,
+                    "start": 176
+                  },
+                  "source": "\"pay.png\"",
+                  "type": "value"
+                },
+                {
+                  "name": "alt",
+                  "range": {
+                    "end": 198,
+                    "start": 192
+                  },
+                  "source": "\"Paid\"",
+                  "type": "value"
+                },
+                {
+                  "name": "width",
+                  "range": {
+                    "end": 210,
+                    "start": 207
+                  },
+                  "source": "6cm",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 211,
+                "start": 170
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 239,
+                    "start": 227
+                  },
+                  "text": "What you see",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 240,
+                "start": 226
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 245,
+            "start": 157
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 245,
+        "start": 148
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 246,
+        "start": 245
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 253,
+            "start": 248
+          },
+          "text": "Done ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 274,
+                    "start": 264
+                  },
+                  "source": "\"tick.png\"",
+                  "type": "value"
+                },
+                {
+                  "name": "width",
+                  "range": {
+                    "end": 288,
+                    "start": 283
+                  },
+                  "source": "0.5cm",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 289,
+                "start": 258
+              },
+              "type": "call"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 290,
+            "start": 253
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 298,
+            "start": 290
+          },
+          "text": " and out",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 302,
+            "start": 298
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 325,
+                    "start": 316
+                  },
+                  "source": "\"out.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 326,
+                "start": 310
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 342,
+                    "start": 338
+                  },
+                  "text": "Out ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "emph"
+                  ],
+                  "range": {
+                    "end": 348,
+                    "start": 343
+                  },
+                  "text": "there",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 350,
+                "start": 337
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 351,
+            "start": 302
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 351,
+        "start": 246
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 353,
+        "start": 351
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 373,
+                "start": 372
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 382,
+                    "start": 378
+                  },
+                  "text": "Boat",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 383,
+                "start": 377
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "args": [
+                    {
+                      "name": null,
+                      "range": {
+                        "end": 403,
+                        "start": 393
+                      },
+                      "source": "\"boat.png\"",
+                      "type": "value"
+                    },
+                    {
+                      "name": "alt",
+                      "range": {
+                        "end": 418,
+                        "start": 410
+                      },
+                      "source": "\"A boat\"",
+                      "type": "value"
+                    }
+                  ],
+                  "marks": [],
+                  "name": "image",
+                  "range": {
+                    "end": 419,
+                    "start": 386
+                  },
+                  "type": "call"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 420,
+                "start": 385
+              },
+              "type": "content"
+            },
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 440,
+                    "start": 430
+                  },
+                  "source": "\"sail.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 441,
+                "start": 424
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 448,
+                    "start": 444
+                  },
+                  "text": "Sail",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 449,
+                "start": 443
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 452,
+            "start": 353
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 453,
+            "start": 452
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 453,
+        "start": 353
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [
+      31,
+      158,
+      303
+    ],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 7,
+    "characters": 92,
+    "words": 18
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Before.\n\n+ Open the *page*\n\n  #figure(\n    image(\"page.png\", alt: \"The page\"),\n    numbering: none,\n  )\n+ Choose\n\n  Then wait\n+ #image(\"times.png\")\n+ Pay\n\n  #figure(\n    image(\"pay.png\", alt: \"Paid\", width: 6cm),\n    caption: [What you see],\n  )\n+ Done #box(image(\"tick.png\", width: 0.5cm)) and out\n\n  #figure(image(\"out.png\"), caption: [Out _there_])\n\n#table(\n  columns: 2,\n  [Boat], [#image(\"boat.png\", alt: \"A boat\")],\n  image(\"sail.png\"), [Sail],\n)\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

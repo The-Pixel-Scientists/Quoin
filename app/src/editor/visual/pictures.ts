@@ -93,6 +93,8 @@ export class PictureView implements NodeView {
   readonly dom = document.createElement('div');
   private readonly shown = document.createElement('div');
   private readonly name = document.createElement('span');
+  /** What stands under one among words. Any other has a caption to write in. */
+  private readonly caption = document.createElement('span');
   private readonly alt = document.createElement('span');
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
@@ -106,7 +108,8 @@ export class PictureView implements NodeView {
   constructor(node: PMNode, look: (path: string) => Look | undefined) {
     this.node = node;
     this.look = look;
-    this.dom.className = 'q-picture';
+    this.dom.className = node.type.name !== 'shot' ? 'q-picture' : node.attrs['within'] ? 'q-picture q-shot q-shot-within' : 'q-picture q-shot';
+    this.caption.className = 'q-shot-caption';
     this.dom.setAttribute('contenteditable', 'false');
     this.shown.className = 'q-picture-shown';
     this.shown.hidden = true;
@@ -123,7 +126,7 @@ export class PictureView implements NodeView {
     this.place();
     this.size.textContent = 'Size';
     this.crop.textContent = 'Crop';
-    this.dom.append(this.shown, this.name, this.alt, this.action, this.size, this.crop);
+    this.dom.append(this.shown, this.name, this.caption, this.alt, this.action, this.size, this.crop);
     this.draw();
   }
 
@@ -137,7 +140,7 @@ export class PictureView implements NodeView {
 
   /** Typing above it only moves it, so the picture stays up (issue #238). */
   update(next: PMNode): boolean {
-    if (next.type !== this.node.type) return false;
+    if (next.type !== this.node.type || next.attrs['within'] !== this.node.attrs['within']) return false;
     const same = looksTheSame(this.node, next);
     this.node = next;
     this.place();
@@ -189,6 +192,9 @@ export class PictureView implements NodeView {
       this.alt.replaceChildren(tag, ` ${alt}`);
     } else this.alt.textContent = (this.node.attrs['of'] as number) > 1 ? 'No alt text.' : 'No alt text. Readers who cannot see the picture get nothing.';
     this.alt.className = alt ? 'q-picture-alt' : 'q-picture-alt q-picture-missing';
+    const words = this.node.attrs['caption'] as string | null | undefined;
+    this.caption.textContent = words ?? '';
+    this.caption.hidden = !words;
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
     // One beside others is as wide as they leave it.
     this.size.hidden = (this.node.attrs['of'] as number) > 1;

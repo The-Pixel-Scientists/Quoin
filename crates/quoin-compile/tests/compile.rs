@@ -1587,14 +1587,17 @@ mod export {
             tex.contains("\\begin{tabularx}") && tex.contains("\\textbf{Name} & \\textbf{Count}"),
             "{tex}"
         );
-        assert!(tex.contains("pictures/picture1.png}% A red dot"), "{tex}");
+        assert!(
+            tex.contains(",alt={A red dot}]{pictures/picture1.png}"),
+            "{tex}"
+        );
         assert!(tex.contains("\\caption{A dot}"), "{tex}");
         assert!(tex.trim_end().ends_with("\\end{document}"), "{tex}");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         assert!(zip.by_name("pictures/picture1.png").is_ok());
         // LaTeX can't take an SVG, so a drawing goes as PNG at its own size.
         assert!(
-            tex.contains("[width=30.0pt]{pictures/picture2.png}% A drawn line"),
+            tex.contains("[width=30.0pt,alt={A drawn line}]{pictures/picture2.png}"),
             "{tex}"
         );
         assert!(zip.by_name("pictures/picture2.png").is_ok());
@@ -1650,7 +1653,7 @@ mod export {
             "\\section[{\\uline{Plan}}]{\\uline{Plan\\protect\\footnotemark[1]}}\n\\footnotetext[1]{Under a heading.}\n\\setcounter{footnote}{1}\n",
             "\\uline{See this\\protect\\footnotemark[2]}\\footnotetext[2]{Source.}\\setcounter{footnote}{2} and \\sout{that\\protect\\footnotemark[3]}\\footnotetext[3]{Gone.}\\setcounter{footnote}{3}.",
             "Round\\footnote{A [B, see]}",
-            "% A dot\n}.",
+            "%\n}.",
         ] {
             assert!(tex.contains(part), "{part} is not in {tex}");
         }

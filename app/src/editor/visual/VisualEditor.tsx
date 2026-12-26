@@ -47,7 +47,7 @@ function range(doc: PMNode, a: number, b: number): Selection {
 }
 
 /** What a picture and live data are in the document drawn. */
-const PICTURES: readonly string[] = ['picture', 'data'];
+const PICTURES: readonly string[] = ['picture', 'shot', 'data'];
 
 /** Somewhere in the source to come back to; `whole` when it is one thing chosen, such as a chapter or a picture. */
 /** Something chosen as one thing, such as a picture: which of its kind it is, and where. */
@@ -291,7 +291,7 @@ interface Props {
   /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
   onThing?: (what: string) => void;
   /** The person asked to change a picture: its alt text, its size and side, or what of it shows. */
-  onAlt?: (picture: Picture, what?: 'size' | 'crop') => void;
+  onAlt?: (picture: Picture, what?: 'size' | 'crop' | 'caption') => void;
   /** A picture is to be chosen for where the cursor is. */
   onAddPicture?: () => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
@@ -669,7 +669,7 @@ const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'L
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
   const node = state.selection instanceof NodeSelection ? state.selection.node : null;
-  if (node?.type.name === 'picture') return 'Picture';
+  if (node?.type.name === 'picture' || node?.type.name === 'shot') return 'Picture';
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
   if (block?.piece) return THINGS[block.piece];
   if (block?.role === 'cell') return 'Table';
@@ -764,12 +764,19 @@ function losesBetween(doc: PMNode, from: number, to: number, view: EditorView): 
     // Of what is only partly selected, just the words inside go.
     if (pos < from || pos + node.nodeSize > to) return !lost;
     const { kind, callee, note, from: at } = node.attrs as Record<string, unknown>;
-    if (['fixed', 'piece', 'slot', 'figure', 'picture', 'data'].includes(node.type.name)) lost = true;
+    if (['fixed', 'piece', 'slot', 'figure', 'picture', 'shot', 'data'].includes(node.type.name)) lost = true;
     else if (node.type.name === 'frame') lost ||= callee !== 'quote' && callee !== 'align';
     else if (node.type.name === 'chip') lost ||= [...LEFT_ALONE, 'parbreak', 'data', 'data-problem'].includes(kind as string) || (kind === 'entry' && !note) || (kind === 'footnote' && !view.notes?.some((n) => n.range.start === at));
     return !lost;
   });
   return lost;
+}
+
+/** Where the picture before or after `at` stands, when it has lines of its own among the words. */
+function shotBeside(doc: PMNode, at: number, before: boolean): number | null {
+  const $at = doc.resolve(at);
+  const node = before ? $at.nodeBefore : $at.nodeAfter;
+  return node?.type.name === 'shot' && !node.attrs['within'] ? at - (before ? node.nodeSize : 0) : null;
 }
 
 /** The picture, table or drawing that a selection of one thing is, or is part of. */
@@ -1006,7 +1013,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const from = toSource(built.current, sel.from);
         const keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
         // It has no words that the cursor could stay on.
-        const type = sel instanceof NodeSelection && from === undefined ? sel.node.type.name : null;
+        const type = sel instanceof NodeSelection && (from === undefined || sel.node.type.name === 'shot') ? sel.node.type.name : null;
         let chosen: Partial<Spot> = sel instanceof CellsSelection ? cellsIn(v.state.doc, sel) : type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
         // Without its caption, the picture or table itself is what is left to be on.
         const card = sel.$from.depth - 1;
@@ -1168,7 +1175,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (cells) return [{ op: 'changeCells', ...cells, change: 'clear' }];
       if (sel instanceof NodeSelection) {
         // A piece the editor can write anew can also go.
-        if (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(b, state);
+        if (sel.node.type.name === 'shot' || (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string))) return replaceSelection(null)(b, state);
         if (sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
         const card = cardOf(sel);
         const one = card && inRow(card);
@@ -1331,6 +1338,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
     const words = new WordReader();
+    const shownPicture = (node: PMNode) => {
+      const one = new PictureView(node, (path) => pics.current.get(path));
+      shownPictures.current.add(one);
+      return Object.assign(one, { destroy: () => shownPictures.current.delete(one) });
+    };
     const v = new PMView(host.current, {
       scrollThreshold: EDGES,
       scrollMargin: EDGES,
@@ -1346,11 +1358,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       createSelectionBetween: (_view, $anchor, $head) => CellsSelection.between($anchor, $head),
       nodeViews: {
         ...STAYING,
-        picture: (node) => {
-          const one = new PictureView(node, (path) => pics.current.get(path));
-          shownPictures.current.add(one);
-          return Object.assign(one, { destroy: () => shownPictures.current.delete(one) });
-        },
+        picture: shownPicture,
+        shot: shownPicture,
       },
       decorations(state) {
         const sp = spelling.current;
@@ -1686,6 +1695,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
           if (p && (does === 'size' || does === 'crop')) latest.current.onAlt?.(p, does);
+          else if (p && does === 'words') latest.current.onAlt?.(p, 'caption');
           else if (p) latest.current.onAlt?.(p);
           return true;
         },
@@ -1749,7 +1759,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node) || openPiece(sel.node))) return true;
-          if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
+          if (sel instanceof NodeSelection && (sel.node.type.name === 'picture' || sel.node.type.name === 'shot')) {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
             return true;
@@ -1907,11 +1917,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               const after = bb.blocks[bb.blocks.indexOf(block) + 1];
               return takeBlank(after) ?? (after ? [{ op: 'joinWithNext', block: block.index }] : []);
             }
+            // One in a step or a cell is chosen first too (issue #420).
+            const shot = shotBeside(state.doc, sel.head, key === 'Backspace');
+            if (shot !== null) {
+              v.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, shot)).scrollIntoView());
+              return [];
+            }
             let other = reach(state.doc, sel.head, key === 'Backspace', byWord);
             // As many of the presses as there are letters for in this paragraph.
             for (let next = other; pressed.times > 0; other = next) {
               next = reach(state.doc, other, key === 'Backspace', false);
-              if (next === other) break;
+              if (next === other || shotBeside(state.doc, other, key === 'Backspace') !== null) break;
               pressed.times -= 1;
               pressed.together += 1;
             }
@@ -2092,7 +2108,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const { selection } = pm.current?.state ?? {};
         const node = selection instanceof NodeSelection ? selection.node : null;
         const block = selection && blockAt(built.current, selection.from);
-        const at = node?.type.name === 'picture' ? (node.attrs['from'] as number) : block?.picture?.call.start;
+        const at = node?.type.name === 'picture' || node?.type.name === 'shot' ? (node.attrs['from'] as number) : block?.picture?.call.start;
         return built.current.pictures.find((p) => p.call.start === at && p.look) ?? null;
       },
       reveal: (offset, how) => {

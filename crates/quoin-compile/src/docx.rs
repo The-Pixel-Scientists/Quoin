@@ -35,7 +35,7 @@ use crate::docx_sides;
 use crate::docx_tables;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
-    lay_cells, span, tag, text_of, words_of,
+    is_on_its_own, lay_cells, span, tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::dress::Sheet;
@@ -338,6 +338,8 @@ pub(crate) struct Paragraph {
     flush: bool,
     /// How deep in lists it is, where a box to tick hangs in front of it.
     boxed: Option<usize>,
+    /// How many lists it is in.
+    inside: usize,
     /// Bookmarks at its start, and the box to tick.
     marks: String,
     pub(crate) xml: String,
@@ -501,6 +503,7 @@ impl Writer<'_> {
             last: None,
             flush: false,
             boxed: None,
+            inside: self.lists.len(),
         });
     }
 
@@ -572,6 +575,11 @@ impl Writer<'_> {
             if let Some(level) = p.boxed {
                 let left = 360 * (level.min(8) + 1);
                 let _ = write!(self.body, "<w:ind w:left=\"{left}\" w:hanging=\"360\"/>");
+            } else if p.inside > 0 && matches!(p.style, Some("ListContinue" | "Figure" | "Caption"))
+            {
+                // Under the words of the item it is in.
+                let left = 720 * p.inside.min(9);
+                let _ = write!(self.body, "<w:ind w:left=\"{left}\"/>");
             }
             if let Some(side) = p.side {
                 let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
@@ -1173,6 +1181,12 @@ impl Writer<'_> {
                     self.finish_paragraph();
                     self.block(c);
                 }
+                // A picture under the words has a line of its own.
+                HtmlNode::Element(c) if !*first && tag(c) == "img" && is_on_its_own(c) => {
+                    self.start_paragraph(Some("ListContinue"));
+                    self.picture(c);
+                    self.finish_paragraph();
+                }
                 other => {
                     self.inline(other, RunStyle::default());
                     if self.paragraph.as_ref().is_some_and(|p| !p.xml.is_empty()) {
@@ -1358,6 +1372,7 @@ impl Writer<'_> {
                 last: None,
                 flush: false,
                 boxed: None,
+                inside: 0,
             });
             self.inlines(el, style);
             let inner = self.paragraph.take().map(|p| p.marks + &p.xml);
@@ -1551,16 +1566,28 @@ impl Writer<'_> {
             let want = letters(&words_of(cell.cell));
             wants[cell.at] = [0, 1].map(|i| wants[cell.at][i].max(want[i]));
         }
+        let room = self.text_width();
+        // Most letters are about half as wide as they are high.
+        let letter = self.look.points() * 10.0;
+        for cell in placed.iter().flatten().filter(|c| c.across == 1) {
+            let Some(picture) = sizes::widest(cell.cell) else {
+                continue;
+            };
+            // One wider than its share is made smaller sooner than the words
+            // beside it break.
+            let wide = (picture * 20.0).min(room as f64) as usize + 2 * CELL_EDGE;
+            let least = wide.min(room / columns);
+            let want = [least, wide].map(|w| (w as f64 / letter).ceil() as usize);
+            wants[cell.at] = [0, 1].map(|i| wants[cell.at][i].max(want[i]));
+        }
         if columns == 0 {
             return;
         }
         let mut reach = vec![Reach::default(); columns];
         let mut look = docx_tables::Table::of(el, &placed, columns);
-        let room = self.text_width();
-        // Most letters are about half as wide as they are high.
-        let letter = self.look.points() * 10.0;
         let fits = match look.fits() {
-            true => wants.iter().map(|w| w[1] * letter as usize).collect(),
+            // Word leaves 108 at each side of a cell.
+            true => wants.iter().map(|w| w[1] * letter as usize + 240).collect(),
             false => widths(&wants, (room as f64 / letter) as usize, room),
         };
         let (wide, known) = look.columns(el, room, &fits);
@@ -1586,7 +1613,7 @@ impl Writer<'_> {
         self.body.push_str("</w:tblPr><w:tblGrid>");
         // Word fits the columns to their words. The widths are for the other
         // programs, which keep to them.
-        for width in wide {
+        for width in &wide {
             let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
         }
         self.body.push_str("</w:tblGrid>");
@@ -1594,6 +1621,9 @@ impl Writer<'_> {
         let last = rows.len() - 1;
         let whole = self.pending_style == Some("Figure") && rows.len() <= ON_ONE_PAGE;
         let outside = self.keep;
+        // What is in a cell starts from its own side, and is no wider.
+        let style = self.pending_style.take();
+        let outer_room = self.room;
         for (n, row) in rows.into_iter().enumerate() {
             self.keep = whole && (n < last || self.caption_below);
             let header = row.iter().all(|(h, _)| *h);
@@ -1626,9 +1656,11 @@ impl Writer<'_> {
                     continue;
                 };
                 let across = span(cell, "colspan").min(columns - at);
+                let own_room: usize = wide[at..at + across].iter().sum();
+                self.room = Some(own_room.saturating_sub(2 * CELL_EDGE));
                 let down = span(cell, "rowspan");
                 let own = docx_tables::Cell::of(cell);
-                let wide = look.wide(at, across);
+                let asks = look.wide(at, across);
                 let said = look.cell(&own, n..n + down, at..at + across);
                 reach[at] = Reach {
                     down: down - 1,
@@ -1637,8 +1669,8 @@ impl Writer<'_> {
                 };
                 at += across;
                 self.body.push_str("<w:tc>");
-                if across > 1 || down > 1 || !(wide.is_empty() && said.is_empty()) {
-                    let _ = write!(self.body, "<w:tcPr>{wide}");
+                if across > 1 || down > 1 || !(asks.is_empty() && said.is_empty()) {
+                    let _ = write!(self.body, "<w:tcPr>{asks}");
                     if across > 1 {
                         let _ = write!(self.body, "<w:gridSpan w:val=\"{across}\"/>");
                     }
@@ -1676,6 +1708,8 @@ impl Writer<'_> {
             self.body.push_str("</w:tr>");
         }
         self.keep = outside;
+        self.pending_style = style;
+        self.room = outer_room;
         self.body.push_str("</w:tbl>");
         // Word needs a paragraph between a table and whatever follows.
         self.body.push_str("<w:p/>");

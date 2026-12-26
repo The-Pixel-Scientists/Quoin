@@ -144,7 +144,7 @@ fn figures_tables_and_listings_have_captions_and_lists() {
             "\\DeclareCaptionType[fileext=lolistingfloat]{listingfloat}[Listing]\n",
             "\\renewcommand{\\listlistingfloatname}{Code}\n\\listoflistingfloats\n",
             "See Figure~\\ref{fig:sea}, \\ref{fig:sea}, Table~\\ref{t} and Listing~\\ref{code}.",
-            "% Sea\n\\caption{The \\emph{sea}}\\label{fig:sea}\n\\end{figure}",
+            "alt={Sea}]{pictures/picture1.png}%\n\\caption{The \\emph{sea}}\\label{fig:sea}\n\\end{figure}",
             "\\caption{Tab}\\label{t}\n\\end{table}",
             "\\caption{Some code}\\label{code}\n\\end{listingfloat}",
         ],

@@ -28,7 +28,8 @@ These come across:
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead
 - pictures, with their alt text, and those that stand side by side in a table of
-  their own
+  their own. One between two steps of a numbered list is in the first of them, so the
+  numbers go on
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - the clauses of an agreement, which count under their headings, and references to them
   by number
@@ -74,8 +75,8 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
-equations, theorems, tables, figures, figures side by side and in parts,
-footnotes, lists, code, page size, margins, two columns and what runs across
+equations, theorems, tables, figures, figures side by side and in parts, the alt
+text of pictures where `\includegraphics` has one, footnotes, lists, code, page size, margins, two columns and what runs across
 them, numbered lines, wide pages, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with

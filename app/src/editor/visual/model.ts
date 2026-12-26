@@ -489,6 +489,8 @@ export type Edit =
   /** Has the table at `from..to` run across all the columns of the page, or stay in one (issue #354). */
   | { op: 'addCaption'; from: number; to: number }
   | { op: 'takeCaption'; from: number; to: number }
+  /** Gives a picture this caption, or none when it is empty (issue #420). */
+  | { op: 'setCaption'; from: number; to: number; text: string }
   | { op: 'oneCaption'; block: number; on: boolean }
   | { op: 'setAcross'; from: number; to: number; across: boolean }
   /** Makes changes from a reviewed Word file, as the shell gave them (issue #278). */
@@ -508,6 +510,12 @@ export interface Picture {
   altFrom?: SourceRange;
   /** How wide it was made and where it stands, for a picture that can be changed so (issue #276). */
   look?: PictureLook;
+  /**
+   * What its caption says, for one among words, such as in an item of a list
+   * (issue #420). Missing where the caption is written on the page, and null
+   * where it has more in it than plain words.
+   */
+  caption?: string | null;
 }
 
 export type Stands = 'left' | 'middle' | 'right';
@@ -522,6 +530,8 @@ export interface PictureLook {
   across?: boolean;
   /** It is next to others, and as wide as they leave it. */
   beside?: boolean;
+  /** It is on a line of words, as a letter is, so it has no side (issue #420). */
+  onLine?: boolean;
 }
 
 /** Where a picture is among those side by side (issue #370). One alone is the first of one. */
@@ -654,9 +664,10 @@ const DRESS: Record<string, string> = { underline: 'u', strike: 's', highlight: 
 const rowAttrs = { nth: { default: 0 }, of: { default: 1 }, joins: { default: false }, /** It has no caption (issue #372). */ bare: { default: false }, /** It shares one with those next to it (issue #373). */ shares: { default: false } };
 
 /** What the card of a picture or a chart offers to do with it and those next to it, each with its words. */
-export function cardActions(n: PMNode): [action: 'caption' | 'beside' | 'left' | 'out', words: string][] {
-  const { nth, of, joins, bare, shares } = n.attrs as RowPlace & { bare: boolean; shares: boolean };
+export function cardActions(n: PMNode): [action: 'caption' | 'words' | 'beside' | 'left' | 'out', words: string][] {
+  const { nth, of, joins, bare, shares, plain } = n.attrs as RowPlace & { bare: boolean; shares: boolean; plain?: boolean };
   if (shares) return [];
+  if (n.type.name === 'shot') return bare ? [['words', 'Add a caption']] : plain ? [['words', 'Change caption']] : [];
   return [...(bare ? [['caption', 'Add a caption'] as const] : []), ...(joins ? [['beside', 'Put beside the one above'] as const] : []), ...(nth > 0 ? [['left', 'Move left'] as const] : []), ...(of > 1 ? [['out', 'Take out of the row'] as const] : [])].map(([a, w]) => [a, w]);
 }
 
@@ -914,6 +925,15 @@ export const schema = new Schema({
       toDOM: (n) => ['div', { class: n.attrs['source'] ? 'q-part q-quote-source' : 'q-part' }, 0],
     },
     text: { group: 'inline' },
+    // A picture among words, such as in an item of a list or a cell (issue #420).
+    shot: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: true,
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, /** Its caption, with the number the pages print. */ caption: { default: null }, /** That caption is plain words. */ plain: { default: false }, /** It is as a letter on the line. */ within: { default: false }, ...rowAttrs },
+      toDOM: (n) => ['span', { class: 'q-picture q-shot', contenteditable: 'false' }, n.attrs['path'] as string],
+    },
     chip: {
       group: 'inline',
       inline: true,
@@ -1714,6 +1734,32 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const slots = new Map((view.slots ?? []).map((s) => [s.name, s]));
   /** The slot whose marker was the last block drawn, while it is empty. */
   let emptySlot = false;
+  /** The node of a picture, which can then be asked about too. */
+  const shows = (pic: Picture, look: PictureLook, attrs: object, type: 'picture' | 'shot' = 'picture') => {
+    if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
+    pictures.push({ ...pic, look });
+    return schema.nodes[type]!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands, ...attrs });
+  };
+  /** A picture among words, or null when `fig` is something else. */
+  const shot = (fig: Shown | null) => {
+    const pic = fig && picture(fig.body);
+    if (!fig || !pic || fig.body.type !== 'call') return null;
+    const width = named(fig.body.args, 'width');
+    const said = fig.caption?.type === 'content' ? fig.caption.inlines : [];
+    const plain = said.every((i) => i.type === 'text' && i.marks.length === 0);
+    const words = fig.bare ? null : [before.get(fig.call.start + 1), wordsOf(said)].filter(Boolean).join(' ');
+    return shows({ ...pic, caption: plain ? wordsOf(said) : null }, { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed }, { bare: fig.bare, caption: words, plain }, 'shot');
+  };
+  /** A picture in a box, which stands on the line as a letter does, or null. */
+  const onLine = (i: Inline) => {
+    const [held, ...more] = i.type === 'call' && i.name === 'box' ? positional(i.args ?? []) : [];
+    const [one, ...rest] = held?.type === 'content' ? held.inlines : [];
+    const call: Arg | undefined = one?.type === 'call' && rest.length === 0 ? { type: 'call', name: null, callee: one.name, args: one.args ?? [], range: { start: one.range.start + 1, end: one.range.end } } : held;
+    const pic = call && more.length === 0 ? picture(call) : null;
+    if (!pic || call?.type !== 'call') return null;
+    const width = named(call.args, 'width');
+    return shows(pic, { width: width?.type === 'value' ? width.source.trim() : null, stands: 'left', fixed: true, onLine: true }, { within: true }, 'shot');
+  };
   const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
@@ -1732,6 +1778,13 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         at = inner.end;
         continue;
       }
+      const seen = i.type === 'call' ? (shot(figureIn([i])) ?? onLine(i)) : null;
+      if (seen) {
+        content.push(seen);
+        runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
+        at += 1;
+        continue;
+      }
       // A paragraph break inside a frame shows as a mark; other spacing that
       // is not plain text (a line end after a call) has nothing to show.
       if (i.type === 'text' && !i.exact && i.text.trim() === '') {
@@ -1747,7 +1800,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           at += 1;
           continue;
         }
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label: '¶', kind: 'parbreak', title: 'A new paragraph. Add more in the Typst view.' }));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label: '¶', kind: 'parbreak', title: 'A new paragraph.' }));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
         continue;
@@ -1780,12 +1833,6 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     // <figure> opens at `open`; its first child starts after that.
     let at = open + 1;
     const children: PMNode[] = [];
-    /** The node of a picture, which can then be asked about too. */
-    const shows = (pic: Picture, look: PictureLook, attrs: object) => {
-      if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
-      pictures.push({ ...pic, look });
-      return schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands, ...attrs });
-    };
     const pic = picture(fig.body);
     const several = severalIn(fig.body);
     if (several) {
@@ -1837,8 +1884,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         if (!content) {
           // Typst that gives a cell of its own, which stays as it is.
           const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
+          const call: Inline[] = arg.type === 'call' ? [{ type: 'call', name: arg.callee, args: arg.args, range: { start: arg.range.start - 1, end: arg.range.end }, marks: [] }] : [];
           const chip = schema.nodes['chip']!.create({ from: arg.range.start, to: arg.range.end, label, kind: 'raw', title: 'Typst that makes this cell. Change it in the Typst view.' });
-          rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, chip));
+          rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, shot(figureIn(call)) ?? chip));
           cellAt += 3;
           continue;
         }

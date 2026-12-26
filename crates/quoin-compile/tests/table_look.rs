@@ -128,3 +128,73 @@ fn places_to_sign_need_no_header_row() {
     assert!(!found(&two), "{two}");
     assert!(found("#table(columns: 2, [Ada], [4], [Bea], [7])\n"));
 }
+
+/// Numbers at the right under bold headings, and one cell that is not.
+const NUMBERS: &str = "#show table: it => { show table.cell.where(y: 0): strong; it }\n#table(\n  columns: (1fr, auto),\n  align: (left, right),\n  table.header[Boat][Trips],\n  [Ada], [4],\n  [Bea], [7],\n  table.cell(align: center)[Cyd], table.cell(align: left)[none],\n)\n";
+
+#[test]
+fn headings_stand_where_their_column_does() {
+    let page = export(NUMBERS, &ExportFormat::Html, "");
+    has(
+        &page,
+        &["<th style=\"text-align: right\"><strong>Trips</strong></th>"],
+    );
+    let word = export(NUMBERS, &ExportFormat::Docx, "word/document.xml");
+    let trips = &word[..word.find("Trips").unwrap()];
+    let paragraph = &trips[trips.rfind("<w:p>").unwrap()..];
+    has(paragraph, &["<w:jc w:val=\"right\"/>", "<w:b/>"]);
+    let latex = export(NUMBERS, &ExportFormat::Latex, "main.tex");
+    has(
+        &latex,
+        &[
+            "{Xr}",
+            "\\textbf{Boat} & \\textbf{Trips} \\\\",
+            "Ada & 4 \\\\",
+            "\\centering\\arraybackslash Cyd & \\multicolumn{1}{l}{none} \\\\",
+        ],
+    );
+}
+
+#[test]
+fn pictures_are_no_wider_than_their_cell() {
+    // #420. The first has a caption, and the words of the second row stand
+    // beside a picture in a table with a caption.
+    let picture = "bytes(\"<svg xmlns='http://www.w3.org/2000/svg' width='900' height='300'/>\")";
+    let two =
+        format!("#table(columns: (1fr, 1fr), [#figure(image({picture}), caption: [L])], [R])");
+    let in_figure = format!(
+        "\n\n#figure(table(columns: 2, [Low #image({picture}, width: 4cm)], [Slow]), caption: [T])"
+    );
+    let word = export(
+        &(two + &in_figure),
+        &ExportFormat::Docx,
+        "word/document.xml",
+    );
+    let widths = word.split("<wp:extent cx=\"").skip(1);
+    let widths: Vec<u64> = widths
+        .map(|w| w.split('"').next().unwrap().parse().unwrap())
+        .collect();
+    let columns = word.split("<w:gridCol w:w=\"").nth(1).unwrap();
+    let column: u64 = columns.split('"').next().unwrap().parse().unwrap();
+    // A twentieth of a point is 635 of Word's units, and 108 stay free at
+    // each side.
+    assert_eq!(widths, [(column - 216) * 635, 1_440_000]);
+    // The words before it are not in the middle, as a figure's picture is.
+    let low = word.split("<w:p>").find(|p| p.contains(">Low")).unwrap();
+    assert!(!low.contains("Figure"), "{low}");
+
+    let latex = "#table(columns: 2, [Ada], [#image(\"a.svg\", alt: \"Ada\", width: 4cm)])";
+    let latex = export(
+        &latex.replace("\"a.svg\"", picture),
+        &ExportFormat::Latex,
+        "main.tex",
+    );
+    // At the top of its row, as on the pages.
+    has(
+        &latex,
+        &[
+            "Ada & \\raisebox{\\dimexpr\\ht\\strutbox-\\height\\relax}{\\includegraphics[",
+            ",alt={Ada}]{pictures/picture1.png}}%",
+        ],
+    );
+}

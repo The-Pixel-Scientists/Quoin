@@ -242,6 +242,8 @@ work on it:
   no others, without abstracts or notes. BibLaTeX makes the list, in its style
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
+- Pictures have their alt text, which LaTeX has had a place for since 2021. An older
+  one still builds the file.
 - Tables have the lines and colours you gave them, but for the colour of a cell that
   runs over several rows. All the lines are of one thickness.
 - Pages you turned on their side stay that way, for wide tables, and a page break

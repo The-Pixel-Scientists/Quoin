@@ -171,19 +171,42 @@ pub(crate) fn settle(document: &mut HtmlDocument) {
 
 fn cells(el: &mut HtmlElement) {
     if matches!(&*tag(el), "td" | "th")
-        && let [HtmlNode::Element(only)] = &el.children[..]
-        && tag(only) == "div"
-        && let Some(style) = attr(only, "style").filter(|_| side(only).is_some())
+        && let Some(style) = lifted(el)
     {
-        let style = style.to_owned();
-        let held = only.children.clone();
         el.attrs.push(typst_html::attr::style, style);
-        el.children = held;
     }
     for node in el.children.make_mut() {
         if let HtmlNode::Element(child) = node {
             cells(child);
         }
+    }
+}
+
+/// Takes away the block that says a side, when it is all there is in `el`,
+/// and answers its style. A rule for the words of a heading row may have put
+/// them in something else first, such as `strong`.
+fn lifted(el: &mut HtmlElement) -> Option<String> {
+    // Signs of where things are may stand beside it, and stay.
+    let nodes = el.children.make_mut();
+    let mut held = (0..nodes.len()).filter(|n| !matches!(nodes[*n], HtmlNode::Tag(_)));
+    let (Some(at), None) = (held.next(), held.next()) else {
+        return None;
+    };
+    let HtmlNode::Element(only) = &mut nodes[at] else {
+        return None;
+    };
+    match &*tag(only) {
+        "div" => {
+            side(only)?;
+            let style = attr(only, "style")?.to_owned();
+            let inside = only.children.clone();
+            let (before, after) = (&nodes[..at], &nodes[at + 1..]);
+            let all = before.iter().cloned().chain(inside);
+            el.children = all.chain(after.iter().cloned()).collect();
+            Some(style)
+        }
+        "strong" | "b" | "em" | "i" | "span" | "mark" | "u" | "small" => lifted(only),
+        _ => None,
     }
 }
 

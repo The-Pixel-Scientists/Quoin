@@ -44,6 +44,14 @@ fn alone_in_row(call: &LinkedNode) -> bool {
         })
 }
 
+/// Whether `call` is among the words of a list's item, where a figure ends the
+/// paragraph as a picture does.
+fn in_item(call: &LinkedNode) -> bool {
+    let body = call.parent().filter(|p| p.kind() == SyntaxKind::Markup);
+    body.and_then(|body| body.parent())
+        .is_some_and(|item| crate::item_kind(item.get()).is_some())
+}
+
 /// The space between the arguments of `call`: a new line where each is on
 /// one of its own.
 fn gap<'a>(call: &LinkedNode, source: &'a str) -> &'a str {
@@ -81,7 +89,7 @@ impl Document {
                 return Err(EditError::WrongKind);
             }
             let row = alone_in_row(&held);
-            if !row {
+            if !row && !in_item(&held) {
                 self.alone(&held)?;
             }
             let body = moved_out(&s[inner.range()]);

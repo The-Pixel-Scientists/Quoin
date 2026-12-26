@@ -7,12 +7,15 @@ use std::ops::Range;
 use typst_html::HtmlElement;
 
 use crate::dom::{Placed, text_of};
+use crate::sizes;
 use crate::table_look::{self, Edges, Width};
 
 /// About the width of the text, for the columns with a length of their own.
 const ROOM: f64 = 450.0;
 /// Words this short stay on one line in a column that fits them.
 const SHORT: usize = 28;
+/// So does a picture of up to this many points.
+const PICTURE: f64 = 150.0;
 
 pub(crate) struct Table {
     /// Whether there is a line over each place, from the top one to the one
@@ -74,6 +77,11 @@ impl Table {
             out.push('|');
         }
         out
+    }
+
+    /// Whether a column is only as wide as its words.
+    pub(crate) fn fits(&self, at: usize) -> bool {
+        self.columns.get(at) == Some(&Column::Fits)
     }
 
     /// The share of the table's width that some columns have together, for
@@ -191,8 +199,12 @@ fn sizes(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Vec<Colum
             .iter()
             .flatten()
             .filter(|c| c.at == at && c.across == 1);
-        let mut cells = cells.map(|c| text_of(c.cell).trim().chars().count());
-        cells.all(|letters| letters <= SHORT)
+        // A column as wide as its words is as wide as its pictures too.
+        let mut cells = cells.map(|c| {
+            let picture = sizes::widest(c.cell).unwrap_or(0.0);
+            (text_of(c.cell).trim().chars().count(), picture)
+        });
+        cells.all(|(letters, picture)| letters <= SHORT && picture <= PICTURE)
     };
     let fits: Vec<bool> = widths
         .iter()

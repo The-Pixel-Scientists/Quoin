@@ -141,7 +141,7 @@ export class Copier extends DOMSerializer {
       const src = drawn(node);
       return ['p', { class: 'q-picture', contenteditable: 'false' }, src ? ['img', { src, alt }] : alt || (node.attrs['path'] as string)];
     };
-    super({ ...DOMSerializer.nodesFromSchema(schema), ...NODES, picture }, MARKS);
+    super({ ...DOMSerializer.nodesFromSchema(schema), ...NODES, picture, shot: picture }, MARKS);
   }
 
   override serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment): HTMLElement | DocumentFragment {

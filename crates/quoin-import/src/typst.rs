@@ -19,8 +19,8 @@ use crate::model::{
     Picture, Reference, Table, Width, plain,
 };
 
-/// The same two lines as in src-tauri/starters/plain/main.typ.
-const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
+/// The same lines as in src-tauri/starters/plain/main.typ.
+const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table.cell: set align(start)\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
 
 /// Code has a kind and a name of its own in Typst.
 fn is_code(name: &str) -> bool {

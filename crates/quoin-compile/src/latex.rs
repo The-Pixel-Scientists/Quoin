@@ -28,7 +28,7 @@ use crate::docx::leads_to;
 use crate::docx_contents;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, contains, data_uri, figure_alt, find_title, is_block,
-    lay_cells, pixel_size, tag, text_of, words_of,
+    is_on_its_own, lay_cells, pixel_size, tag, text_of, words_of,
 };
 use crate::drawn;
 use crate::equation_numbers;
@@ -152,6 +152,8 @@ struct Writer<'a> {
     figure_alt: Option<String>,
     /// Inside a table cell, where paragraphs must not break the row.
     in_cell: bool,
+    /// Where what the cell of a table holds starts in `out`.
+    cell_starts: usize,
     /// Inside a heading, bold words or a link, where LaTeX allows no
     /// paragraph to end.
     in_line: bool,
@@ -1099,6 +1101,7 @@ impl<'a> Writer<'a> {
                         picture.bytes,
                         Wide::Points(picture.width),
                         &alt,
+                        true,
                     );
                 }
             }
@@ -1330,13 +1333,13 @@ impl<'a> Writer<'a> {
                 // 96 pixels to the inch is 0.75 pt a pixel.
                 let own = || pixel_size(ext, &bytes).map_or(f64::MAX, |(w, _)| f64::from(w) * 0.75);
                 let wide = sizes::wide(el).unwrap_or_else(|| Wide::Points(own()));
-                self.put_picture(ext, bytes, wide, alt);
+                self.put_picture(ext, bytes, wide, alt, is_on_its_own(el));
             }
             // Other kinds, such as SVG, are drawn as PNG first.
             _ => match self.world.and_then(|world| drawn::shown(el, world)) {
                 Some(picture) if picture.ext == "png" => {
                     let wide = sizes::wide(el).unwrap_or(Wide::Points(picture.width));
-                    self.put_picture(picture.ext, picture.bytes, wide, alt);
+                    self.put_picture(picture.ext, picture.bytes, wide, alt, is_on_its_own(el));
                 }
                 // A GIF still needs converting; say so where the picture goes.
                 _ => {
@@ -1346,8 +1349,9 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Puts a picture in the line, never wider than the text.
-    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, wide: Wide, alt: &str) {
+    /// Puts a picture in the line, never wider than the text. `alone` is
+    /// whether it has a line of its own.
+    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, wide: Wide, alt: &str, alone: bool) {
         let n = self.pictures.len() + 1;
         let file = format!("picture{n}.{}", if ext == "jpeg" { "jpg" } else { ext });
         let width = match wide {
@@ -1359,11 +1363,19 @@ impl<'a> Writer<'a> {
             }
             _ => "\\linewidth".to_owned(),
         };
-        // The alt text goes in a comment: graphicx's own alt key is too new for many setups.
+        let starts = (self.out.get(self.cell_starts..)).is_some_and(|out| out.trim().is_empty());
+        // LaTeX stands the words beside it in the row at its foot.
+        let [up, end] = match self.in_cell && alone && starts {
+            true => ["\\raisebox{\\dimexpr\\ht\\strutbox-\\height\\relax}{", "}"],
+            false => [""; 2],
+        };
+        let alt = match alt.split_whitespace().collect::<Vec<_>>().join(" ") {
+            alt if alt.is_empty() => alt,
+            alt => format!(",alt={{{}}}", escape(&alt)),
+        };
         let _ = writeln!(
             self.out,
-            "\\includegraphics[width={width}]{{pictures/{file}}}% {}",
-            alt.replace(['\n', '\r'], " ")
+            "{up}\\includegraphics[width={width}{alt}]{{pictures/{file}}}{end}%"
         );
         self.pictures.push((file, bytes));
     }
@@ -1375,25 +1387,33 @@ impl<'a> Writer<'a> {
         if columns == 0 {
             return;
         }
-        // A column stands to one side when all of it does, its heading aside.
+        // A column stands where most of its cells do, its heading aside.
         let look = latex_tables::Table::of(el, &rows, columns);
-        let sides: Vec<&str> = (0..columns)
+        let sides: Vec<Option<&str>> = (0..columns)
             .map(|at| {
                 let body = rows.iter().filter(|r| !r.iter().all(|c| c.head));
-                let mut sides = body
-                    .flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1))
-                    .map(|c| self.side(c.cell));
-                let side = sides.next().flatten();
-                standing(side.filter(|_| sides.all(|s| s == side)))
+                let cells = body.flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1));
+                let mut each = [(None, 0), (Some("right"), 0), (Some("center"), 0)];
+                for cell in cells {
+                    let side = self.side(cell.cell).filter(|s| *s != "left");
+                    if let Some((_, count)) = each.iter_mut().find(|(s, _)| *s == side) {
+                        *count += 1;
+                    }
+                }
+                // Of two that have as many, the first.
+                each.iter().rev().max_by_key(|(_, count)| *count)?.0
             })
             .collect();
+        let columns_stand: Vec<&str> = sides.iter().map(|s| standing(*s)).collect();
         let _ = write!(
             self.out,
             "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{}}}\n{}",
-            look.columns(&sides),
+            look.columns(&columns_stand),
             look.over(0, true),
         );
         let before = std::mem::replace(&mut self.in_cell, true);
+        let outer_room = self.sure_room;
+        self.sure_room = outer_room / columns as f64;
         for (n, row) in rows.iter().enumerate() {
             let header = row.iter().all(|c| c.head);
             // The column that has been written, from 1.
@@ -1414,6 +1434,15 @@ impl<'a> Writer<'a> {
                         look.share(&over),
                     );
                 }
+                // One that stands apart from its column says so itself.
+                let own = self.side(c.cell).filter(|s| *s != "left");
+                let apart = c.across == 1 && own != sides[c.at];
+                let turned = apart && look.fits(c.at);
+                if turned {
+                    let [before, after] = look.bars(&(c.at..c.at + 1));
+                    let letter = own.map_or("l", |side| &side[..1]);
+                    let _ = write!(self.out, "\\multicolumn{{1}}{{{before}{letter}{after}}}{{");
+                }
                 if done == 0 {
                     self.out.extend(look.height(n));
                 }
@@ -1423,16 +1452,35 @@ impl<'a> Writer<'a> {
                 // One that ends below the table has its rows cut short.
                 let down = c.down.min(rows.len() - n);
                 if down > 1 {
-                    let _ = write!(self.out, "\\multirow{{{down}}}{{=}}{{");
+                    let wide = if c.across == 1 && look.fits(c.at) {
+                        '*'
+                    } else {
+                        '='
+                    };
+                    let _ = write!(self.out, "\\multirow{{{down}}}{{{wide}}}{{");
                 }
-                if c.head {
+                if apart && !turned {
+                    self.out.push_str(match own {
+                        Some("right") => "\\raggedleft\\arraybackslash ",
+                        Some("center") => "\\centering\\arraybackslash ",
+                        _ => "\\raggedright\\arraybackslash ",
+                    });
+                }
+                self.cell_starts = self.out.len();
+                let mut held = c.cell.children.iter();
+                let bold = held.all(|n| match n {
+                    HtmlNode::Element(e) => tag(e) == "strong",
+                    n => matches!(n, HtmlNode::Tag(_)),
+                });
+                if c.head && !bold {
                     self.wrap("textbf", c.cell);
                 } else {
                     self.children(c.cell);
                     let end = self.out.trim_end_matches("\\par ").len();
                     self.out.truncate(end);
                 }
-                for _ in [c.across, down].iter().filter(|n| **n > 1) {
+                let turned = if turned { 2 } else { 1 };
+                for _ in [c.across, down, turned].iter().filter(|n| **n > 1) {
                     self.out.push('}');
                 }
                 done = c.at + c.across;
@@ -1447,6 +1495,7 @@ impl<'a> Writer<'a> {
                 .push_str(&look.over(n + 1, last || (header && !more)));
         }
         self.in_cell = before;
+        self.sure_room = outer_room;
         self.out.push_str("\\end{tabularx}");
     }
 
@@ -1513,6 +1562,9 @@ impl<'a> Writer<'a> {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
             }
+        }
+        if self.out.contains(",alt={") {
+            tex.push_str(ALT_TEXT);
         }
         if self.counts.items {
             tex.push_str(WHOLE_NUMBERS);
@@ -1647,6 +1699,12 @@ const PREAMBLE: &str = r"% Written by Quoin. Any LaTeX can build it.
 
 const PLAIN_HEADINGS: &str = r"% The headings have no numbers, or have them as words.
 \setcounter{secnumdepth}{0}
+";
+
+/// The alt text of pictures, which LaTeX before 2021 stops at.
+const ALT_TEXT: &str = r"\makeatletter
+\ifcsname KV@Gin@alt\endcsname\else\define@key{Gin}{alt}{}\fi
+\makeatother
 ";
 
 /// Highlighted words, which go on to the next line as underlined ones do.

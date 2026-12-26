@@ -19,6 +19,9 @@ use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
 
+/// How far in what goes on under a list item stands, in centimetres.
+const SET_IN: f64 = 0.6;
+
 /// A paragraph, or something else in a story, by what it is.
 #[derive(Debug)]
 pub(super) enum Piece {
@@ -46,7 +49,12 @@ pub(super) enum Piece {
         bookmarks: Vec<String>,
     },
     /// Only pictures, for a caption to go with, and the bookmarks on them.
-    Pictures(Vec<Inline>, Vec<String>),
+    Pictures {
+        runs: Vec<Inline>,
+        bookmarks: Vec<String>,
+        /// Set in as far as what is under a list item.
+        set_in: bool,
+    },
     /// The bookmarks are those in its first cell.
     Table(Block, Vec<String>),
     /// The end of a section, and whether that had one column where the
@@ -510,10 +518,16 @@ impl Word<'_> {
                 let name = self.label(&plain(&runs), Target::Item, &bookmarks);
                 named(&mut runs, name);
             }
-            let mut blocks = vec![Block::Paragraph(runs)];
+            let under = last_line(&mut runs).map(pictures);
+            let first = match only_pictures(&runs) {
+                true => pictures(runs),
+                false => Block::Paragraph(runs),
+            };
+            let mut blocks = vec![first];
             if let Some(done) = ticked {
                 boxed_item(done, &mut blocks);
             }
+            blocks.extend(under);
             out.push(Piece::Item {
                 list: id,
                 level,
@@ -543,7 +557,13 @@ impl Word<'_> {
         if runs.iter().all(|r| {
             matches!(r, Inline::Picture(_)) || matches!(r, Inline::Text(t) if t.trim().is_empty())
         }) {
-            out.push(Piece::Pictures(runs, bookmarks));
+            let indent = Look::read(None, settings).indent;
+            let indent = indent.or_else(|| self.styles.look(style?).indent);
+            out.push(Piece::Pictures {
+                runs,
+                bookmarks,
+                set_in: indent.is_some_and(|i| i > SET_IN),
+            });
             return;
         }
 
@@ -599,7 +619,7 @@ impl Word<'_> {
             self.starts.push(first.unwrap_or(0.0));
         }
         let after_item = matches!(out.last(), Some(Piece::Item { .. } | Piece::More(_)));
-        if after_item && indent > 0.6 && !styled {
+        if after_item && indent > SET_IN && !styled {
             out.push(Piece::More(paragraph));
         } else {
             out.push(Piece::Block(paragraph));
@@ -664,7 +684,49 @@ impl Word<'_> {
         }
     }
 
+    /// The pieces, with the pictures between two items of a list in the first
+    /// of the two. Word counts on past them, and the next item would start a
+    /// list of its own.
+    fn in_items(&mut self, pieces: Vec<Piece>) -> Vec<Piece> {
+        let mut out: Vec<Piece> = Vec::new();
+        let mut pieces = pieces.into_iter().peekable();
+        // The lists that have an item in the row before.
+        let mut lists: Vec<String> = Vec::new();
+        while let Some(piece) = pieces.next() {
+            match &piece {
+                Piece::Item { list, .. } => lists.push(list.clone()),
+                Piece::More(_) => {}
+                Piece::Pictures { set_in, .. } if !lists.is_empty() => {
+                    let set_in = *set_in;
+                    let mut row = vec![piece];
+                    while let Some(more) = pieces
+                        .next_if(|p| matches!(p, Piece::Pictures { .. } | Piece::Caption { .. }))
+                    {
+                        row.push(more);
+                    }
+                    let goes_on = matches!(
+                        pieces.peek(),
+                        Some(Piece::Item { list, level, number, .. })
+                            if lists.contains(list)
+                                && (*level > 0 || number.as_ref().is_some_and(|(n, _)| *n > 1))
+                    );
+                    if set_in || goes_on {
+                        out.extend(self.assemble(row).into_iter().map(Piece::More));
+                    } else {
+                        lists.clear();
+                        out.extend(row);
+                    }
+                    continue;
+                }
+                _ => lists.clear(),
+            }
+            out.push(piece);
+        }
+        out
+    }
+
     pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
+        let pieces = self.in_items(pieces);
         let mut out: Vec<Block> = Vec::new();
         let mut above = captions_above(&pieces).into_iter();
         let mut pieces = pieces.into_iter().peekable();
@@ -708,7 +770,9 @@ impl Word<'_> {
                     }
                     out.push(Block::Quote(all));
                 }
-                Piece::Pictures(runs, bookmarks) => {
+                Piece::Pictures {
+                    runs, bookmarks, ..
+                } => {
                     out.push(pictures(runs));
                     on_last = bookmarks;
                 }
@@ -728,7 +792,8 @@ impl Word<'_> {
                     };
                     let before = out.last().is_some_and(takes);
                     let table_after = matches!(pieces.peek(), Some(Piece::Table(..)));
-                    let after = table_after || matches!(pieces.peek(), Some(Piece::Pictures(..)));
+                    let after =
+                        table_after || matches!(pieces.peek(), Some(Piece::Pictures { .. }));
                     // Table captions go above, and everything else below,
                     // unless the document has them otherwise or only the
                     // other side has something.
@@ -740,7 +805,9 @@ impl Word<'_> {
                     let content = if above {
                         let (content, on_it) = match pieces.next() {
                             Some(Piece::Table(table, on_it)) => (Some(table), on_it),
-                            Some(Piece::Pictures(runs, on_it)) => (Some(pictures(runs)), on_it),
+                            Some(Piece::Pictures {
+                                runs, bookmarks, ..
+                            }) => (Some(pictures(runs)), bookmarks),
                             _ => (None, Vec::new()),
                         };
                         shown = on_it;
@@ -887,7 +954,7 @@ fn captions_above(pieces: &[Piece]) -> Vec<Option<bool>> {
     };
     let is_caption = |p: &Piece| matches!(p, Piece::Caption { .. });
     let in_row = |p: &Piece| {
-        let has_one = matches!(p, Piece::Table(..) | Piece::Pictures(..));
+        let has_one = matches!(p, Piece::Table(..) | Piece::Pictures { .. });
         has_one || is_caption(p)
     };
     let mut out = Vec::new();
@@ -1077,6 +1144,23 @@ fn is_blank(table: &Block) -> bool {
     cells.all(|c| c.blocks.is_empty())
 }
 
+/// The pictures on the last line of `runs`, when only they are there. They
+/// stand under the words, and not in them.
+fn last_line(runs: &mut Vec<Inline>) -> Option<Vec<Inline>> {
+    let end = runs.iter().rposition(|r| matches!(r, Inline::LineBreak))?;
+    if is_empty(&runs[..end]) || !only_pictures(&runs[end + 1..]) {
+        return None;
+    }
+    let pictures = runs.split_off(end + 1);
+    while runs
+        .last()
+        .is_some_and(|r| is_empty(std::slice::from_ref(r)))
+    {
+        runs.pop();
+    }
+    Some(pictures)
+}
+
 /// Whether `runs` print nothing.
 fn is_empty(runs: &[Inline]) -> bool {
     runs.iter().all(|r| match r {
@@ -1097,7 +1181,11 @@ mod tests {
                 .chars()
                 .map(|c| match c {
                     'T' => Piece::Table(Block::Rule, Vec::new()),
-                    'P' => Piece::Pictures(Vec::new(), Vec::new()),
+                    'P' => Piece::Pictures {
+                        runs: Vec::new(),
+                        bookmarks: Vec::new(),
+                        set_in: false,
+                    },
                     't' | 'f' => Piece::Caption {
                         name: c.to_string(),
                         rest: Vec::new(),

@@ -33,6 +33,9 @@ impl Document {
     /// Patch to delete `range`. What holds words on only one side of it, such
     /// as bold or a quotation, still holds the rest of them.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        if let Some(patch) = self.take_from_item(&range) {
+            return Ok(patch);
+        }
         let range = match range.is_empty() {
             true => range,
             false => self.words_after(range.start)..range.end,
