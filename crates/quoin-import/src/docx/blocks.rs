@@ -12,8 +12,8 @@ use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::letters;
 use crate::model::{
-    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, boxed_item, own_name, plain,
-    take_box, without_mark,
+    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, boxed_item, named, own_name,
+    plain, take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -217,6 +217,15 @@ impl Word<'_> {
             .map_or_else(|| self.styles.starts_page(style), is_on)
     }
 
+    /// What a paragraph is by its style and its settings.
+    pub(super) fn role_of(&self, style: Option<&str>, settings: Option<Node>) -> Role {
+        let role = style.map_or(Role::Body, |s| self.styles.role(s));
+        match settings.and_then(outline_level) {
+            Some(level) if role == Role::Body => Role::Heading(level),
+            _ => role,
+        }
+    }
+
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
         let settings = child(node, "pPr");
         let style = settings
@@ -224,12 +233,8 @@ impl Word<'_> {
             .and_then(|s| attr(s, "val"))
             .map(str::to_string)
             .or_else(|| self.styles.normal.clone());
-        let mut role = style.as_deref().map_or(Role::Body, |s| self.styles.role(s));
-        if role == Role::Body
-            && let Some(level) = settings.and_then(outline_level)
-        {
-            role = Role::Heading(level);
-        }
+        let role = self.role_of(style.as_deref(), settings);
+        let role = self.role_in_list(role, self.list_of(style.as_deref(), settings).as_ref());
 
         let was_contents = self.contents_field();
         let was_works = self.in_works();
@@ -361,7 +366,11 @@ impl Word<'_> {
     }
 
     /// The list a paragraph is in, and at which level.
-    fn list_of(&self, style: Option<&str>, settings: Option<Node>) -> Option<(String, usize)> {
+    pub(super) fn list_of(
+        &self,
+        style: Option<&str>,
+        settings: Option<Node>,
+    ) -> Option<(String, usize)> {
         settings
             .and_then(list_of)
             .or_else(|| {
@@ -446,6 +455,9 @@ impl Word<'_> {
                     out.push(Piece::Block(Block::Appendix));
                     self.appendix = true;
                 }
+                if let Some((id, at)) = list.as_ref().filter(|_| form.is_some()) {
+                    self.count_heading(id, *at);
+                }
                 if let Some((id, at)) = list.filter(|_| form.is_some() && !self.appendix) {
                     let same = at + 1 == usize::from(level);
                     let heads = self.heads_in.get_or_insert_with(|| (id.clone(), 0));
@@ -478,7 +490,12 @@ impl Word<'_> {
         // One in a cell or a form is more often an answer than a thing to do.
         let boxed = self.depth <= 3 && plain(&runs).matches(BOXES).count() == 1;
         let list = self.list_of(style, settings);
-        let list = list.map(|(id, level)| (self.count(&id, level), id, level));
+        let list = list.map(|(id, level)| {
+            let clause = self.is_clause(&id, level);
+            let number = self.count(&id, level);
+            let number = number.map(|(n, form)| (n, form.clause(clause)));
+            (number, id, level)
+        });
         let numbered = matches!(list, Some((Some(_), ..)));
         let ticked = (boxed && !numbered).then(|| take_box(&mut runs)).flatten();
         if let Some((number, id, level)) = list {
@@ -489,6 +506,10 @@ impl Word<'_> {
                 .or_else(|| self.numbering.indents.get(&id)?.get(level).copied())
                 .or_else(|| self.styles.look(style?).indent)
                 .unwrap_or(0.0);
+            if numbered && !bookmarks.is_empty() {
+                let name = self.label(&plain(&runs), Target::Item, &bookmarks);
+                named(&mut runs, name);
+            }
             let mut blocks = vec![Block::Paragraph(runs)];
             if let Some(done) = ticked {
                 boxed_item(done, &mut blocks);

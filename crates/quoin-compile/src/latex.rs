@@ -55,6 +55,15 @@ pub(crate) fn library(row: Option<usize>) -> Library {
 /// An empty box to tick.
 const BOX: &str = "$\\square$";
 
+/// Has what points to an item in a list say the numbers of those around it
+/// too, as they show there: 2(a).
+const WHOLE_NUMBERS: &str = r"\makeatletter
+\renewcommand{\p@enumii}{\labelenumi}
+\renewcommand{\p@enumiii}{\p@enumii\labelenumii}
+\renewcommand{\p@enumiv}{\p@enumiii\labelenumiii}
+\makeatother
+";
+
 /// Whether `before` ends with the start of an item, with none of its words.
 fn starts_item(before: &str) -> bool {
     let before = before.trim_end();
@@ -847,6 +856,22 @@ impl<'a> Writer<'a> {
                     .filter(|(_, own, after)| {
                         format!("{}{}", form.before, form.kind) != *own || form.after != *after
                     });
+                // The heading's number goes before that of a clause as LaTeX
+                // counts it, where it does.
+                let counts = !self.counts.numbers.patterns().is_empty();
+                let over = form.over.filter(|_| counts).map(|n| HEADINGS[n - 1]);
+                let before = match over {
+                    Some(heading) => format!("\\the{heading}."),
+                    None => escape(&form.before),
+                };
+                // What points to an item says its number without a full stop,
+                // and LaTeX's own "(a)" has its brackets in the list alone.
+                let level = match level {
+                    None if self.counts.items && env == "enumerate" && self.numbered == 2 => {
+                        Some(&levels[1])
+                    }
+                    level => level,
+                };
                 if let Some((level, ..)) = level {
                     let command = match form.kind {
                         'a' => "alph",
@@ -855,11 +880,18 @@ impl<'a> Writer<'a> {
                         'I' => "Roman",
                         _ => "arabic",
                     };
+                    let number = format!("{before}\\{command}{{enum{level}}}");
+                    let after = escape(&form.after);
+                    if self.counts.items {
+                        let said = after.trim_end_matches('.');
+                        let _ = writeln!(
+                            self.out,
+                            "\\renewcommand{{\\theenum{level}}}{{{number}{said}}}"
+                        );
+                    }
                     let _ = writeln!(
                         self.out,
-                        "\\renewcommand{{\\labelenum{level}}}{{{}\\{command}{{enum{level}}}{}}}",
-                        escape(&form.before),
-                        escape(&form.after),
+                        "\\renewcommand{{\\labelenum{level}}}{{{number}{after}}}"
                     );
                 }
                 for child in &el.children {
@@ -1465,6 +1497,9 @@ impl<'a> Writer<'a> {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
             }
+        }
+        if self.counts.items {
+            tex.push_str(WHOLE_NUMBERS);
         }
         for (float, name) in self.counts.made() {
             let _ = writeln!(

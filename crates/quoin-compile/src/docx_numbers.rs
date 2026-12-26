@@ -15,7 +15,9 @@ use typst::model::{FigureElem, HeadingElem, Numbering, NumberingPattern};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::docx_contents::{FIELD_END, field_start, level};
+use crate::docx_lists::Clauses;
 use crate::dom::{attr, escape, tag, text_of};
+use crate::numbers::items_in;
 
 /// Word has a style for each of these levels.
 pub(crate) const LEVELS: usize = 5;
@@ -50,6 +52,8 @@ enum Target {
         name: String,
         number: String,
     },
+    /// The number of an item, with those of the items around it.
+    Item(String),
 }
 
 #[derive(Default)]
@@ -66,7 +70,28 @@ pub(crate) struct Numbers {
 
 impl Numbers {
     pub(crate) fn of(document: &HtmlDocument) -> Self {
-        Self::read(document, &Found::in_all(document))
+        let mut out = Self::read(document, &Found::in_all(document));
+        out.items(document);
+        out
+    }
+
+    /// Reads the items in lists that something points to. Answers whether
+    /// there are any.
+    pub(crate) fn items(&mut self, document: &HtmlDocument) -> bool {
+        let mut items = Vec::new();
+        items_in(document.root(), &mut items);
+        let any = !items.is_empty();
+        let items = items.into_iter();
+        self.targets
+            .extend(items.map(|(id, number)| (id, Target::Item(number))));
+        any
+    }
+
+    /// Takes the numbers of items `ids` for words after all.
+    pub(crate) fn without(&mut self, ids: &[&str]) {
+        for id in ids {
+            self.targets.remove(*id);
+        }
     }
 
     pub(crate) fn read(document: &HtmlDocument, found: &Found) -> Self {
@@ -203,6 +228,18 @@ impl Numbers {
         self.counted.get(&std::ptr::from_ref(el)).cloned()
     }
 
+    /// The level of the lowest headings that are counted in each way.
+    pub(crate) fn lowest(&self) -> HashMap<usize, usize> {
+        let mut out = HashMap::new();
+        for counted in self.counted.values() {
+            if let Counted::Heading { way, level, .. } = counted {
+                let lowest = out.entry(*way).or_insert(*level);
+                *lowest = (*lowest).max(*level);
+            }
+        }
+        out
+    }
+
     /// The way the heading `el` is counted, and how many letters of its
     /// words are the number.
     pub(crate) fn heading(&self, el: &HtmlElement) -> Option<(usize, usize)> {
@@ -252,7 +289,7 @@ impl Numbers {
             .iter()
             .map(|(_, id)| match self.targets.get((*id)?)? {
                 Target::Caption { name, .. } => Some(name),
-                Target::Heading(_) => None,
+                Target::Heading(_) | Target::Item(_) => None,
             });
         let name = names.next()??;
         if !names.all(|n| n == Some(name)) {
@@ -267,7 +304,7 @@ impl Numbers {
     pub(crate) fn name_of(&self, id: &str) -> Option<&str> {
         match self.targets.get(id)? {
             Target::Caption { name, .. } => Some(name),
-            Target::Heading(_) => None,
+            Target::Heading(_) | Target::Item(_) => None,
         }
     }
 
@@ -275,7 +312,7 @@ impl Numbers {
     /// the number is at their end.
     pub(crate) fn number_in(&self, id: &str, words: &str) -> Option<usize> {
         let (name, number) = match self.targets.get(id)? {
-            Target::Heading(number) => (None, number),
+            Target::Heading(number) | Target::Item(number) => (None, number),
             Target::Caption { name, number, .. } => (Some(name), number),
         };
         let before = words.strip_suffix(number.as_str())?;
@@ -301,6 +338,11 @@ impl Numbers {
                 &words[at..],
                 format!("REF {} \\r \\h", bookmark?),
             ),
+            Target::Item(_) => (
+                &words[..at],
+                &words[at..],
+                format!("REF {} \\w \\h", bookmark?),
+            ),
             Target::Caption { place, .. } => {
                 let what = if at == 0 { only(*place) } else { whole(*place) };
                 ("", words, format!("REF {what} \\h"))
@@ -310,7 +352,7 @@ impl Numbers {
     }
 
     /// The ways of counting for numbering.xml, from the id `first` on.
-    pub(crate) fn abstracts(&self, first: usize) -> String {
+    pub(crate) fn abstracts(&self, first: usize, clauses: &Clauses) -> String {
         let mut out = String::new();
         for (way, pattern) in self.ways.iter().enumerate() {
             let _ = write!(
@@ -319,7 +361,9 @@ impl Numbers {
                 first + way
             );
             let levels = in_word(pattern, 9).unwrap_or_default();
-            for (n, (format, text)) in levels.iter().enumerate() {
+            let lower = clauses.levels(way, pattern);
+            let own = lower.as_ref().map_or(levels.len(), |_| clauses.first(way));
+            for (n, (format, text)) in levels.iter().take(own).enumerate() {
                 // The first way is that of the heading styles themselves.
                 let style = match way == 0 && n < LEVELS {
                     true => format!("<w:pStyle w:val=\"Heading{}\"/>", n + 1),
@@ -331,6 +375,7 @@ impl Numbers {
                     escape(text)
                 );
             }
+            out.push_str(&lower.unwrap_or_default());
             out.push_str("</w:abstractNum>");
         }
         out

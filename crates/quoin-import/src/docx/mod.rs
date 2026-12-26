@@ -10,6 +10,7 @@
 
 mod blocks;
 mod cite;
+mod clauses;
 mod edges;
 mod equations;
 mod links;
@@ -111,6 +112,8 @@ fn read_with(
         footnotes: HashMap::new(),
         fields: Vec::new(),
         counts: HashMap::new(),
+        levels: clauses::Levels::default(),
+        under: None,
         styled: Vec::new(),
         depth: 0,
         starts: Vec::new(),
@@ -153,6 +156,7 @@ fn read_with(
         word.index.get_or_insert(1);
     }
     word.size = page.size.clone();
+    word.find_clauses(body);
     let mut doc = Doc {
         blocks: word.story(body),
         page,
@@ -303,6 +307,10 @@ struct Word<'a> {
     fields: Vec<Field>,
     /// The last number given at each level of each list.
     counts: HashMap<String, Vec<Option<u64>>>,
+    /// What the levels of its lists hold, where their styles do not say.
+    levels: clauses::Levels,
+    /// The list that the last numbered heading counts in, and its level.
+    under: Option<(String, usize)>,
     /// Ids of the document's own styles, as they are first used, with the
     /// names they get.
     styled: Vec<(String, DocStyle)>,
@@ -355,6 +363,8 @@ enum Target {
     /// name its caption has, such as "Table".
     Shown(String),
     Equation,
+    /// An item in a numbered list.
+    Item,
 }
 
 impl Word<'_> {
@@ -415,7 +425,7 @@ impl Word<'_> {
             base = "part".into();
         }
         match &target {
-            Target::Place => {}
+            Target::Place | Target::Item => {}
             Target::Figure | Target::Shown(_) => base = format!("fig-{base}"),
             Target::Equation => base = "equation".into(),
         }

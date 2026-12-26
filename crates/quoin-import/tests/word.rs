@@ -1540,3 +1540,134 @@ fn a_paragraph_stands_where_word_has_it_whichever_way_it_runs() {
         format!("He wrote this one evening:\n\n#align(right)[{hebrew}]")
     );
 }
+
+/// A file whose list goes 1. then 1.1, (a) and (i), as agreements do.
+fn agreement(body: &str) -> Imported {
+    let level = |at: u8, count: &str, text: &str| {
+        format!(
+            r#"<w:lvl w:ilvl="{at}"><w:start w:val="1"/><w:numFmt w:val="{count}"/><w:lvlText w:val="{text}"/></w:lvl>"#
+        )
+    };
+    let levels = [
+        level(0, "decimal", "%1."),
+        level(1, "decimal", "%1.%2"),
+        level(2, "lowerLetter", "(%3)"),
+        level(3, "lowerRoman", "(%4)"),
+    ]
+    .concat();
+    let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
+    let main = part("document", &format!("<w:body>{body}</w:body>"));
+    let list = format!(
+        r#"<w:abstractNum w:abstractNumId="1">{levels}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#
+    );
+    let imported = read(&package(&[
+        ("word/document.xml", main.as_bytes()),
+        (
+            "word/_rels/document.xml.rels",
+            br#"<Relationships><Relationship Id="s" Type="x/styles" Target="styles.xml"/><Relationship Id="n" Type="x/numbering" Target="numbering.xml"/></Relationships>"#,
+        ),
+        ("word/styles.xml", part("styles", STYLES).as_bytes()),
+        ("word/numbering.xml", part("numbering", &list).as_bytes()),
+    ]))
+    .unwrap();
+    check(&imported);
+    imported
+}
+
+/// A paragraph in the list of an agreement.
+fn clause(style: &str, level: u8, runs: &str) -> String {
+    format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="{style}"/><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="1"/></w:numPr></w:pPr>{runs}</w:p>"#
+    )
+}
+
+fn marked(name: &str, words: &str) -> String {
+    format!(
+        r#"<w:bookmarkStart w:id="1" w:name="{name}"/>{}<w:bookmarkEnd w:id="1"/>"#,
+        t(words)
+    )
+}
+
+/// What the clauses of an agreement are in Typst, whichever way Word had them.
+fn clauses() -> String {
+    format!(
+        "#set enum(full: true, numbering: {})\n\n= Definitions\n\n+ In this agreement:\n  + the Port is the harbour, and <the-port-is-the-harbour-and>\n  + the Buyer is the council.\n\n= Payment\n\n+ The Buyer pays the Port, see #ref(<the-port-is-the-harbour-and>), and #link(<the-port-is-the-harbour-and>)[(a)] too.\n+ Late payments cost more than those that come in time, as anybody would expect of them.",
+        quoin_source::CLAUSES
+    )
+}
+
+fn points_at_the_port() -> String {
+    [
+        t("The Buyer pays the Port, see "),
+        field(r"REF _Ref1 \r \h", &t("1.1(a)")),
+        t(", and "),
+        field(r"REF _Ref1 \n \h", &t("(a)")),
+        t(" too."),
+    ]
+    .concat()
+}
+
+const LATE: &str =
+    "Late payments cost more than those that come in time, as anybody would expect of them.";
+
+#[test]
+fn clauses_count_under_their_headings() {
+    // The clauses in the text's own style, and then in that of a heading, as
+    // many agreements have them.
+    for (one, two) in [("Normal", "Normal"), ("H2", "Normal")] {
+        let imported = agreement(
+            &[
+                clause("H1", 0, &t("Definitions")),
+                clause(one, 1, &t("In this agreement:")),
+                clause(two, 2, &marked("_Ref1", "the Port is the harbour, and")),
+                clause(two, 2, &t("the Buyer is the council.")),
+                clause("H1", 0, &t("Payment")),
+                clause(one, 1, &points_at_the_port()),
+                clause(one, 1, &t(LATE)),
+            ]
+            .concat(),
+        );
+        assert!(
+            imported.main.trim_end().ends_with(&clauses()),
+            "{}",
+            imported.main
+        );
+        assert!(
+            imported.main.contains("#set heading(numbering: "),
+            "{}",
+            imported.main
+        );
+        assert!(imported.main.contains(quoin_source::ITEMS));
+        assert!(imported.notes.is_empty(), "{:?}", imported.notes);
+    }
+}
+
+#[test]
+fn items_in_bold_over_clauses_are_headings() {
+    let bold = |words: &str| clause("Normal", 0, &r("<w:b/>", words));
+    let clauses_under = |heading: &str| {
+        [
+            heading.to_owned(),
+            clause("Normal", 1, &t("One thing.")),
+            clause("Normal", 1, &t("Another.")),
+        ]
+        .concat()
+    };
+    let imported =
+        agreement(&[clauses_under(&bold("Term")), clauses_under(&bold("Notice"))].concat());
+    let (_, body) = imported.main.split_once("= Term\n\n").unwrap();
+    assert!(
+        body.ends_with("+ One thing.\n+ Another.\n\n= Notice\n\n+ One thing.\n+ Another.\n"),
+        "{body}"
+    );
+    // A list whose first level does not stand out is a list.
+    let plain = |words: &str| clause("Normal", 0, &t(words));
+    let imported = agreement(
+        &[
+            clauses_under(&plain("Fruit")),
+            clauses_under(&plain("Trees")),
+        ]
+        .concat(),
+    );
+    assert!(!imported.main.contains("\n= "), "{}", imported.main);
+}

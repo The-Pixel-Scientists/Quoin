@@ -1,27 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! How a document's numbered lists count: 1, 2, 3, or letters, or Roman
 //! numerals (issue #257). Typst's HTML writer leaves `enum`'s `numbering`
-//! out, so it is written down here for the exports that start from HTML.
+//! out, so it is written down here for the exports that start from HTML. So
+//! are the numbers that clauses take from their heading, and those that a
+//! reference to an item says (issue #414).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
+use quoin_source::{CLAUSES, ITEMS};
 use typst::Library;
 use typst::foundations::{
     CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Recipe,
-    Scope, Selector, TargetElem, Transformation,
+    Scope, Selector, StyleChain, TargetElem, Transformation,
 };
-use typst::model::{EnumElem, Numbering};
-use typst::syntax::Span;
+use typst::introspection::Introspector;
+use typst::model::{EnumElem, HeadingElem, Numbering};
+use typst::syntax::{Source, Span};
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElem, HtmlElement, HtmlNode, HtmlTag};
 
-use crate::dom::{attr, tag};
+use crate::docx_contents::level as heading_level;
+use crate::dom::{attr, tag, text_of};
 
 /// Holds the pattern on a block round the list, until [`settle`] has read it.
 const PATTERN: &str = "data-list";
 /// What stands before and after a number, where that is not just a full stop.
 const BEFORE: &str = "data-before";
 const AFTER: &str = "data-after";
+/// The level of the heading that clauses count under.
+const OVER: &str = "data-over";
+/// On a link that says the number of the item it leads to.
+const ITEM: &str = "data-item";
+/// Before the numbers of clauses and the name of an item, where Typst's HTML
+/// writer has no numbers to say.
+const MARK: char = '\u{e001}';
 
 /// How the numbers of one list show, such as `(a)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +43,8 @@ pub(crate) struct Form {
     pub(crate) kind: char,
     pub(crate) before: String,
     pub(crate) after: String,
+    /// The level of the heading whose number `before` is, for clauses.
+    pub(crate) over: Option<usize>,
 }
 
 impl Default for Form {
@@ -38,6 +53,7 @@ impl Default for Form {
             kind: '1',
             before: String::new(),
             after: ".".into(),
+            over: None,
         }
     }
 }
@@ -51,6 +67,7 @@ impl Form {
             kind: kind.unwrap_or('1'),
             before: around(BEFORE).unwrap_or_default(),
             after: around(AFTER).unwrap_or_else(|| ".".into()),
+            over: attr(list, OVER).and_then(|level| level.parse().ok()),
         }
     }
 
@@ -80,6 +97,49 @@ impl Form {
             'i' => "lower-roman",
             'I' => "upper-roman",
             _ => "decimal",
+        }
+    }
+}
+
+/// `source` as Typst's HTML writer is to read it: the rules that count items
+/// go by places on the pages there are none of. Each stands in for one as
+/// long as itself, so that all other places stay.
+pub(crate) fn in_html(source: Source) -> Source {
+    let text = source.text();
+    let (items, clauses) = (ITEMS.trim_end(), text.contains(CLAUSES));
+    if !clauses && !text.contains(items) {
+        return source;
+    }
+    let as_long = |other: String, as_this: &str| {
+        let more = as_this.len().saturating_sub(other.len());
+        other + &" ".repeat(more)
+    };
+    let refers = items.find("#show ref").map_or("", |at| &items[at..]);
+    let says = refers
+        .find("link(it.target, ")
+        .map_or("", |at| &refers[..at]);
+    let named = format!("{says}link(it.target, \"{MARK}\" + str(it.target)) }} }}");
+    let inner = format!("\"{MARK}1\"");
+    let text = text
+        .replace(items, &as_long(named, items))
+        .replace(CLAUSES, &as_long(inner, CLAUSES));
+    Source::new(source.id(), text)
+}
+
+/// The item that the link `el` says the number of, by its id.
+pub(crate) fn item_of(el: &HtmlElement) -> Option<&str> {
+    attr(el, ITEM)?;
+    attr(el, "href")?.strip_prefix('#')
+}
+
+/// The items that links in `el` say the numbers of, with those.
+pub(crate) fn items_in(el: &HtmlElement, out: &mut Vec<(String, String)>) {
+    if let Some(id) = item_of(el) {
+        out.push((id.to_owned(), text_of(el)));
+    }
+    for child in &el.children {
+        if let HtmlNode::Element(child) = child {
+            items_in(child, out);
         }
     }
 }
@@ -138,10 +198,18 @@ static KEEP: NativeFuncData = NativeFuncData {
 };
 
 /// Writes on each list how it counts, as HTML says it, and takes away what
-/// the rule put round it.
-pub(crate) fn settle(document: &mut HtmlDocument) {
+/// the rule put round it. References to items get the words they have on the
+/// pages, which are in `said` by their names.
+pub(crate) fn settle(document: &mut HtmlDocument, said: impl FnOnce() -> BTreeMap<String, String>) {
     let mut forms = Vec::new();
-    inside(document.root_mut(), 0, &mut forms);
+    let headings = numbered(document);
+    let mut over = Over {
+        headings: headings.into_iter(),
+        last: None,
+    };
+    inside(document.root_mut(), 0, &mut forms, &mut over);
+    let mut said = Said::Not(said);
+    refer(document.root_mut(), &mut said);
     if forms.is_empty() {
         return;
     }
@@ -187,7 +255,13 @@ fn quoted(text: &str) -> String {
 }
 
 /// `level` counts the numbered lists around `el`.
-fn inside(el: &mut HtmlElement, level: usize, forms: &mut Vec<Form>) {
+fn inside(el: &mut HtmlElement, level: usize, forms: &mut Vec<Form>, over: &mut Over) {
+    if let Some(at) = heading_level(el)
+        && over.headings.next() == Some(true)
+        && let Some(number) = text_of(el).split_whitespace().next()
+    {
+        over.last = Some((at, format!("{}.", number.trim_end_matches('.'))));
+    }
     if !el
         .children
         .iter()
@@ -201,16 +275,16 @@ fn inside(el: &mut HtmlElement, level: usize, forms: &mut Vec<Form>) {
             out.push(node);
             continue;
         };
-        let Some(form) = attr(&child, PATTERN).map(|p| at_level(p, level)) else {
+        let Some(form) = attr(&child, PATTERN).map(|p| at_level(p, level, over)) else {
             let below = level + usize::from(tag(&child) == "ol");
-            inside(&mut child, below, forms);
+            inside(&mut child, below, forms, over);
             out.push(HtmlNode::Element(child));
             continue;
         };
         for mut held in std::mem::take(&mut child.children) {
             if let HtmlNode::Element(list) = &mut held {
                 write_on(list, &form, forms);
-                inside(list, level + 1, forms);
+                inside(list, level + 1, forms, over);
             }
             out.push(held);
         }
@@ -220,13 +294,111 @@ fn inside(el: &mut HtmlElement, level: usize, forms: &mut Vec<Form>) {
 
 /// What a pattern says of the lists `level` deep. The last kind goes for
 /// every level below it too.
-fn at_level(pattern: &str, level: usize) -> Form {
+fn at_level(pattern: &str, level: usize, over: &Over) -> Form {
+    if pattern == format!("1\n{MARK}\n") {
+        return clause(level, over);
+    }
     let mut parts = pattern.splitn(3, '\n');
     let kinds: Vec<char> = parts.next().unwrap_or_default().chars().collect();
     Form {
         kind: kinds.get(level).or(kinds.last()).copied().unwrap_or('1'),
         before: parts.next().unwrap_or_default().into(),
         after: parts.next().unwrap_or_default().into(),
+        over: None,
+    }
+}
+
+/// How clauses count `level` lists deep, as [`CLAUSES`] has it.
+fn clause(level: usize, over: &Over) -> Form {
+    let kind = ['1', 'a', 'i', 'A'].get(level).copied().unwrap_or('1');
+    if level > 0 {
+        return Form {
+            kind,
+            before: "(".into(),
+            after: ")".into(),
+            over: None,
+        };
+    }
+    let (at, before) = over.last.clone().unzip();
+    Form {
+        kind,
+        before: before.unwrap_or_default(),
+        after: String::new(),
+        over: at,
+    }
+}
+
+/// The headings that lists stand under.
+struct Over {
+    /// Whether each has a number, in their order.
+    headings: std::vec::IntoIter<bool>,
+    /// The level and number of the last that has one.
+    last: Option<(usize, String)>,
+}
+
+/// Whether each heading in `document` has a number. Nothing when it cannot be
+/// told which of its headings are which.
+fn numbered(document: &HtmlDocument) -> Vec<bool> {
+    fn count(el: &HtmlElement) -> usize {
+        let inside = el.children.iter().map(|c| match c {
+            HtmlNode::Element(child) => count(child),
+            _ => 0,
+        });
+        usize::from(heading_level(el).is_some()) + inside.sum::<usize>()
+    }
+    let all = document.introspector().query(&HeadingElem::ELEM.select());
+    if count(document.root()) != all.len() {
+        return Vec::new();
+    }
+    let has = |heading: &Content| {
+        let heading = heading.to_packed::<HeadingElem>();
+        heading.is_some_and(|h| h.numbering.get_ref(StyleChain::default()).is_some())
+    };
+    all.iter().map(has).collect()
+}
+
+/// What references say on the pages, read when it is first asked for.
+enum Said<F> {
+    Not(F),
+    Is(BTreeMap<String, String>),
+    Gone,
+}
+
+impl<F: FnOnce() -> BTreeMap<String, String>> Said<F> {
+    fn get(&mut self, name: &str) -> Option<&str> {
+        *self = match std::mem::replace(self, Self::Gone) {
+            Self::Not(read) => Self::Is(read()),
+            read => read,
+        };
+        match self {
+            // One may have words before the number, `@name[clause]`.
+            Self::Is(all) => (all.range(name.to_owned()..))
+                .map_while(|(written, words)| Some((written.strip_prefix(name)?, words)))
+                .find(|(own, _)| own.is_empty() || own.starts_with('['))
+                .and_then(|(_, words)| words.split_whitespace().next_back()),
+            _ => None,
+        }
+    }
+}
+
+/// Has each link to an item say its number, as the pages do.
+fn refer<F: FnOnce() -> BTreeMap<String, String>>(el: &mut HtmlElement, said: &mut Said<F>) {
+    if tag(el) == "a"
+        && let words = text_of(el)
+        && let Some(name) = words.strip_prefix(MARK)
+    {
+        let number = said.get(name).unwrap_or(name);
+        el.children = std::iter::once(HtmlNode::text(number, el.span)).collect();
+        el.attrs.push(HtmlAttr::constant(ITEM), "");
+        return;
+    }
+    if !(el.children.iter()).any(|c| matches!(c, HtmlNode::Element(_))) {
+        return;
+    }
+    for child in el.children.make_mut() {
+        if let HtmlNode::Element(child) = child {
+            refer(child, said);
+        }
     }
 }
 
@@ -249,5 +421,8 @@ fn write_on(list: &mut HtmlElement, form: &Form, forms: &mut Vec<Form>) {
     ];
     for (name, value) in attrs {
         list.attrs.push(HtmlAttr::constant(name), value);
+    }
+    if let Some(level) = form.over {
+        list.attrs.push(HtmlAttr::constant(OVER), level.to_string());
     }
 }

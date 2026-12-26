@@ -126,8 +126,8 @@ they will in the finished document.
   whichever chapter you are in.
 - For an appendix, tick **It is an appendix** when you add the chapter. It is
   Appendix A, and the chapters after it are B, C and so on.
-- **Cross-reference** lists every heading, figure, table and equation in the whole
-  document. Choose one, and it reads as on the page, such as "Table 1". The number
+- **Cross-reference** lists every heading, figure, table, equation and numbered item in
+  the whole document. Choose one, and it reads as on the page, such as "Table 1". The number
   follows any change, and stands before the table's caption as well.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
@@ -136,6 +136,10 @@ they will in the finished document.
   the top.
 - In a numbered list, the choice of how it counts also has **Count from another
   number**, for a list that goes on from an earlier one.
+- For an agreement, a policy or a set of rules, choose **1.1 1.2 1.3** there. The list
+  then counts under its heading, 2.1 and 2.2 with (a) and (b) below them, and so do the
+  numbered lists after it. A cross-reference to an item gives its whole number, such as
+  2.1(a), and keeps up when you move, add or delete a clause.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
 - An equation looks as it does on the pages, with its number when it has one. Click

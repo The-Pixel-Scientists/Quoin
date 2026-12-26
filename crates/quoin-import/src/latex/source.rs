@@ -491,6 +491,12 @@ pub fn label_form(label: &str) -> Option<Form> {
         let (before, after) = label.split_once(name)?;
         Some((before, *kind, after))
     })?;
+    // Those of its section and then its own, as in `\thesection.\arabic*`.
+    let over = before.replace([' ', '{', '}'], "");
+    let sections = [r"\thesection.", r"\thesubsection.", r"\thesubsubsection."];
+    if kind == '1' && sections.contains(&over.as_str()) {
+        return Some(Form::new('1', "", ".").clause(true));
+    }
     // `\textbf{(\alph*)}` is its brackets and letter, in bold.
     let words = |text: &str| {
         let mut out = String::new();

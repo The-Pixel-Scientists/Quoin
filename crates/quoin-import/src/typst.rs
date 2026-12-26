@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, CHAPTERS, Config, Document, INDEX_FILE, LONG_TABLES, STYLES_FILE, TITLE_ACROSS,
-    UNNUMBERED, unnumbered_rule, with_ticks,
+    APPENDIX, CHAPTERS, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES, STYLES_FILE,
+    TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_ticks,
 };
 
 use crate::model::{
@@ -98,6 +98,12 @@ pub fn write(doc: &Doc) -> String {
     }
     if doc.chapters {
         out.push_str(CHAPTERS);
+    }
+    if doc.items {
+        out.push_str(ITEMS);
+    }
+    if doc.clauses {
+        let _ = writeln!(out, "#set enum(full: true, numbering: {CLAUSES})");
     }
     if doc.equations != Equations::Unnumbered {
         out.push_str("#set math.equation(numbering: \"(1)\")\n");
@@ -430,9 +436,7 @@ fn block(b: &Block) -> String {
         }
         // Lists are written by `blocks`, which knows what came before.
         Block::List { .. } => String::new(),
-        Block::Numbers(pattern) => {
-            format!("#set enum(numbering: {})", string(pattern))
-        }
+        Block::Numbers(counting) => format!("#set enum({counting})"),
         Block::Terms(items) => {
             let items: Vec<String> = items
                 .iter()
@@ -1056,6 +1060,11 @@ impl Writer {
                 Some(_) => None,
                 None => after,
             };
+            let last = i + 1 == inlines.len() && after.is_none();
+            if last && matches!(inline, Inline::Name(_)) && !self.out.ends_with(' ') {
+                self.after_call = false;
+                self.out.push(' ');
+            }
             self.inline(inline, next);
         }
     }
@@ -1193,6 +1202,10 @@ impl Writer {
                 }
             }
             Inline::Call(call) => self.call(call),
+            Inline::Name(name) => {
+                self.after_call = false;
+                let _ = write!(self.out, "<{name}>");
+            }
             Inline::FootnoteAgain(name) => self.call(&format!("footnote(<{name}>)")),
             Inline::Picture(p) => {
                 let image = image(p);

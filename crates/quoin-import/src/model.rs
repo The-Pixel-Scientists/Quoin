@@ -46,6 +46,10 @@ pub struct Doc {
     pub styles: Vec<Style>,
     /// Words are marked for the index.
     pub index: bool,
+    /// References point at numbered items.
+    pub items: bool,
+    /// The numbered lists count under their headings from the first one on.
+    pub clauses: bool,
     pub blocks: Vec<Block>,
 }
 
@@ -205,7 +209,7 @@ pub enum Block {
         body: Vec<Inline>,
     },
     Aligned(Align, Vec<Block>),
-    /// Numbered lists from here on show their numbers in this Typst pattern.
+    /// How numbered lists from here on count, as Typst's rule has it.
     Numbers(String),
     Rule,
     PageBreak,
@@ -363,6 +367,22 @@ pub enum Inline {
     Coloured(String, Vec<Inline>),
     Picture(Picture),
     LineBreak,
+    /// The name that references have for the numbered item it is in.
+    Name(String),
+}
+
+/// Gives the numbered item that starts with `runs` the name `name`, which
+/// goes after the last of its words, so that it is not that of a footnote or
+/// an equation. There has to be something it can be of.
+pub fn named(runs: &mut Vec<Inline>, name: String) {
+    let words = |r: &Inline| match r {
+        Inline::Text(t) => !t.trim().is_empty(),
+        Inline::Marked(..) | Inline::Code(_) | Inline::Link { .. } | Inline::Coloured(..) => true,
+        _ => false,
+    };
+    if let Some(at) = runs.iter().rposition(words) {
+        runs.insert(at + 1, Inline::Name(name));
+    }
 }
 
 /// How a citation reads.
@@ -477,6 +497,7 @@ fn push_plain(inlines: &[Inline], out: &mut String) {
             | Inline::FootnoteAgain(_)
             | Inline::Call(_)
             | Inline::Reference(..)
+            | Inline::Name(_)
             | Inline::Cite { .. } => {}
         }
     }

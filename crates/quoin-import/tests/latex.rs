@@ -81,7 +81,7 @@ See \ref{{two}}, \ref{{three}} and \ref{{four}}.
     );
     assert_eq!(
         text,
-        "#set enum(numbering: \"1.a.i.\")\n\n+ one\n  + two\n    + three\n\nSee 1a, 1(a)i and (i).\n\n#set enum(numbering: \"(i)\")\n\n+ four\n\n#set enum(numbering: \"a)\")\n\n1. five"
+        "#set enum(numbering: \"1.a.i.\")\n\n+ one\n  + two <two>\n    + three <three>\n\nSee #ref(<two>), #ref(<three>) and #ref(<four>).\n\n#set enum(numbering: \"(i)\")\n\n+ four <four>\n\n#set enum(numbering: \"a)\")\n\n1. five"
     );
     // The way without a package, for one list and for all.
     let (text, _) = body(

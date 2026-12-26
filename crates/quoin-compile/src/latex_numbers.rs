@@ -16,9 +16,10 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::docx_contents::{entries, level};
 use crate::docx_numbers::{Found, LEVELS, Numbers, in_word};
-use crate::dom::{attr, contains, tag};
+use crate::dom::{Counter, attr, contains, tag};
 use crate::equation_numbers;
 use crate::latex::{escape, label};
+use crate::numbers::Form;
 
 /// LaTeX's names for the levels of headings.
 pub(crate) const HEADINGS: [&str; LEVELS] = [
@@ -44,6 +45,8 @@ pub(crate) struct Counts<'a> {
     floats: Vec<(String, String)>,
     /// The equations are numbered (1), (2) and so on.
     pub(crate) equations: bool,
+    /// Something points to the numbers of items in lists.
+    pub(crate) items: bool,
     /// The labels people gave, by the ids they have on a web page.
     labels: HashMap<String, String>,
     /// The ids that something in the text points to.
@@ -97,6 +100,12 @@ impl<'a> Counts<'a> {
                     out.numbers.add(id, (n + 1).to_string());
                 }
             }
+        }
+        out.items = out.numbers.items(document);
+        if out.items {
+            let mut past = Vec::new();
+            uncounted(document.root(), false, 0, &mut past);
+            out.numbers.without(&past);
         }
         out.contents(&found, &seen.lists);
         out.labels = labels(document);
@@ -260,6 +269,27 @@ impl<'a> Counts<'a> {
             }
         }
         out
+    }
+}
+
+/// The ids in items that LaTeX does not count: those past z, and those more
+/// than four lists deep.
+fn uncounted<'a>(el: &'a HtmlElement, past: bool, deep: usize, out: &mut Vec<&'a str>) {
+    if past {
+        out.extend(attr(el, "id"));
+    }
+    let list = tag(el) == "ol";
+    let deep = deep + usize::from(list);
+    let letters = list && matches!(Form::of(el).kind, 'a' | 'A');
+    let mut counter = Counter::of(el);
+    for child in &el.children {
+        if let HtmlNode::Element(child) = child {
+            if list && tag(child) == "li" {
+                counter.count(child);
+            }
+            let past = past || deep > 4 || (letters && counter.last() > 26);
+            uncounted(child, past, deep, out);
+        }
     }
 }
 

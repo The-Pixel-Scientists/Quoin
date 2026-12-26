@@ -463,6 +463,7 @@ impl Document {
                 }
                 Some(_) => return None,
             },
+            "item" => return self.ready_items(),
             _ => return None,
         };
         Some(self.rule_patch(&rules, line.to_string()))

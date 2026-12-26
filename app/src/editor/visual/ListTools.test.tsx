@@ -5,8 +5,8 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ListTools, NumberDialog } from './ListTools.tsx';
-import { countingOf } from './model.ts';
-import type { Edit, EditorView } from './model.ts';
+import { CLAUSES, countingOf } from './model.ts';
+import type { BlockKind, Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import sample from './sample-view.json';
@@ -61,5 +61,36 @@ describe('how a numbered list counts (issue #257)', () => {
     fireEvent.submit(number.form!);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(apply).toHaveBeenCalledWith({ op: 'setNumber', block: 3, number: 5, at: 7 });
+  });
+
+  it('counts clauses under the number the pages print beside their heading (#414)', async () => {
+    const choose = vi.fn();
+    render(<ListTools form={CLAUSES} choose={choose} startFrom={() => {}} />);
+    const select = screen.getByLabelText<HTMLSelectElement>('How the list counts');
+    expect(select.selectedOptions[0]!.textContent).toBe('1.1 1.2 1.3');
+
+    const source = `#set enum(full: true, numbering: (..n) => context { counter(heading) })\n\n= One\n\n+ Two\n  + In\n`;
+    const at = (words: string) => source.indexOf(words);
+    const block = (index: number, kind: BlockKind, start: number, end: number, depth = 0) => ({ index, kind, depth, range: { start, end }, inlines: [], editable: true }) as unknown as EditorView['blocks'][number];
+    const clauses = {
+      source,
+      counted: { headings: [at('= One')], figures: [], equations: [] },
+      blocks: [block(0, { type: 'locked' }, 0, at('\n\n= One')), block(1, { type: 'heading', level: 1 }, at('= One'), at('\n\n+ Two')), block(2, { type: 'enum_item' }, at('+ Two'), at('\n  + In')), block(3, { type: 'enum_item' }, at('+ In'), at('+ In') + 4, 1)],
+    } as unknown as EditorView;
+    const shown = (index: number, headings?: string[]) => countingOf(clauses, index, headings)?.shown;
+    expect([shown(2, ['4.']), shown(3, ['4.'])]).toEqual(['4.1', '(a)']);
+    // Before there is a page, or under a heading with no number.
+    expect([shown(2), shown(2, [''])]).toEqual(['1', '1']);
+    expect(countingOf(clauses, 3)?.form).toBe(CLAUSES);
+  });
+
+  it('asks the shell for clauses', async () => {
+    const edits: Edit[] = [];
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="a.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={() => {}} onPlace={() => {}} />);
+    const item = view.blocks.find((b) => b.kind.type === 'enum_item')!;
+    act(() => ref.current!.reveal(item.range.end));
+    act(() => ref.current!.setCounting(CLAUSES));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setClauses', block: item.index, at: item.range.end }]));
   });
 });

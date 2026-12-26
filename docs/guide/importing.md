@@ -28,6 +28,8 @@ These come across:
 - pictures, with their alt text, and those that stand side by side in a table of
   their own
 - footnotes and equations, with their numbers. Endnotes become footnotes
+- the clauses of an agreement, which count under their headings, and references to them
+  by number
 - heading numbers, also when they were typed by hand, and words such as
   "Section 2.1" or "Figure 3" that point to one. They keep up from then on
 - citations made with Zotero, Mendeley, EndNote or Word itself, with their page
@@ -55,6 +57,8 @@ These do not:
 - columns in only some of the document, except that the title, or a picture or table
   on its own, stays across all the columns
 - pictures in the header or footer, and any that are only for some pages
+- numbers with three parts in the clauses of an agreement, such as 1.1.1. They become
+  (a), and the notes after the import say so
 - hidden text and old Windows drawings
 - macros, which Quoin never reads
 

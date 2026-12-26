@@ -343,3 +343,18 @@ fn a_list_to_tick_off_is_still_one() {
         assert!(imported.main.contains(list), "{}", imported.main);
     }
 }
+
+#[test]
+fn clauses_and_references_to_them_are_still_that() {
+    let items = quoin_source::ITEMS;
+    let clauses = quoin_source::CLAUSES;
+    let words_of = "= Definitions\n\n+ In this agreement:\n  + the Port is the harbour, and <the-port-is-the-harbour-and>\n  + the Buyer is the council.\n+ Days are working days. <days-are-working-days>\n\n= Payment\n\n+ The Buyer pays within ten days, as @days-are-working-days counts them, to the Port of @the-port-is-the-harbour-and.\n+ Late payments cost more.\n\n= Notes\n\n#set enum(full: false, numbering: \"1.\")\n\n+ First\n+ Second <second>\n\nSee item @second.";
+    let rule = format!("{items}#set enum(full: true, numbering: {clauses})\n");
+    let text = format!("#set heading(numbering: \"1.1\")\n{rule}\n{words_of}\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let main = imported.main.replace("#ref(<", "@").replace(">)", "");
+        assert!(main.contains(&rule), "{main}");
+        assert!(main.trim_end().ends_with(words_of), "{format:?}\n{main}");
+    }
+}

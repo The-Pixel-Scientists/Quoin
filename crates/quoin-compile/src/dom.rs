@@ -59,12 +59,13 @@ pub(crate) const BLOCK_TAGS: &[&str] = &[
 ];
 
 /// Runs of whitespace as one space, as a browser reads them; none at a
-/// paragraph's start.
+/// paragraph's start. A space that keeps two words on one line, and a thin
+/// one, are somebody's choice and stay.
 pub(crate) fn collapse(text: &str, at_start: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut space = at_start;
     for c in text.chars() {
-        if c.is_whitespace() {
+        if c.is_ascii_whitespace() {
             if !space {
                 out.push(' ');
                 space = true;
@@ -330,6 +331,7 @@ pub(crate) struct Counter {
     /// The one it would have where numbers only go up from 1.
     plain: i64,
     step: i64,
+    goes_on: bool,
 }
 
 impl Counter {
@@ -345,6 +347,7 @@ impl Counter {
             next: start.unwrap_or_else(|| if reversed { items().count() as i64 } else { 1 }),
             plain: 1,
             step: if reversed { -1 } else { 1 },
+            goes_on: false,
         }
     }
 
@@ -352,10 +355,15 @@ impl Counter {
     /// the last.
     pub(crate) fn count(&mut self, item: &HtmlElement) -> Option<i64> {
         let here = number(item, "value").unwrap_or(self.next).clamp(0, MOST);
-        let jumps = here != self.plain;
+        let jumps = here != self.plain && !std::mem::take(&mut self.goes_on);
         self.plain = here + 1;
         self.next = here + self.step;
         jumps.then_some(here)
+    }
+
+    /// The first item is the one after the last of the list before.
+    pub(crate) fn goes_on(&mut self) {
+        self.goes_on = true;
     }
 
     /// The number of the item counted last.

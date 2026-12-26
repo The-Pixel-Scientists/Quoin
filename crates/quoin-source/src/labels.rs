@@ -6,6 +6,7 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
+use crate::items::ItemNumber;
 use crate::pictures::labelled;
 use crate::{Block, BlockKind, Document, EditError, Patch, UNNUMBERED};
 
@@ -14,7 +15,8 @@ use crate::{Block, BlockKind, Document, EditError, Patch, UNNUMBERED};
 pub struct Target {
     /// The label's name, without the angle brackets.
     pub name: String,
-    /// What it names: `heading`, `figure`, `table`, `equation` or `other`.
+    /// What it names: `heading`, `figure`, `table`, `equation`, `item` or
+    /// `other`.
     pub kind: &'static str,
     /// Words to show for it: a heading's text or a figure's caption, short.
     pub text: String,
@@ -24,6 +26,13 @@ pub struct Target {
     /// go by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nth: Option<usize>,
+    /// The number of an item in a list, such as `2(a)`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    /// How many headings of [`Counted`] are before an item, where the number
+    /// of the last of them goes before its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under: Option<usize>,
 }
 
 /// Something a cross-reference could point at once it has a name.
@@ -31,7 +40,7 @@ pub struct Target {
 pub struct Nameless {
     /// The block it is, for [`Document::add_label`].
     pub block: usize,
-    /// `heading`, `figure`, `table` or `equation`.
+    /// `heading`, `figure`, `table`, `equation` or `item`.
     pub kind: &'static str,
     /// As for [`Target`].
     pub text: String,
@@ -44,6 +53,12 @@ pub struct Nameless {
     /// is beside others or an equation with words around it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<usize>,
+    /// As for [`Target`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    /// As for [`Target`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under: Option<usize>,
 }
 
 /// Where the things that can have a number begin, in source order.
@@ -189,11 +204,12 @@ impl Document {
     /// [`Document::targets`] for what has been counted already.
     pub fn targets_by(&self, counted: &Counted) -> Vec<Target> {
         let mut out = Vec::new();
+        let items = self.item_numbers(counted);
         let root = LinkedNode::new(self.src.root());
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             if names(&node) && node.get().leaf_text() != "<unnumbered>" {
-                out.push(self.target(&node, counted));
+                out.push(self.target(&node, counted, &items));
             }
             let mut kids: Vec<_> = node.children().collect();
             kids.reverse();
@@ -227,7 +243,7 @@ impl Document {
         out
     }
 
-    fn target(&self, label: &LinkedNode, counted: &Counted) -> Target {
+    fn target(&self, label: &LinkedNode, counted: &Counted, items: &[ItemNumber]) -> Target {
         let name = label
             .get()
             .leaf_text()
@@ -240,6 +256,22 @@ impl Document {
             .parent()
             .and_then(|m| m.parent())
             .filter(|h| h.kind() == SyntaxKind::Heading);
+        if let Some(item) = self.item_named(label)
+            && let Some(block) = (self.blocks.iter()).rposition(|b| b.range.start <= range.start)
+        {
+            let number = items.iter().find(|n| n.block == block);
+            let words = self.item_words(&self.blocks[block]);
+            debug_assert!(item.range().contains(&range.start));
+            return Target {
+                name,
+                kind: "item",
+                text: short(&words),
+                range,
+                nth: None,
+                number: number.map(|n| n.text.clone()),
+                under: number.and_then(|n| n.under),
+            };
+        }
         let named = heading.cloned().or_else(|| named_by(label));
         let (kind, text) = if let Some(h) = heading {
             let start = h
@@ -256,6 +288,8 @@ impl Document {
             text: short(&text),
             range,
             nth: named.and_then(|n| counted.nth(kind, n.range().start)),
+            number: None,
+            under: None,
         }
     }
 
@@ -288,8 +322,8 @@ impl Document {
         self.plain_text(body.map_or(node.range(), |m| m.range()))
     }
 
-    /// Every heading with words, figure and display equation that has no
-    /// name yet, in source order. A table outside a figure has no number
+    /// Every heading with words, figure, display equation and numbered item
+    /// that has no name yet, in source order. A table outside a figure has no number
     /// for a reference to show, so it is left out.
     pub fn nameless(&self) -> Vec<Nameless> {
         let counted = self.counted();
@@ -323,6 +357,8 @@ impl Document {
                         start,
                         nth: counted.nth(kind, start),
                         at: Some(start),
+                        number: None,
+                        under: None,
                     });
                 }
                 continue;
@@ -358,8 +394,28 @@ impl Document {
                 start: if alone { b.range.start } else { start },
                 nth: counted.nth(kind, start),
                 at: (!alone).then_some(start),
+                number: None,
+                under: None,
             });
         }
+        for item in self.item_numbers(&counted) {
+            let b = &self.blocks[item.block];
+            let text = self.item_words(b);
+            if text.trim().is_empty() || !self.item_nameless(b) {
+                continue;
+            }
+            out.push(Nameless {
+                block: item.block,
+                kind: "item",
+                text: short(&text),
+                start: b.range.start,
+                nth: None,
+                at: None,
+                number: Some(item.text),
+                under: item.under,
+            });
+        }
+        out.sort_by_key(|n| n.start);
         out
     }
 
@@ -436,8 +492,8 @@ impl Document {
     }
 
     /// Patch to name block `block` `name`, so that `@name` refers to it.
-    /// Only a heading, or a block that is one figure, table or display
-    /// equation, can take a name, and only one it does not have yet. One of
+    /// Only a heading, a numbered item, or a block that is one figure, table
+    /// or display equation, can take a name, and only one it does not have yet. One of
     /// the figures side by side in a block, or an equation with words around
     /// it, is the one that starts at `at`.
     pub fn add_label(
@@ -472,6 +528,9 @@ impl Document {
                 range: end..end,
                 text: format!(" <{name}>"),
             });
+        }
+        if b.kind == BlockKind::EnumItem {
+            return self.name_item(b, name);
         }
         if let Some(patch) = self.name_unnumbered(block, name) {
             return Ok(patch);

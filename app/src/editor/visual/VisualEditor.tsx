@@ -21,7 +21,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, leaving } from './cells.ts';
 import { isFromRight } from './language.ts';
-import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -1263,8 +1263,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       void run((bb, state) => {
         const block = blockAt(bb, state.selection.head);
         const sign = /[1aAiI]/.exec(form);
-        if (block?.kind.type !== 'enum_item' || !sign) return [];
+        if (block?.kind.type !== 'enum_item') return [];
         const at = toSource(bb, state.selection.head) ?? block.src.start;
+        if (form === CLAUSES) return [{ op: 'setClauses', block: block.index, at }];
+        if (!sign) return [];
         return [{ op: 'setCounting', block: block.index, sign: sign[0], before: form.slice(0, sign.index), after: form.slice(sign.index + 1), at }];
       }),
     [run],

@@ -116,7 +116,7 @@ export interface Style {
 /** A label and the thing it names, for the cross-reference picker. */
 export interface RefTarget {
   name: string;
-  kind: 'heading' | 'figure' | 'table' | 'equation' | 'other';
+  kind: 'heading' | 'figure' | 'table' | 'equation' | 'item' | 'other';
   /** A heading's words or a figure's caption, short. */
   text: string;
   range: SourceRange;
@@ -124,6 +124,17 @@ export interface RefTarget {
   file?: string;
   /** Its place among the `counted` things of its kind, which the numbers go by. */
   nth?: number;
+  /** The number of an item in a list, such as `2(a)` (issue #414). */
+  number?: string;
+  /** How many `counted` headings are before an item that counts under the number of the last of them. */
+  under?: number;
+}
+
+/** The number of an item as the pages have it, when they print `headings` beside the headings of its file. */
+export function itemNumber(item: { number?: string; under?: number }, headings: readonly string[] = []): string | null {
+  if (item.number === undefined) return null;
+  const over = item.under === undefined ? undefined : headings.slice(0, item.under).findLast((h) => h);
+  return `${over ? `${over.trim().replace(/\.$/, '')}.` : ''}${item.number}`;
 }
 
 /** A heading, as the outline lists it (issue #351). */
@@ -153,6 +164,9 @@ export interface Unnamed {
   nth?: number;
   /** Where it starts, when it is a figure beside others in that block. */
   at?: number;
+  /** As for a `RefTarget`. */
+  number?: string;
+  under?: number;
 }
 
 /** A bibliography entry a citation can point at (issue #21). */
@@ -371,7 +385,7 @@ export type Edit =
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
-  | { op: 'readyReferences'; kind: 'heading' | 'equation' }
+  | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; bareFirst: boolean }
@@ -401,6 +415,7 @@ export type Edit =
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'startQuotation'; at: number }
+  | { op: 'setClauses'; block: number; /** Where the cursor is. */ at: number }
   | { op: 'setNumber'; block: number; number: number; /** Where the cursor is. */ at: number }
   | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
   | { op: 'setSide'; first: number; last: number; side: Side | null; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
@@ -446,10 +461,10 @@ export type Edit =
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation'; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' | 'item'; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
   | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation'; names?: number; namesAt?: number }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' | 'item'; names?: number; namesAt?: number }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
   | { op: 'putBeside'; block: number }
@@ -1032,7 +1047,7 @@ export function wordsOf(inlines: Inline[]): string {
     .trim();
 }
 
-const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
+const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', item: 'the item', other: '' };
 
 /** What a citation shows and says of itself. */
 function citationChip(key: string, c: Citation | undefined, words: string | undefined, form?: string | null) {
@@ -1524,8 +1539,13 @@ function counted(sign: string, n: number): string {
   return sign === sign.toUpperCase() ? out.toUpperCase() : out;
 }
 
-/** A number in a list `level` numbered lists deep, in Typst's `pattern`, such as `(1.a)`. */
-export function inPattern(pattern: string, level: number, n: number): string {
+/** Stands for the pattern of a list that counts under the number of its heading, 2.1 and then (a) (issue #414). */
+export const CLAUSES = 'clauses';
+const INNER = ['(a)', '(i)', '(A)'];
+
+/** A number in a list `level` numbered lists deep, in Typst's `pattern`, such as `(1.a)`. `over` is the number of its heading, for clauses. */
+export function inPattern(pattern: string, level: number, n: number, over = ''): string {
+  if (pattern === CLAUSES) return level === 0 ? `${over}${String(n)}` : inPattern(INNER[level - 1] ?? '(1)', 0, n);
   const signs = [...pattern.matchAll(/[1aAiI]/g)];
   const first = signs[0];
   const last = signs.at(-1);
@@ -1537,6 +1557,7 @@ export function inPattern(pattern: string, level: number, n: number): string {
 
 /** The pattern a `#set enum(numbering: "...")` gives the lists after it. One worked out by code shows as plain numbers. */
 function patternSet(text: string): string | null {
+  if (/^#set\s+enum\(full: true, numbering: \(\.\.n\) => context /.test(text) && text.includes('counter(heading)')) return CLAUSES;
   const set = /^#set\s+enum\([^"]*?\bnumbering:\s*(?:"((?:[^"\\]|\\.)*)")?/.exec(text);
   return set ? (set[1]?.replace(/\\(.)/g, '$1') ?? '1.') : null;
 }
@@ -1547,7 +1568,7 @@ export interface Counted {
   as: (number: number) => string;
   /** What the item shows, such as `(c)`. */
   shown: string;
-  /** What a first item would show, such as `(a)`. */
+  /** What a first item would show, such as `(a)`, or `CLAUSES`. */
   form: string;
 }
 
@@ -1558,12 +1579,17 @@ export const isItem = (kind: BlockKind): boolean => ['list_item', 'tick_item', '
 const markerOf = (kind: BlockKind) => (kind.type === 'enum_item' ? 'enum' : kind.type === 'term_item' ? 'term' : kind.type === 'tick_item' ? (kind.done ? 'done' : 'tick') : 'bullet');
 
 /** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257). */
-function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted> {
+function itemNumbers(view: EditorView, source: Uint8Array, /** What the pages print beside each heading. */ headings: readonly string[] = []): Map<number, Counted> {
   const out = new Map<number, Counted>();
   let pattern = view.counting ?? '1.';
   /** The last number of the list open at each depth, or null where it has none. */
   let open: (number | null)[] = [];
+  /** The number of the last heading that has one, with a full stop. */
+  let over = '';
+  const beside = new Map(view.counted?.headings.map((at, i) => [at, headings[i]]));
   for (const { index, kind, depth, range } of view.blocks) {
+    const printed = beside.get(range.start)?.trim();
+    if (printed) over = printed.replace(/\.?$/, '.');
     // Empty lines and comments do not end a list.
     if (kind.type === 'break' || kind.type === 'comment') continue;
     if (!isItem(kind)) {
@@ -1578,8 +1604,9 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted>
       number = written ? Number(written[1]) : (open[depth] ?? 0) + 1;
       const level = open.slice(0, depth).filter((n) => n !== null).length;
       const now = pattern;
-      const as = (n: number) => inPattern(now, level, n);
-      out.set(index, { number, as, shown: as(number), form: as(1) });
+      const before = over;
+      const as = (n: number) => inPattern(now, level, n, before);
+      out.set(index, { number, as, shown: as(number), form: now === CLAUSES ? CLAUSES : as(1) });
     }
     open[depth] = number;
   }
@@ -1587,8 +1614,8 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted>
 }
 
 /** How the numbered item that is block `index` counts, or null when it is not one. */
-export function countingOf(view: EditorView, index: number): Counted | null {
-  return itemNumbers(view, encoder.encode(view.source)).get(index) ?? null;
+export function countingOf(view: EditorView, index: number, headings?: readonly string[]): Counted | null {
+  return itemNumbers(view, encoder.encode(view.source), headings).get(index) ?? null;
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
@@ -1598,7 +1625,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
-  const numbers = itemNumbers(view, sourceBytes);
+  const numbers = itemNumbers(view, sourceBytes, printed.headings);
   const pageFrame = pageFrameName(view.source);
   const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0 };
   /** What the pages print beside each heading, caption and equation, by where it begins. */

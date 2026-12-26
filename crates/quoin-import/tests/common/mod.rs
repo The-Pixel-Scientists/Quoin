@@ -84,6 +84,7 @@ pub fn check(imported: &Imported) {
                 && !t.starts_with("#show math.equation")
                 && *t != quoin_source::LONG_TABLES.trim_end()
                 && *t != quoin_source::CHAPTERS.trim_end()
+                && !quoin_source::ITEMS.lines().any(|rule| rule == *t)
                 && !(t.starts_with("#show <") && t.ends_with(">: set heading(numbering: none)"))
                 && !t.starts_with("#show link: ")
                 && !t.starts_with("#show list: it => if it.body-indent ")

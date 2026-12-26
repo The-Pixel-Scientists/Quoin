@@ -53,6 +53,19 @@ describe('names', () => {
 });
 
 describe('the insert dialogs (issue #19)', () => {
+  it('offers numbered items by the numbers on the pages (#414)', async () => {
+    const items: Unnamed[] = [
+      { file: 'two.typ', block: 4, kind: 'item', text: 'Pay in time', start: 40, number: '3(a)', under: 2 },
+      { file: 'main.typ', block: 9, kind: 'item', text: 'Buy milk', start: 95, number: '2' },
+    ];
+    const apply = vi.fn(async () => null);
+    render(<InsertDialogs asking="reference" at={{ from: 3, to: 3, block: 1 }} targets={[]} nameless={items} beside={beside} files={['main.typ', 'two.typ']} file="main.typ" apply={apply} onClose={() => {}} />);
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Item 2 Buy milk ', 'Item 2.3(a) Pay in time ']);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Find'), '2.3(a){Enter}');
+    expect(apply).toHaveBeenCalledWith({ op: 'insertReference', at: 3, label: 'item:pay-in-time' }, items[0]);
+  });
+
   it('shows an equation as the pages do', () => {
     const drawn = { svg: '<svg><path d="M0 0"/></svg>', width: 3, height: 1, below: 0.2 };
     const all: RefTarget[] = [

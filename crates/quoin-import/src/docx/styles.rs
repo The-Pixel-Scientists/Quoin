@@ -489,9 +489,26 @@ pub(super) struct Numbering {
     /// The number at each level as Word has it, such as `%1.%2`, and
     /// Typst's sign for how that level counts.
     texts: HashMap<String, Vec<(String, char)>>,
+    /// The list that each one counts in, where several share it.
+    kinds: HashMap<String, String>,
 }
 
 impl Numbering {
+    /// The list that `id` counts in.
+    pub(super) fn kind<'a>(&'a self, id: &'a str) -> &'a str {
+        self.kinds.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether the numbers at `level` of the list `id` are 1, 2, 3 after
+    /// that of the level above, as in `%1.%2`.
+    pub(super) fn is_under(&self, id: &str, level: usize) -> bool {
+        let text = self.texts.get(id).and_then(|t| t.get(level));
+        text.is_some_and(|(text, sign)| {
+            let has = |n: usize| text.contains(&format!("%{n}"));
+            *sign == '1' && level > 0 && has(level) && has(level + 1)
+        })
+    }
+
     /// The pattern of the numbers of headings that are in the list `id`, the
     /// first `levels` of it.
     pub(super) fn pattern(&self, id: &str, levels: usize) -> Option<Pattern> {
@@ -617,6 +634,9 @@ impl Numbering {
                         }
                     }
                     if let Some(id) = attr(n, "numId") {
+                        if let Some(kind) = kind {
+                            out.kinds.insert(id.to_string(), format!("list {kind}"));
+                        }
                         if let Some(indents) = kind.and_then(|a| kind_indents.get(a)) {
                             out.indents.insert(id.to_string(), indents.clone());
                         }

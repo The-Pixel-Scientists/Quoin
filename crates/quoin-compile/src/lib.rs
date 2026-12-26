@@ -26,6 +26,7 @@ mod docx_contents;
 mod docx_edges;
 mod docx_fonts;
 mod docx_language;
+mod docx_lists;
 mod docx_numbers;
 mod docx_sides;
 mod dom;
@@ -76,7 +77,7 @@ mod turns;
 mod web;
 mod web_look;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -1036,7 +1037,10 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 turns::settle(&mut document);
-                numbers::settle(&mut document);
+                numbers::settle(&mut document, || match drawn {
+                    Some(drawn) => references::read(drawn, &self.world).references,
+                    None => BTreeMap::new(),
+                });
                 rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
@@ -1812,7 +1816,7 @@ impl World for ExportWorld<'_> {
         let source = self.document.source(id)?;
         self.note(id);
         let source = match &self.styles {
-            Some(styles) => styles.read(id, source),
+            Some(styles) => numbers::in_html(styles.read(id, source)),
             None => source,
         };
         Ok(match &self.marked {

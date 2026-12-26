@@ -6,12 +6,16 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Target, Word};
-use crate::model::{Block, Doc, Equations, Inline, Reference, each_label, each_runs, plain};
+use crate::model::{
+    Block, Doc, Equations, Form, Inline, Pattern, Reference, each_label, each_runs, plain,
+};
 use crate::notes::Kind;
 
 impl Word<'_> {
     pub(super) fn settle_links(&mut self, doc: &mut Doc) {
         let numbers = numbers(doc);
+        let mut items = HashMap::new();
+        item_numbers(&doc.blocks, &mut Headings::of(doc), &[], &mut items);
         let english = doc.language.as_ref().is_none_or(|l| l.starts_with("en"));
         let mut used = HashSet::new();
         let mut equation = false;
@@ -34,6 +38,17 @@ impl Word<'_> {
                     return vec![Inline::Text(words)];
                 };
                 used.insert(to.clone());
+                if *target == Target::Item {
+                    // Word may give only the last part, for one close by.
+                    let same = items.get(to).is_some_and(|n| *n == parts(&words));
+                    return match same {
+                        true => vec![Inline::Reference(to.clone(), Reference::Full)],
+                        false => vec![Inline::Jump {
+                            label: to.clone(),
+                            body,
+                        }],
+                    };
+                }
                 let number = numbers.get(to).map(String::as_str);
                 match reads(words.trim(), target, number, english) {
                     Some((before, how, after)) => {
@@ -83,6 +98,10 @@ impl Word<'_> {
             });
             used.retain(|l| !in_words.contains(l));
         }
+        each_runs(&mut doc.blocks, &mut |runs| {
+            runs.retain(|r| !matches!(r, Inline::Name(n) if !used.contains(n)));
+            doc.items |= runs.iter().any(|r| matches!(r, Inline::Name(_)));
+        });
         each_label(&mut doc.blocks, &mut |label| {
             if label
                 .as_ref()
@@ -109,44 +128,134 @@ fn swap(runs: &mut Vec<Inline>, f: &mut dyn FnMut(Inline) -> Vec<Inline>) {
     }
 }
 
-/// What Typst calls each heading that has a label, such as "Section 2.1".
-fn numbers(doc: &Doc) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    if !doc.numbered {
-        return out;
+/// The numbers of the headings, one after another.
+struct Headings<'a> {
+    pattern: Option<&'a Pattern>,
+    numbered: bool,
+    counts: [usize; 7],
+    letters: bool,
+    /// That of the last one.
+    last: String,
+}
+
+impl<'a> Headings<'a> {
+    fn of(doc: &'a Doc) -> Self {
+        Self {
+            pattern: doc.pattern.as_ref(),
+            numbered: doc.numbered,
+            counts: [0; 7],
+            letters: false,
+            last: String::new(),
+        }
     }
-    let mut counts = [0usize; 7];
-    let mut letters = false;
-    for block in &doc.blocks {
+
+    /// Goes past `block`, and answers whether it is a heading with a number.
+    fn pass(&mut self, block: &Block) -> bool {
         if *block == Block::Appendix {
-            letters = true;
-            counts.fill(0);
+            self.letters = true;
+            self.counts.fill(0);
         }
         let Block::Heading {
             level: level @ 1..=6,
-            label,
             unnumbered: false,
             ..
         } = block
         else {
-            continue;
+            return false;
         };
+        if !self.numbered {
+            return false;
+        }
         let level = usize::from(*level);
-        counts[level] += 1;
-        counts[level + 1..].fill(0);
-        if let Some(label) = label {
-            let mut number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
-            if let Some(pattern) = doc.pattern.as_ref().filter(|_| !letters) {
-                number = vec![pattern.show(&counts[1..=level])];
-            }
-            if letters && let Some(n @ 0..26) = counts[1].checked_sub(1) {
-                number[0] = char::from(b'A' + n as u8).to_string();
-            }
-            let called = if letters { "Appendix" } else { "Section" };
-            out.insert(label.clone(), format!("{called} {}", number.join(".")));
+        self.counts[level] += 1;
+        self.counts[level + 1..].fill(0);
+        let counts = &self.counts[1..=level];
+        let mut number: Vec<String> = counts.iter().map(usize::to_string).collect();
+        if let Some(pattern) = self.pattern.filter(|_| !self.letters) {
+            number = vec![pattern.show(counts)];
+        }
+        if self.letters
+            && let Some(n @ 0..26) = counts[0].checked_sub(1)
+        {
+            number[0] = char::from(b'A' + n as u8).to_string();
+        }
+        self.last = number.join(".");
+        true
+    }
+}
+
+/// What Typst calls each heading that has a label, such as "Section 2.1".
+fn numbers(doc: &Doc) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut headings = Headings::of(doc);
+    for block in &doc.blocks {
+        let numbered = headings.pass(block);
+        if let (true, Block::Heading { label: Some(l), .. }) = (numbered, block) {
+            let called = match headings.letters {
+                true => "Appendix",
+                false => "Section",
+            };
+            out.insert(l.clone(), format!("{called} {}", headings.last));
         }
     }
     out
+}
+
+/// The numbers and letters of a number such as `2.1(a)`, whatever stands
+/// between them.
+fn parts(number: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut last = ' ';
+    for c in number.chars() {
+        let same = |c: char| (c.is_ascii_digit(), c.is_alphabetic());
+        match out.last_mut().filter(|_| same(last) == same(c)) {
+            Some(part) if c.is_alphanumeric() => part.push(c),
+            _ if c.is_alphanumeric() => out.push(c.into()),
+            _ => {}
+        }
+        last = c;
+    }
+    out
+}
+
+/// The parts of the number of each item with a name, with those of the items
+/// it is in, which are in `above`.
+fn item_numbers(
+    blocks: &[Block],
+    headings: &mut Headings,
+    above: &[String],
+    out: &mut HashMap<String, Vec<String>>,
+) {
+    for block in blocks {
+        headings.pass(block);
+        match block {
+            Block::List {
+                start, form, items, ..
+            } => {
+                for (item, n) in items.iter().zip(start.unwrap_or(0)..) {
+                    let mut whole = above.to_vec();
+                    if form.is_clause() && above.is_empty() {
+                        whole = parts(&headings.last);
+                    }
+                    if start.is_some() {
+                        whole.push(Form::count(form, n));
+                    }
+                    if let Some(Block::Paragraph(runs)) = item.first() {
+                        for r in runs {
+                            if let Inline::Name(name) = r {
+                                out.insert(name.clone(), whole.clone());
+                            }
+                        }
+                    }
+                    item_numbers(item, headings, &whole, out);
+                }
+            }
+            Block::Quote(inner) | Block::Aligned(_, inner) => {
+                item_numbers(inner, headings, above, out);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Takes "Section" from the end of the words before a reference that is only
@@ -194,7 +303,7 @@ fn reads<'a>(
         let number = number?;
         return if number.split_once(' ').is_some_and(|(_, n)| n == words) {
             Some(("", Reference::Number, ""))
-        } else if english && words == number {
+        } else if english && words.replace('\u{a0}', " ") == number {
             Some(("", Reference::Full, ""))
         } else {
             None
