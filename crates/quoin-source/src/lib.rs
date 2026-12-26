@@ -51,6 +51,8 @@ mod marks;
 mod moves;
 mod notes;
 pub use notes::Note;
+mod order;
+pub use order::Ordered;
 mod own_styles;
 pub use own_styles::{
     OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name, with_style,
@@ -1904,7 +1906,7 @@ impl Document {
 
     /// The one paragraph that a quotation or centred words hold, and whether
     /// they say nothing else, such as whose words they are.
-    fn words_held(&self, block: usize) -> Option<(Range<usize>, bool)> {
+    pub(crate) fn words_held(&self, block: usize) -> Option<(Range<usize>, bool)> {
         let s = self.src.text();
         let (words, only) = self
             .quoted_words(block)

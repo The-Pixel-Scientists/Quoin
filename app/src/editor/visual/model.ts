@@ -484,6 +484,9 @@ export type Edit =
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
   | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
+  | { op: 'putInOrder'; first: number; last: number; /** From Z to A. */ down: boolean; at: number }
+  | { op: 'linesToTable'; first: number; last: number }
+  | { op: 'tableToLines'; from: number; to: number }
   | { op: 'moveSection'; block: number; place: SectionPlace }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }

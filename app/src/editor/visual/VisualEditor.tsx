@@ -121,7 +121,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'putInOrder', 'linesToTable', 'tableToLines', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -182,6 +182,8 @@ export interface VisualEditorHandle {
   toggleSide: (side: Side) => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
   move: (up: boolean) => void;
+  /** Puts the list the cursor is in, or what is selected, in order from A to Z or back, or makes a table of the lines (issue #440). */
+  arrange: (how: 'up' | 'down' | 'table') => void;
   /** Puts the cursor in a slot of the template, making a line there if it is empty. */
   openSlot: (name: string) => void;
   /** What is selected, as source bytes, or null: words, or a picture or other fixed block. */
@@ -265,6 +267,10 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   after?: number;
   /** The cells that are selected, when they are more than one. */
   cells?: CellBlock;
+  /** Several paragraphs or items are selected. */
+  several?: boolean;
+  /** The line has a tab in it (issue #437). */
+  tabbed?: boolean;
 };
 
 interface Props {
@@ -591,6 +597,13 @@ function lastOf(sel: Selection): number {
   if (!(sel instanceof TextSelection) || sel.empty || sel.$to.parentOffset > 0 || sel.$from.sameParent(sel.$to)) return sel.to;
   const last = Selection.findFrom(sel.$to.doc.resolve(sel.$to.before()), -1, true);
   return last && last.to > sel.from ? last.to : sel.to;
+}
+
+/** The first and the last block that is selected, or the one with the cursor. */
+function blocksOf(b: Built, { from, to }: Selection): [first?: BlockMap, last?: BlockMap] {
+  // A selection that only touches the edge of a block has nothing in it.
+  const first = from === to ? blockAt(b, from) : b.blocks.find((x) => x.pmTo > from);
+  return [first, from === to ? first : b.blocks.findLast((x) => x.pmFrom < to)];
 }
 
 /** Where the cursor is and what is selected, for an edit that leaves the words as they are. */
@@ -969,6 +982,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
       if (state.selection instanceof CellsSelection) place.cells = state.selection.block;
+      const [first, last] = blocksOf(b, state.selection);
+      place.several = first !== undefined && first.index !== last?.index;
+      place.tabbed = block?.kind.type === 'paragraph' && state.selection.$head.parent.textContent.includes('\t');
     }
     latest.current.onPlace?.(place);
     latest.current.onThing?.(thingAt(state, block));
@@ -1378,14 +1394,24 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
+  /** Puts the list, or what is selected, in order, or makes a table of it (issue #440). */
+  const arrange = useCallback(
+    (how: 'up' | 'down' | 'table') =>
+      void run((bb, state) => {
+        const [first, last] = blocksOf(bb, state.selection);
+        if (!first || !last || first.index < 0 || last.index < first.index) return [];
+        const lines = { first: first.index, last: last.index };
+        return [how === 'table' ? { op: 'linesToTable', ...lines } : { op: 'putInOrder', ...lines, down: how === 'down', at: toSource(bb, state.selection.head) ?? first.src.start }];
+      }),
+    [run],
+  );
+
   /** Moves whole blocks up or down (issue #224). */
   const moveBlocks = useCallback(
     (up: boolean) =>
       void run((bb, state) => {
         const { from, to } = state.selection;
-        // A selection that only touches the edge of a block has nothing in it.
-        const first = from === to ? blockAt(bb, from) : bb.blocks.find((x) => x.pmTo > from);
-        const last = from === to ? first : bb.blocks.findLast((x) => x.pmFrom < to);
+        const [first, last] = blocksOf(bb, state.selection);
         if (!first || !last || first.index < 0 || last.index < first.index) return [];
         const start = (first.editable ? toSource(bb, Math.max(from, first.pmFrom), 'after') : undefined) ?? first.src.start;
         const end = state.selection.empty || !first.editable ? start : (toSource(bb, Math.min(to, last.pmTo)) ?? last.src.end);
@@ -2351,6 +2377,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       move: (up) => {
         moveBlocks(up);
+        pm.current?.focus();
+      },
+      arrange: (how) => {
+        arrange(how);
         pm.current?.focus();
       },
       openSlot: (name) => {

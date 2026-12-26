@@ -80,6 +80,21 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     ]);
   });
 
+  it('puts a list or what is selected in order, and makes a table of lines (issue #440)', async () => {
+    const { edits, editor, box } = open();
+    act(() => editor.reveal(at('mother')));
+    act(() => editor.arrange('table'));
+    const block = blockOf('mother');
+    await waitFor(() => expect(edits).toEqual([{ op: 'linesToTable', first: block, last: block }]));
+    const first = view.blocks[0]!;
+    act(() => editor.reveal(first.range.start));
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    act(() => editor.arrange('down'));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'putInOrder', first: first.index, last: block, down: true }));
+  });
+
   it('sets a paragraph in the middle, on the other side, and back', async () => {
     const { edits, editor, things } = open();
     act(() => editor.reveal(at('it.')));

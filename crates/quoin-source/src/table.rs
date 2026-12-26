@@ -8,6 +8,7 @@
 //! so an edit never guesses at the layout.
 
 mod cells;
+mod lines;
 mod look;
 pub use cells::{Block as CellBlock, CellsChange};
 pub use look::{Lines, Shades};
@@ -19,6 +20,7 @@ use std::ops::Range;
 use serde::Deserialize;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use crate::order::in_order;
 use crate::{Document, EditError, Patch, callee_name, find_node_at};
 
 /// Functions whose positional arguments are cells.
@@ -901,10 +903,10 @@ impl Document {
         }
         let words = |row: usize| {
             let cell = body.at(row, left).map(|i| body.cells[i].range.clone());
-            cell.map_or(String::new(), |r| self.plain_text(r).trim().to_lowercase())
+            cell.map_or(String::new(), |r| self.plain_text(r))
         };
         let words: Vec<String> = (0..body.rows).map(words).collect();
-        let order = sorted(&words, down);
+        let order = in_order(&words, down);
         let mut to = vec![0; order.len()];
         for (at, row) in order.into_iter().enumerate() {
             to[row] = at;
@@ -1575,31 +1577,6 @@ fn with_side(value: &str, side: &str) -> String {
         out.push_str(p);
     }
     out
-}
-
-/// The numbers of the rows in the order of `words`: as numbers when all of
-/// them are, else by the alphabet. Empty ones go last either way.
-fn sorted(words: &[String], down: bool) -> Vec<usize> {
-    let number = |w: &str| {
-        let kept = |c: &char| !matches!(c, ',' | ' ' | '\u{a0}' | '£' | '$' | '€' | '%' | '+');
-        let w: String = w.chars().filter(kept).collect();
-        w.replace('\u{2212}', "-").parse::<f64>().ok()
-    };
-    let numbers: Vec<Option<f64>> = words.iter().map(|w| number(w)).collect();
-    let all = words
-        .iter()
-        .zip(&numbers)
-        .all(|(w, n)| w.is_empty() || n.is_some());
-    let mut order: Vec<usize> = (0..words.len()).collect();
-    order.sort_by(|&a, &b| {
-        let by_empty = words[a].is_empty().cmp(&words[b].is_empty());
-        let by = match (all, numbers[a], numbers[b]) {
-            (true, Some(a), Some(b)) => a.total_cmp(&b),
-            _ => words[a].cmp(&words[b]),
-        };
-        by_empty.then(if down { by.reverse() } else { by })
-    });
-    order
 }
 
 /// A width with its unit, such as `1.5fr`, `20%` or `3cm`.

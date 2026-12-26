@@ -226,6 +226,8 @@ export function CaptionDialog({ picture, apply, onClose }: { picture: Picture | 
 
 /** Writes the sum of a column in the cell the cursor is in (issue #426). */
 export const ADD_UP = 'Add up the numbers above';
+/** Makes a paragraph of each row, with tabs between its cells (issue #440). */
+export const TO_LINES = 'Turn the table into lines';
 
 /** What can be done to the table the cursor is in, by name, and what cannot just there. */
 export function tableChanges({ row, column, span, deep, part, rows, columns, widths, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
@@ -413,6 +415,16 @@ export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cel
             ),
           },
         ]),
+    {
+      id: 'toLines',
+      group: 'Table',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={() => apply({ op: 'tableToLines', ...t })} title="A paragraph for each row, with tabs between its cells">
+          {TO_LINES}
+        </Button>
+      ),
+    },
     {
       id: 'delete',
       group: 'Table',

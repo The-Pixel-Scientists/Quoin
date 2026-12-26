@@ -70,7 +70,13 @@ they will in the finished document.
   then, press Tab between them. What follows starts at the next of a row of places
   half an inch apart, as in Word, and **Pages** shows exactly where. Press Tab again for
   the place after that. Backspace takes a tab away. For more than a few lines, or words
-  that need a second line, a table with no lines does it better.
+  that need a second line, a table does it better: with the cursor in one of the lines,
+  press Ctrl+K and choose **Turn the lines into a table**. **Turn the table into lines**
+  does the opposite.
+- To put a list in order, press Ctrl+K in it, type `sort` and choose **Sort the list, A
+  to Z**, or **Z to A**. An item takes what is under it along, and a numbered list still
+  counts from the top. Select some of the items to sort only those, or select paragraphs
+  to sort them, such as a list of sources. Dates go from the first to the last.
 - For empty space down the page, press Ctrl+K and type `space`. **Add empty space** takes
   a number of lines or centimetres, or all that the page has left, which puts what
   follows at the foot of the page. **Put what comes next at the foot of the page** does

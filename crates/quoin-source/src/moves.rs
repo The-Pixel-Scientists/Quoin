@@ -141,7 +141,7 @@ impl Document {
         }
     }
 
-    fn is_item(&self, i: usize) -> bool {
+    pub(crate) fn is_item(&self, i: usize) -> bool {
         matches!(
             self.blocks()[i].kind,
             BlockKind::ListItem
@@ -153,7 +153,7 @@ impl Document {
 
     /// The list item after `i`, or before it, in the same list. A comment
     /// between the two does not end it.
-    fn item_beside(&self, i: usize, on: bool) -> Option<usize> {
+    pub(crate) fn item_beside(&self, i: usize, on: bool) -> Option<usize> {
         let mut from = if on { i + 1 } else { i };
         loop {
             let n = self.block_from(from, on)?;
@@ -234,7 +234,7 @@ impl Document {
 
     /// `run` with the items under its last one, and from the start of an item
     /// that is not under one left behind.
-    fn with_items_under(&self, mut run: Run) -> Run {
+    pub(crate) fn with_items_under(&self, mut run: Run) -> Run {
         if !self.is_item(run.end - 1) {
             return run;
         }
@@ -310,12 +310,12 @@ impl Document {
     }
 
     /// `run` without the empty lines at its ends.
-    fn trimmed(&self, run: Run) -> Run {
+    pub(crate) fn trimmed(&self, run: Run) -> Run {
         self.short_of(run, |i| self.blocks()[i].kind == BlockKind::Break)
     }
 
     /// `run` without the comments at its ends, unless it is only those.
-    fn without_comments(&self, run: &Run) -> Run {
+    pub(crate) fn without_comments(&self, run: &Run) -> Run {
         let aside = |i: usize| self.is_comment(i) || self.blocks()[i].kind == BlockKind::Break;
         let rest = self.short_of(run.clone(), aside);
         if rest.is_empty() { run.clone() } else { rest }
@@ -332,7 +332,7 @@ impl Document {
     }
 
     /// Where the source of `run` is, short of the line end that closes it.
-    fn words(&self, run: &Run) -> Range<usize> {
+    pub(crate) fn words(&self, run: &Run) -> Range<usize> {
         let start = self.blocks()[run.start].range.start;
         let end = self.blocks()[run.end - 1].range.end;
         start..start + self.source()[start..end].trim_end().len()
@@ -355,7 +355,7 @@ impl Document {
     }
 
     /// Checks that `patch` leaves every block whole, in another order.
-    fn same_blocks_after(&self, patch: &Patch) -> Result<(), EditError> {
+    pub(crate) fn same_blocks_after(&self, patch: &Patch) -> Result<(), EditError> {
         fn sorted(doc: &Document) -> Vec<&str> {
             let all = doc.blocks().iter();
             let mut out: Vec<&str> = all

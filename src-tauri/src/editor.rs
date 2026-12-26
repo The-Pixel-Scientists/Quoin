@@ -666,6 +666,26 @@ pub enum Edit {
         path: String,
         appendix: bool,
     },
+    /// Puts the items of a list, or the paragraphs from `first` to `last`,
+    /// in order, from A to Z or back when `down` (issue #440). The cursor
+    /// stays with the words at `at`.
+    PutInOrder {
+        first: usize,
+        last: usize,
+        down: bool,
+        at: usize,
+    },
+    /// Makes a table of the paragraphs from `first` to `last`, which have
+    /// tabs between their words (issue #440).
+    LinesToTable {
+        first: usize,
+        last: usize,
+    },
+    /// Makes a paragraph of each row of the table whose call is at `from`.
+    TableToLines {
+        from: usize,
+        to: usize,
+    },
     /// Moves the blocks `first` to `last` past the one above or below them
     /// (issue #224). What was selected in them, `from..to`, still is.
     MoveBlocks {
@@ -1750,6 +1770,41 @@ impl EditorDoc {
                     patch
                 }),
             },
+            Edit::PutInOrder {
+                first,
+                last,
+                down,
+                at,
+            } => match d.put_in_order(*first, *last, *down) {
+                Err(EditError::NoNeighbour) => {
+                    return Err("There is only one, so it is in order already.".into());
+                }
+                Err(EditError::WrongKind) => {
+                    return Err("Only the items of one list, or paragraphs of words with nothing between them, can be put in order.".into());
+                }
+                made => made.map(|made| {
+                    set_caret = Some(made.now(*at));
+                    made.patch
+                }),
+            },
+            Edit::LinesToTable { first, last } => match d.lines_to_table(*first, *last) {
+                Err(EditError::NoNeighbour) => {
+                    return Err("Press Tab between the words that go in different columns first.".into());
+                }
+                Err(EditError::WrongKind) => {
+                    return Err("Only paragraphs of words can become a table.".into());
+                }
+                made => with_caret(made, &mut set_caret),
+            },
+            Edit::TableToLines { from, to } => match d.table_to_lines(&range(*from, *to)) {
+                Err(EditError::NameTaken) => {
+                    return Err("The table has a caption. Take that off first.".into());
+                }
+                Err(EditError::MultiLine) => {
+                    return Err("A cell has more in it than fits on a line, such as a list or a picture.".into());
+                }
+                made => with_caret(made, &mut set_caret),
+            },
             Edit::MoveSection { block, place } => match d.move_section(*block, *place) {
                 Err(EditError::NoNeighbour) => {
                     return Err(match place {
@@ -2352,6 +2407,9 @@ impl EditorDoc {
                 | Edit::LongTables
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
+                | Edit::PutInOrder { .. }
+                | Edit::LinesToTable { .. }
+                | Edit::TableToLines { .. }
                 | Edit::MoveSection { .. }
                 | Edit::ChangeTable { .. }
                 | Edit::SetTableLook { .. }
