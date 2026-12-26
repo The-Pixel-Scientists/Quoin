@@ -767,6 +767,18 @@
   border-inline-end: 1px solid var(--color-divider);
   border-bottom: 1px solid var(--color-divider);
 }
+/* The items of a list in a cell (issue #441). Each sign stands in the room
+   to the left of its line. */
+.q-visual .q-line {
+  display: block;
+}
+.q-visual .q-sign {
+  display: inline-block;
+  width: 1.3em;
+  margin-inline-start: -1.3em;
+  color: var(--color-muted);
+  user-select: none;
+}
 .q-visual .q-cell-header {
   font-weight: 650;
   background: var(--color-sunken);

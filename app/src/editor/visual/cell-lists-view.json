@@ -1,0 +1,254 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 20,
+                "start": 19
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "depth": 0,
+                  "end": 41,
+                  "level": 0,
+                  "range": {
+                    "end": 32,
+                    "start": 30
+                  },
+                  "sign": "bullet",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 41,
+                    "start": 32
+                  },
+                  "text": "two leeks",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 65,
+                  "level": 0,
+                  "range": {
+                    "end": 48,
+                    "start": 46
+                  },
+                  "sign": "bullet",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 53,
+                    "start": 48
+                  },
+                  "text": "stock",
+                  "type": "text"
+                },
+                {
+                  "depth": 1,
+                  "end": 65,
+                  "level": 0,
+                  "number": 1,
+                  "range": {
+                    "end": 62,
+                    "start": 60
+                  },
+                  "sign": "enum",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 65,
+                    "start": 62
+                  },
+                  "text": "hot",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 72,
+                  "level": 0,
+                  "range": {
+                    "end": 72,
+                    "start": 70
+                  },
+                  "sign": "bullet",
+                  "type": "item"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 76,
+                "start": 24
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 84,
+                    "start": 79
+                  },
+                  "text": "Need:",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 101,
+                  "level": 0,
+                  "number": 3,
+                  "range": {
+                    "end": 92,
+                    "start": 89
+                  },
+                  "sign": "enum",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 98,
+                    "start": 92
+                  },
+                  "text": "first ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 100,
+                    "start": 99
+                  },
+                  "text": "b",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 114,
+                  "level": 0,
+                  "number": 4,
+                  "range": {
+                    "end": 108,
+                    "start": 106
+                  },
+                  "sign": "enum",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 114,
+                    "start": 108
+                  },
+                  "text": "second",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 120,
+                    "start": 114
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 125,
+                    "start": 120
+                  },
+                  "text": "After",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 126,
+                "start": 78
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 129,
+            "start": 0
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 130,
+            "start": 129
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 130,
+        "start": 0
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 1,
+    "characters": 49,
+    "words": 9
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#table(\n  columns: 2,\n  [\n    - two leeks\n    - stock\n      + hot\n    - \n  ], [Need:\n    3. first *b*\n    + second\n\n    After],\n)\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

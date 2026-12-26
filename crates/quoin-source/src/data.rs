@@ -549,9 +549,10 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         let runs_on = joins_call(&s[at..]);
+        let apart = if self.after_backslash(at) { " " } else { "" };
         Ok(Patch {
             range: at..at,
-            text: format!("#{call}{}", if runs_on { ";" } else { "" }),
+            text: format!("{apart}#{call}{}", if runs_on { ";" } else { "" }),
         })
     }
 

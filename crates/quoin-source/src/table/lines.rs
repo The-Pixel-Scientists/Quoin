@@ -95,7 +95,7 @@ impl Document {
     /// Adds the cells of each line in `words` to `rows`.
     fn cut_line(&self, words: Range<usize>, rows: &mut Vec<Vec<String>>) {
         let mut cuts = Vec::new();
-        cuts_in(&LinkedNode::new(self.syntax()), &words, &mut cuts);
+        self.cuts_in(&LinkedNode::new(self.syntax()), &words, &mut cuts);
         rows.push(Vec::new());
         let (mut at, mut opens) = (words.start, String::new());
         for cut in cuts {
@@ -109,6 +109,27 @@ impl Document {
             (at, _, opens) = self.split_markup(cut.range.end, None);
         }
         self.add_cell(at..words.end, &opens, "", rows);
+    }
+
+    /// The tabs and new lines of a paragraph, also of its bold and other
+    /// dressed words. Those of a table or a footnote in it are not its own.
+    fn cuts_in(&self, node: &LinkedNode, words: &Range<usize>, out: &mut Vec<Cut>) {
+        let range = node.range();
+        if range.end <= words.start || range.start >= words.end {
+            return;
+        }
+        let line = node.kind() == SyntaxKind::Linebreak;
+        if line || node.kind() == SyntaxKind::Escape && node.leaf_text() == TAB {
+            out.push(Cut { range, line });
+            return;
+        }
+        let around = range.start <= words.start && words.end <= range.end;
+        if node.kind() == SyntaxKind::FuncCall && !around && !self.call_dresses(node) {
+            return;
+        }
+        for child in node.children() {
+            self.cuts_in(&child, words, out);
+        }
     }
 
     fn add_cell(&self, at: Range<usize>, opens: &str, closes: &str, rows: &mut [Vec<String>]) {
@@ -192,22 +213,6 @@ impl Document {
             }
         }
         Ok(())
-    }
-}
-
-/// The tabs and new lines of a paragraph, also of its bold and italic words.
-fn cuts_in(node: &LinkedNode, words: &Range<usize>, out: &mut Vec<Cut>) {
-    let range = node.range();
-    if range.end <= words.start || range.start >= words.end {
-        return;
-    }
-    let line = node.kind() == SyntaxKind::Linebreak;
-    if line || node.kind() == SyntaxKind::Escape && node.leaf_text() == TAB {
-        out.push(Cut { range, line });
-        return;
-    }
-    for child in node.children() {
-        cuts_in(&child, words, out);
     }
 }
 

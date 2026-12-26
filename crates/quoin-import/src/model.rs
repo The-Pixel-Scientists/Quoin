@@ -315,6 +315,13 @@ pub enum Captioned {
     Named(String),
 }
 
+/// Columns that are `widths` wide as shares, the least of which is 1.
+pub(crate) fn shares(widths: &[f64]) -> Vec<f64> {
+    let least = widths.iter().copied().fold(f64::MAX, f64::min);
+    let share = |w: &f64| (w / least * 100.0).round() / 100.0;
+    widths.iter().map(share).collect()
+}
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Table {
     /// One for each column.

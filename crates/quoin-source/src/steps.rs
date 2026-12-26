@@ -19,7 +19,7 @@ use crate::{
 const IN_CELL: &str = "width: 4cm";
 
 /// Whether the content at `node` is that of a cell of a table.
-fn is_cell(node: &LinkedNode) -> bool {
+pub(crate) fn is_cell(node: &LinkedNode) -> bool {
     let Some(args) = node.parent().filter(|p| p.kind() == SyntaxKind::Args) else {
         return false;
     };

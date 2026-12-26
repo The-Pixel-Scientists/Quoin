@@ -29,6 +29,7 @@ const DOCUMENTS: &[&str] = &[
     "#figure(\n  table(\n    columns: (1fr, 40%, auto),\n    align: (left, right, auto),\n    table.header([Boat], [Trips], [Port]),\n    [Ada], [4], [Whitby],\n    table.cell(rowspan: 2)[Bea], [2], [Hull],\n    table.cell(colspan: 2)[Shut],\n    table.footer([Total], [6], []),\n  ),\n  numbering: none,\n)\n\nAfter.\n",
     "To do:\n\n- ☐ Tea *and* milk\n- ☑ Bread\n  - ☐ Brown\n- ☐ \n\nAfter.\n\n- Plain\n- ☐ Mixed\n",
     "Steps:\n\n+ One *b*\n\n  #figure(\n    image(\"a.png\"),\n    numbering: none,\n  )\n+ Two #image(\"b.png\")\n  - Deep\n\n    #figure(image(\"c.png\"), caption: [Low])\n+ #image(\"d.png\")\n+ Three\n\n  More of it\n\nAfter.\n\n#table(columns: 2, [A #image(\"a.png\")], [])\n",
+    "Before\n\n#table(\n  columns: 2,\n  [\n    - one\n    - two *bold*\n      + in it\n  ], [Need:\n    + first\n    + second\n\n    After],\n  [- a], [x \\ y],\n)\n\nAfter\n",
 ];
 
 /// A template's prompts (#363). They have no letters, which a key may take.
@@ -110,6 +111,8 @@ fn runs<'a>(inlines: &'a [Inline], out: &mut Vec<(&'a str, Range<usize>, bool)>)
                 text, range, exact, ..
             } => out.push((text, range.clone(), *exact)),
             Inline::Call { args, .. } => given(args, out),
+            // An item of a list in a cell, with words or none.
+            Inline::Item { range, .. } => out.push(("", range.end..range.end, true)),
             _ => {}
         }
     }
@@ -200,6 +203,16 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             (over(Edit::InsertSpace { at, high }), !selected)
         }
         4 => (over(Edit::SplitBlock { at }), !selected),
+        5 if dice.upto(4) == 0 => (vec![Edit::LeaveList { at }], true),
+        5 if dice.upto(3) == 0 => {
+            let kind = match dice.upto(3) {
+                0 => Kind::Paragraph,
+                1 => Kind::ListItem,
+                _ => Kind::EnumItem,
+            };
+            (vec![Edit::ListInCell { from: at, to, kind }], true)
+        }
+        5 if dice.upto(2) == 0 => (over(Edit::ReturnInCell { at }), !selected),
         5 => (over(Edit::BreakLine { at }), !selected),
         6 => {
             let text = (*dice.of(PASTED)).to_string();
@@ -540,7 +553,8 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             if let Edit::InsertText { at, .. }
             | Edit::PasteText { at, .. }
             | Edit::SplitBlock { at }
-            | Edit::BreakLine { at } = &mut edit
+            | Edit::BreakLine { at }
+            | Edit::ReturnInCell { at } = &mut edit
             {
                 *at = caret;
             }

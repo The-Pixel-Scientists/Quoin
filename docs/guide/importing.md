@@ -79,7 +79,7 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
-equations, theorems, tables, figures, figures side by side and in parts, the alt
+equations, theorems, tables with the widths of their columns, figures, figures side by side and in parts, the alt
 text of pictures where `\includegraphics` has one, footnotes, lists, code, page size, margins, two columns and what runs across
 them, numbered lines, wide pages, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with

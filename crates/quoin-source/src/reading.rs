@@ -102,6 +102,10 @@ pub(crate) fn cells(inlines: &[Inline], out: &mut Vec<Cell>) {
             Inline::Ref { target, range, .. } => stand_in(&format!("@{target}"), range, out),
             Inline::Link { url, range } => stand_in(url, range, out),
             Inline::Linebreak { range } => stand_in(" ", range, out),
+            Inline::Item { number, range, .. } => {
+                let sign = number.map_or("-".into(), |n| format!("{n}."));
+                stand_in(&format!(" {sign} "), range, out);
+            }
             Inline::Call {
                 name, args, range, ..
             } => call(name, args, range, out),

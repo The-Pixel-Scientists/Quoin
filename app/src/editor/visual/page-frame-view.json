@@ -177,40 +177,46 @@
                   "type": "chip"
                 },
                 {
-                  "exact": false,
-                  "marks": [],
+                  "depth": 0,
+                  "end": 163,
+                  "level": 0,
                   "range": {
-                    "end": 157,
-                    "start": 155
-                  },
-                  "text": "\n\n",
-                  "type": "text"
-                },
-                {
-                  "label": "- Item",
-                  "range": {
-                    "end": 163,
+                    "end": 159,
                     "start": 157
                   },
-                  "type": "chip"
+                  "sign": "bullet",
+                  "type": "item"
                 },
                 {
-                  "exact": false,
+                  "exact": true,
                   "marks": [],
                   "range": {
-                    "end": 164,
-                    "start": 163
+                    "end": 163,
+                    "start": 159
                   },
-                  "text": " ",
+                  "text": "Item",
                   "type": "text"
                 },
                 {
-                  "label": "- Other",
+                  "depth": 0,
+                  "end": 171,
+                  "level": 0,
                   "range": {
-                    "end": 171,
+                    "end": 166,
                     "start": 164
                   },
-                  "type": "chip"
+                  "sign": "bullet",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 171,
+                    "start": 166
+                  },
+                  "text": "Other",
+                  "type": "text"
                 },
                 {
                   "exact": false,
@@ -357,8 +363,8 @@
   },
   "counts": {
     "blocks": 3,
-    "characters": 41,
-    "words": 7
+    "characters": 54,
+    "words": 9
   },
   "running": {
     "footer": "",

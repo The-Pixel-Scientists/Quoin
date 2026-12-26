@@ -99,8 +99,7 @@ fn pictures_stay_in_their_cells() {
     let from_latex = words(&by_way_of(&ExportFormat::Latex, &text));
     // A centimetre is 28.35 points, and LaTeX's points are a little smaller.
     let from_latex = from_latex.replace("3.99cm", "4cm").replace("1.99cm", "2cm");
-    let columns = |text: &str| text.replace("columns: (1fr, 1fr)", "columns: 2");
-    assert_eq!(from_latex, columns(&back));
+    assert_eq!(from_latex, back);
 }
 
 #[test]
@@ -206,7 +205,7 @@ fn latex_keeps_numbers_lists_and_citations() {
 
 #[test]
 fn latex_keeps_wide_pages_and_merged_cells() {
-    let text = "Up.\n\n#set page(flipped: true)\n\n#table(\n  columns: 3,\n  align: (left, center, right),\n  table.header[Harbour][Side][Boats],\n  table.cell(rowspan: 2)[North], [East], [42],\n  [West], [17],\n  table.cell(colspan: 2, rowspan: 2)[Both], [1],\n  [2],\n)\n\n#line(length: 100%)\n\n#set page(flipped: false)\n\nUp again.\n";
+    let text = "Up.\n\n#set page(flipped: true)\n\n#table(\n  columns: (1fr, 1fr, 1fr),\n  align: (left, center, right),\n  table.header[Harbour][Side][Boats],\n  table.cell(rowspan: 2)[North], [East], [42],\n  [West], [17],\n  table.cell(colspan: 2, rowspan: 2)[Both], [1],\n  [2],\n)\n\n#line(length: 100%)\n\n#set page(flipped: false)\n\nUp again.\n";
     let imported = by_way_of(&ExportFormat::Latex, text);
     assert_eq!(
         words(&imported),

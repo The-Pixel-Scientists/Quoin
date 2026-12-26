@@ -205,7 +205,13 @@ fn a_table_that_takes_part_of_the_width_does_so_everywhere() {
     let web = export(part, &ExportFormat::Html, "");
     has(&web, &["width: 75.0%", "width: 25.0%", "width: 60.0%"]);
     let latex = export(part, &ExportFormat::Latex, "main.tex");
-    has(&latex, &["{0.600\\linewidth}", "\\hsize=1.500\\hsize"]);
+    has(
+        &latex,
+        &[
+            "{0.600\\linewidth}",
+            "\\hsize=1.500\\hsize\\linewidth=\\hsize",
+        ],
+    );
     let word = export(part, &ExportFormat::Docx, "word/document.xml");
     let columns = word.split("<w:gridCol w:w=\"").skip(1);
     let columns: Vec<f64> = columns

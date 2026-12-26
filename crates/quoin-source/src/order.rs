@@ -51,14 +51,16 @@ impl Document {
         let words: Vec<String> = parts.iter().map(|p| self.words_to_order(p.start)).collect();
         let order = in_order(&words, down);
         let ranges: Vec<Range<usize>> = parts.iter().map(|p| self.words(p)).collect();
+        let s = self.source();
         // The numbers that a list is written with stay where they are.
         let sign = |i: usize| {
             let block = &self.blocks()[self.without_comments(&parts[i]).start];
             let numbered = block.kind == BlockKind::EnumItem;
             let at = block.range.start;
-            at..if numbered { self.words_from(block) } else { at }
+            let end = if numbered { self.words_from(block) } else { at };
+            // Without the space, as an item with no words may have none.
+            at..at + s[at..end].trim_end().len()
         };
-        let s = self.source();
         let written = |signs: bool| {
             let (mut text, mut moved) = (String::new(), Vec::new());
             for (place, one) in order.iter().enumerate() {

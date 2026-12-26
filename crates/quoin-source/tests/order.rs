@@ -160,3 +160,20 @@ fn a_table_becomes_lines_again() {
         assert_eq!(lines(&text), Err(EditError::MultiLine), "{held}");
     }
 }
+
+#[test]
+fn a_tab_in_a_table_or_a_footnote_is_not_the_lines_own() {
+    let text = "#quote(block: true)[#figure(table(columns: 1, [A\\u{9}b]))]\n\nTea#footnote[Hot\\u{9}or cold]\\u{9}#underline[1.20\\u{9}each]";
+    let made = table(text, "#quote", "Tea").unwrap().replace('|', "");
+    assert_eq!(
+        made,
+        "#table(\n  columns: 3,\n  [#figure(table(columns: 1, [A\\u{9}b]))], [], [],\n  [Tea#footnote[Hot\\u{9}or cold]], [#underline[1.20]], [#underline[each]],\n)"
+    );
+}
+
+#[test]
+fn an_item_without_words_goes_last() {
+    let put = |text| put(text, "two", "two", false).unwrap();
+    assert_eq!(put("+ two\n+ \n+ one\n"), "+ one\n+ two \n+\n");
+    assert_eq!(put("3.\n+ two\n"), "3. two\n+\n");
+}

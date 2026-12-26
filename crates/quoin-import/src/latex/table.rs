@@ -2,11 +2,25 @@
 //! LaTeX's tables.
 
 use super::source::{Input, split};
-use super::{Align, Block, Cell, Mark, Reader, Table};
-use crate::model::without_mark;
+use super::{Align, Block, Cell, Mark, Reader, Table, centimetres, parts};
+use crate::model::{shares, without_mark};
 
 /// Tables wider than this are a mistake in the file.
 const MAX_COLUMNS: usize = 200;
+
+/// About how wide the text of a page is, in centimetres.
+const TEXT: f64 = 16.0;
+
+/// How wide a column is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Width {
+    /// As wide as what is in it.
+    Fits,
+    /// This much of the text's width.
+    Part(f64),
+    /// A share of what the others leave, 1 for most.
+    Rest(f64),
+}
 
 /// Lines and spaces between rows, and how many groups each takes along.
 const RULES: &[(&str, usize)] = &[
@@ -40,7 +54,8 @@ impl Reader<'_> {
         if !self.body {
             return None;
         }
-        let align = columns(&spec);
+        let spec = columns(&spec);
+        let align: Vec<Align> = spec.iter().map(|(align, _)| *align).collect();
         let mut table = Table::default();
         let mut rows: Vec<Vec<Cell>> = Vec::new();
         let mut heads = 0;
@@ -98,6 +113,15 @@ impl Reader<'_> {
         {
             table.align = align;
         }
+        let across = (table.header.iter().chain(&table.rows))
+            .map(|r| r.iter().map(|c| c.columns).sum::<usize>())
+            .max();
+        // Elsewhere a capital letter is a column of the file's own, such as maths.
+        let fills = matches!(whole, "tabularx" | "tabulary");
+        let own = !fills && spec.iter().any(|c| matches!(c.1, Width::Rest(_)));
+        if !own && across.is_some_and(|n| n <= spec.len()) {
+            table.widths = widths(&spec);
+        }
         Some(table)
     }
 
@@ -120,7 +144,7 @@ impl Reader<'_> {
             let count = count.trim().trim_start_matches('-').parse().unwrap_or(1);
             if name == "multicolumn" {
                 cell.columns = usize::clamp(count, 1, MAX_COLUMNS);
-                cell.align = columns(&how).first().copied().unwrap_or_default();
+                cell.align = columns(&how).first().map(|c| c.0).unwrap_or_default();
             } else {
                 cell.rows = usize::clamp(count, 1, 1000);
             }
@@ -234,26 +258,81 @@ fn without_rules(text: &str) -> (String, Vec<&'static str>) {
     }
 }
 
-/// How each column lines up, from `{l r @{} p{3cm} *{2}{c}}`.
-fn columns(spec: &str) -> Vec<Align> {
+/// The shares of columns that together take the width of the text, or most of
+/// it. Columns as wide as their words say nothing, and nor do narrow ones.
+fn widths(columns: &[(Align, Width)]) -> Vec<f64> {
+    let parts = |c: &(Align, Width)| match c.1 {
+        Width::Part(w) => w,
+        _ => 0.0,
+    };
+    let rests = |c: &(Align, Width)| match c.1 {
+        Width::Rest(n) => n,
+        _ => 0.0,
+    };
+    let (taken, rest): (f64, f64) = (
+        columns.iter().map(parts).sum(),
+        columns.iter().map(rests).sum(),
+    );
+    let left = (1.0 - taken).max(0.1 * rest);
+    let all: Vec<f64> = columns
+        .iter()
+        .map(|c| {
+            parts(c)
+                + if rest > 0.0 {
+                    rests(c) / rest * left
+                } else {
+                    0.0
+                }
+        })
+        .collect();
+    let known = all.iter().all(|w| *w > 0.0);
+    match known && (rest > 0.0 || taken > 0.7) {
+        true => shares(&all),
+        false => Vec::new(),
+    }
+}
+
+/// How each column lines up and how wide it is, from
+/// `{l r @{} p{3cm} *{2}{c}}`.
+fn columns(spec: &str) -> Vec<(Align, Width)> {
     let mut out = Vec::new();
     let mut input = Input::new(spec);
     // What `>{\raggedleft}` says of the column that comes next.
     let mut said = None;
+    let mut rest = 1.0;
     while let Some(c) = input.next() {
         match c {
-            'l' | 'X' | 'L' | 'Y' => out.push(said.take().unwrap_or_default()),
-            'c' | 'C' => out.push(Align::Centre),
+            'X' | 'L' | 'Y' => {
+                let width = Width::Rest(std::mem::replace(&mut rest, 1.0));
+                out.push((said.take().unwrap_or_default(), width));
+            }
+            'l' => out.push((said.take().unwrap_or_default(), Width::Fits)),
+            'C' => out.push((Align::Centre, Width::Rest(1.0))),
+            'c' => out.push((Align::Centre, Width::Fits)),
             'r' | 'R' | 'S' | 'd' => {
                 input.option();
-                out.push(Align::Right);
+                let width = if c == 'R' {
+                    Width::Rest(1.0)
+                } else {
+                    Width::Fits
+                };
+                out.push((Align::Right, width));
             }
             'p' | 'm' | 'b' | 'w' => {
-                input.group();
-                out.push(said.take().unwrap_or_default());
+                input.option();
+                let width = input.group();
+                let part = parts::share(&width);
+                let part = part.or_else(|| centimetres(&width).map(|cm| cm / TEXT));
+                let width = part.filter(|w| *w > 0.0).map_or(Width::Fits, Width::Part);
+                out.push((said.take().unwrap_or_default(), width));
             }
             '>' => {
                 let how = input.group();
+                rest = how
+                    .split_once("\\hsize=")
+                    .and_then(|(_, n)| n.split_once("\\hsize")?.0.trim().parse().ok())
+                    .filter(|n| (0.05..=20.0).contains(n))
+                    .unwrap_or(1.0);
                 said = match () {
                     () if how.contains("\\raggedleft") => Some(Align::Right),
                     () if how.contains("\\centering") => Some(Align::Centre),

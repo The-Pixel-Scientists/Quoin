@@ -62,6 +62,8 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
     return [callee === 'quote' ? 'blockquote' : 'div', { class: `q-block q-frame q-frame-${callee}${side ? ` q-side q-side-${side}` : ''}`, ...(side ? { style: `text-align: ${side}` } : {}) }, 0];
   },
   part: (node) => ['p', { class: node.attrs['source'] ? 'q-part q-quote-source' : 'q-part' }, 0],
+  // The items of a list in a cell are put together as one.
+  sign: () => GONE,
   chip: (node) => {
     const kind = node.attrs['kind'] as string;
     if (kind === 'linebreak' || kind === 'parbreak') return ['br'];
@@ -76,6 +78,7 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
 
 const MARKS = {
   ...DOMSerializer.marksFromSchema(schema),
+  line: (mark: Mark): DOMOutputSpec => ['div', { class: `q-item q-${mark.attrs['marker'] as string}`, 'data-depth': String(mark.attrs['depth']), 'data-number': (mark.attrs['number'] as string | null) ?? undefined }, 0],
   link: (mark: Mark): DOMOutputSpec => {
     const url = mark.attrs['url'] as string | null;
     return isAddress(url) ? ['a', { href: url }, 0] : ['span', 0];
@@ -88,7 +91,7 @@ const BOXES: Readonly<Record<string, string>> = { tick: '- ☐', done: '- ☑' }
 /** The lines of a list, drawn one under the other, as lists in lists. */
 function intoLists(dom: ParentNode) {
   // One on its own is the words of an item, not a list.
-  if (dom.children.length < 2) return;
+  if (dom.children.length < 2 && !(dom instanceof HTMLElement)) return;
   let open: { list: HTMLElement; depth: number }[] = [];
   for (const el of [...dom.children] as HTMLElement[]) {
     if (!el.matches('.q-bullet, .q-tick, .q-done, .q-enum')) {
@@ -150,6 +153,7 @@ export class Copier extends DOMSerializer {
     if (target) return dom;
     dom.querySelectorAll('.q-gone').forEach((el) => el.remove());
     intoLists(dom);
+    dom.querySelectorAll('td, th').forEach(intoLists);
     withNotes(dom);
     if (making && dom.firstElementChild) (dom.firstElementChild as HTMLElement).dataset['quoin'] = making;
     making = null;
@@ -157,7 +161,10 @@ export class Copier extends DOMSerializer {
   }
 }
 
-const leafText = (leaf: PMNode) => (leaf.type.name === 'chip' ? chipText(leaf) : '');
+/** What stands before the words of an item. */
+const signOf = ({ attrs }: PMNode) => `${'  '.repeat(attrs['depth'] as number)}${(attrs['number'] as string | null) ?? BOXES[attrs['marker'] as string] ?? '-'} `;
+
+const leafText = (leaf: PMNode) => (leaf.type.name === 'chip' ? chipText(leaf) : leaf.type.name === 'sign' ? `\n${signOf(leaf)}` : '');
 
 /** The plain words of what is copied. */
 export function copiedText(slice: Slice): string {
@@ -186,10 +193,12 @@ export function copiedText(slice: Slice): string {
         out += '\t'.repeat(Math.max(0, here - column));
         column = here;
       } else out += item && inList ? '\n' : gap;
-      if (item) out += `${'  '.repeat(node.attrs['depth'] as number)}${(node.attrs['number'] as string | null) ?? BOXES[node.attrs['marker'] as string] ?? '-'} `;
+      if (item) out += signOf(node);
       inList = item;
       gap = '\n\n';
-      out += node.textBetween(0, node.content.size, undefined, leafText);
+      // A list in a cell may be all there is in it.
+      const words = node.textBetween(0, node.content.size, undefined, leafText);
+      out += node.firstChild?.type.name === 'sign' ? words.slice(1) : words;
       return false;
     }
     if (node.isText) out += node.text ?? '';

@@ -516,7 +516,9 @@ describe('the visual editor (issue #12)', () => {
     await user.click(within(tools).getByRole('button', { name: 'Merge with next cell' }));
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'changeTable', row: 1, column: 0, change: 'mergeRight' }));
     expect(within(tools).queryByRole('button', { name: 'Split cell' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('disabled', true);
+    // Lists can stand in a cell, headings cannot.
+    const kinds = within(screen.getByRole('combobox', { name: 'Kind of block' })).getAllByRole('option');
+    expect(kinds.map((o) => o.textContent)).toEqual(['Paragraph', 'Bulleted item', 'Numbered item']);
   });
 
   it('a click on a page puts the visual cursor at the text that drew it (issue #13)', async () => {

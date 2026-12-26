@@ -49,7 +49,9 @@ export type Inline =
   | { type: 'link'; url: string; range: SourceRange }
   | { type: 'linebreak'; range: SourceRange }
   | { type: 'call'; name: string; args?: Arg[]; range: SourceRange; marks: Mark[] }
-  | { type: 'comment'; range: SourceRange };
+  | { type: 'comment'; range: SourceRange }
+  /** Where an item of a list in a cell starts (issue #441). Its words follow, up to `end`. */
+  | { type: 'item'; sign: 'bullet' | 'enum' | 'tick' | 'done'; number?: number; depth: number; /** How many numbered lists it is in. */ level: number; range: SourceRange; end: number };
 
 export type BlockKind =
   | { type: 'paragraph' }
@@ -405,6 +407,9 @@ export type Edit =
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
   | { op: 'breakLine'; at: number }
+  | { op: 'returnInCell'; at: number }
+  | { op: 'leaveList'; at: number }
+  | { op: 'listInCell'; from: number; to: number; kind: ChosenKind }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */
   | { op: 'startAfter'; block: number }
   /** The same after words in the middle or to one side, and the paragraph goes there too. */
@@ -711,7 +716,7 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
 /** What a chip is in a copy as plain words. */
 export function chipText(chip: PMNode): string {
   const { kind, label, note } = chip.attrs as Record<string, string>;
-  if (kind === 'linebreak') return '\n';
+  if (kind === 'linebreak' || kind === 'parbreak') return '\n';
   // As the pages have it: no brackets round a year alone, nor round authors in the sentence.
   if (kind === 'cite') return note ? label! : `(${label!})`;
   return ['raw', 'link', 'math', 'ref', 'data', 'fixed-text'].includes(kind!) ? label! : '';
@@ -751,6 +756,8 @@ export function drawnEquation(chip: PMNode): HTMLElement {
   drawEquationIn(el, drawn);
   return el;
 }
+
+const SIGNS: Readonly<Record<string, string>> = { tick: '☐', done: '☑' };
 
 export const schema = new Schema({
   nodes: {
@@ -962,6 +969,15 @@ export const schema = new Schema({
       attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, /** Its caption, with the number the pages print. */ caption: { default: null }, /** That caption is plain words. */ plain: { default: false }, /** It is as a letter on the line. */ within: { default: false }, ...rowAttrs },
       toDOM: (n) => ['span', { class: 'q-picture q-shot', contenteditable: 'false' }, n.attrs['path'] as string],
     },
+    // What an item of a list in a cell starts with (issue #441).
+    sign: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: false,
+      attrs: { from: { default: 0 }, to: { default: 0 }, marker: { default: 'bullet' }, number: { default: null }, depth: { default: 0 } },
+      toDOM: (n) => ['span', { class: `q-sign q-sign-${n.attrs['marker'] as string}`, contenteditable: 'false' }, (n.attrs['number'] as string | null) ?? SIGNS[n.attrs['marker'] as string] ?? '•'],
+    },
     chip: {
       group: 'inline',
       inline: true,
@@ -971,6 +987,11 @@ export const schema = new Schema({
     },
   },
   marks: {
+    // The line of a list in a cell that words are in. First, so that it is around the others.
+    line: {
+      attrs: { from: { default: 0 }, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
+      toDOM: (m) => ['span', { class: 'q-line', style: `margin-inline-start: ${1.3 + 1.3 * (m.attrs['depth'] as number)}em` }, 0],
+    },
     strong: { toDOM: () => ['strong', 0] },
     emph: { toDOM: () => ['em', 0] },
     // A character style the template declares, such as #term[...].
@@ -1013,6 +1034,8 @@ interface Run {
   before?: number;
   /** The same at the end of its last run: after the link. */
   after?: number;
+  /** It is the sign of an item in a cell. */
+  sign?: true;
 }
 
 /**
@@ -1103,7 +1126,7 @@ interface ChipContext {
 /** The words of some inlines, as a reader would see them. */
 export function wordsOf(inlines: Inline[]): string {
   return inlines
-    .map((i) => (i.type === 'text' ? i.text : i.type === 'math' ? i.source : i.type === 'raw' ? i.text : i.type === 'call' ? wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []) : ''))
+    .map((i) => (i.type === 'text' ? i.text : i.type === 'math' ? i.source : i.type === 'raw' ? i.text : i.type === 'item' ? ' ' : i.type === 'call' ? wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []) : ''))
     .join('')
     // Not a space that keeps "p." and its number on one line.
     .replace(/[ \t\r\n]+/g, ' ')
@@ -1210,6 +1233,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         return { label: said || 'heading', kind: 'call', title: 'A heading written as Typst. Click to change it, or to write in it here.' };
       }
       return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call', title: BY_ITSELF };
+    case 'item':
     case 'comment':
       return { label: '//', kind: 'comment' };
     case 'text':
@@ -1717,9 +1741,10 @@ export const isItem = (kind: BlockKind): boolean => ['list_item', 'tick_item', '
 const markerOf = (kind: BlockKind) => (kind.type === 'enum_item' ? 'enum' : kind.type === 'term_item' ? 'term' : kind.type === 'tick_item' ? (kind.done ? 'done' : 'tick') : 'bullet');
 
 /** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257). */
-function itemNumbers(view: EditorView, source: Uint8Array, /** What the pages print beside each heading. */ headings: readonly string[] = []): Map<number, Counted> {
+function itemNumbers(view: EditorView, source: Uint8Array, /** What the pages print beside each heading. */ headings: readonly string[] = [], /** Filled with how lists count from each block that says so. */ patterns = new Map<number, string>()): Map<number, Counted> {
   const out = new Map<number, Counted>();
   let pattern = view.counting ?? '1.';
+  patterns.set(-1, pattern);
   /** The last number of the list open at each depth, or null where it has none. */
   let open: (number | null)[] = [];
   /** The number of the last heading that has one, with a full stop. */
@@ -1733,6 +1758,7 @@ function itemNumbers(view: EditorView, source: Uint8Array, /** What the pages pr
     if (!isItem(kind)) {
       open = [];
       if (kind.type === 'locked') pattern = patternSet(new TextDecoder().decode(source.subarray(range.start, range.end))) ?? pattern;
+      patterns.set(index, pattern);
       continue;
     }
     open.length = Math.min(open.length, depth + 1);
@@ -1763,7 +1789,10 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
-  const numbers = itemNumbers(view, sourceBytes, printed.headings);
+  const patterns = new Map<number, string>();
+  const numbers = itemNumbers(view, sourceBytes, printed.headings, patterns);
+  /** How numbered lists count where the block now drawn is. */
+  let pattern = patterns.get(-1)!;
   const pageFrame = pageFrameName(view.source);
   const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0 };
   /** What the pages print beside each heading, caption and equation, by where it begins. */
@@ -1811,7 +1840,22 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = [], block?: BlockKind) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
+    const around = outer;
+    /** The items of a list that this is in, with where each ends. */
+    const lines: { mark: ReturnType<typeof schema.mark>; end: number }[] = [];
     for (const [n, i] of inlines.entries()) {
+      while (lines.length > 0 && i.range.start >= lines.at(-1)!.end) lines.pop();
+      if (i.type === 'item') {
+        const number = i.number === undefined ? null : inPattern(pattern === CLAUSES ? '1.' : pattern, i.level, i.number);
+        const mark = schema.marks['line']!.create({ from: i.range.start, depth: i.depth, marker: i.sign, number });
+        lines.push({ mark, end: i.end });
+        content.push(schema.nodes['sign']!.create({ from: i.range.start, to: i.range.end, marker: i.sign, number, depth: i.depth }, null, [...around, mark]));
+        runs.push({ pmFrom: at, pmTo: at + 1, src: i.range, sign: true });
+        at += 1;
+        continue;
+      }
+      const line = lines.at(-1)?.mark;
+      const outer = line ? [...around, line] : around;
       const styled = i.type === 'call' && characterStyles.has(i.name) ? styledBody(i) : null;
       const body = styled ?? (i.type === 'call' ? dressedBody(i) : null);
       if (i.type === 'call' && body) {
@@ -1828,7 +1872,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       }
       const seen = i.type === 'call' ? (shot(figureIn([i])) ?? onLine(i)) : null;
       if (seen) {
-        content.push(seen);
+        content.push(line ? seen.mark([line]) : seen);
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
         continue;
@@ -1843,6 +1887,8 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           // and the next word goes after it.
           // The line end that closes a block is not a space, though.
           const last = n === inlines.length - 1;
+          // Nor is one before the first word of a cell.
+          if (n === 0 && raw[i.range.start] !== 32) continue;
           if (i.range.end <= i.range.start || (last && raw[i.range.start] !== 32)) continue;
           content.push(schema.text(' ', [...outer]));
           runs.push({ pmFrom: at, pmTo: at + 1, src: { start: i.range.start, end: i.range.start + 1 }, exactText: ' ' });
@@ -1986,6 +2032,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   /** How many pictures the block just drawn has next to each other. */
   let together = 0;
   for (const b of view.blocks) {
+    pattern = patterns.get(b.index) ?? pattern;
     if (b.kind.type === 'break') {
       // Two line breaks end a paragraph; a third is a blank line that
       // Enter left, shown as an empty paragraph after the second.
@@ -2384,8 +2431,9 @@ export function toSource(built: Built, pm: number, side: 'before' | 'after' = 'b
   if (side === 'after') {
     // The start of a selected range belongs to the run after it, so that
     // selecting a whole bold word never takes in its `*`.
-    for (const r of block.runs) {
-      if (pm === r.pmFrom) return r.src.start;
+    for (const [n, r] of block.runs.entries()) {
+      // From the end of the line before an item, so that what is left of both joins.
+      if (pm === r.pmFrom) return r.sign && n > 0 ? block.runs[n - 1]!.src.end : r.src.start;
       if (pm < r.pmTo) return r.exactText !== undefined ? r.src.start + bytes(r.exactText.slice(0, pm - r.pmFrom)) : r.src.start;
     }
   }
@@ -2635,6 +2683,12 @@ export function reach(doc: PMNode, pos: number, back: boolean, word: boolean): n
     length = parts.slice(0, n).join('').length;
   }
   return back ? pos - length : pos + length;
+}
+
+/** Whether the sign of an item in a cell is right before `pos`, or with `ahead` right after it (issue #441). */
+export function signBeside(doc: PMNode, pos: number, ahead = false): boolean {
+  const $pos = doc.resolve(pos);
+  return (ahead ? $pos.nodeAfter : $pos.nodeBefore)?.type.name === 'sign';
 }
 
 /** A paragraph's words as they are read, one letter for each position in it. What is not words is U+FFFC. */
