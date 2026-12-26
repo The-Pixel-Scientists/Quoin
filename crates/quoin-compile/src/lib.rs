@@ -1076,6 +1076,7 @@ impl Compiler {
                 laid_out::settle(&mut document);
                 if !written {
                     table_look::as_css(document.root_mut());
+                    rules::as_css(document.root_mut());
                 }
                 sizes::settle(&mut document);
                 gaps::settle(&mut document, &world);

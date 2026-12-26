@@ -7,7 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { SigningDialog } from './AddFigure.tsx';
+import { BlanksDialog, SigningDialog } from './AddFigure.tsx';
 import { ColourDialog } from './ColourDialog.tsx';
 import { TableLookDialog } from './TableLookDialog.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -90,4 +90,18 @@ it('asks who signs, and what each fills in', async () => {
   await user.click(screen.getByRole('checkbox', { name: 'Position' }));
   await user.click(screen.getByRole('button', { name: 'Add places to sign' }));
   expect(send).toHaveBeenCalledWith({ op: 'insertSigning', at: 12, people: ['For the supplier', 'For the customer'], words: ['Signed', 'Name', 'Date'] });
+});
+
+it('asks how many lines to write on, and not for too many', async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  render(<BlanksDialog open at={12} refused={null} send={send} onClose={() => {}} />);
+  const lines = screen.getByRole('textbox', { name: 'How many lines' });
+  await user.clear(lines);
+  await user.type(lines, '31{Enter}');
+  expect(screen.getByText('A number from 1 to 30.')).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+  await user.clear(lines);
+  await user.type(lines, '4{Enter}');
+  expect(send).toHaveBeenCalledWith({ op: 'insertBlanks', at: 12, lines: 4 });
 });

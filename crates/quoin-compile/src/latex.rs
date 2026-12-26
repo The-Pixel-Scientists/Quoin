@@ -42,6 +42,7 @@ use crate::latex_scripts;
 use crate::latex_tables;
 use crate::look::Look;
 use crate::numbers::Form;
+use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::turns::{self, Turn};
 
@@ -1188,6 +1189,15 @@ impl<'a> Writer<'a> {
                             self.inlines(el);
                         }
                     }
+                    // A line up to the side of the text. The rule with no
+                    // width makes room above it to write in.
+                    "span" if let Some(high) = rules::fills(el) => {
+                        let _ = write!(
+                            self.out,
+                            "\\rule{{0pt}}{{{:.1}pt}}\\hrulefill{{}}",
+                            high + 6.0
+                        );
+                    }
                     "span" if let Some(entry) = index::entry(el) => {
                         let mark = index::latex_mark(&entry, escape);
                         match (self.in_contents, self.in_heading) {
@@ -1688,6 +1698,8 @@ const PREAMBLE: &str = r"% Written by Quoin. Any LaTeX can build it.
   \usepackage{amssymb}
 \else
   \usepackage{unicode-math}
+  \providecommand{\square}{\mdlgwhtsquare}
+  \providecommand{\blacksquare}{\mdlgblksquare}
 \fi
 \usepackage{graphicx}
 \usepackage{tabularx}

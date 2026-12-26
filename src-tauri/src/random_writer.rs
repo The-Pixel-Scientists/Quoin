@@ -377,6 +377,11 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             }];
             keeps = true;
         }
+        if dice.upto(20) == 0 {
+            let lines = 1 + dice.upto(3);
+            edits = vec![Edit::InsertBlanks { at, lines }];
+            keeps = true;
+        }
         if !view.sections.is_empty() && dice.upto(10) == 0 {
             let block = dice.of(&view.sections).block;
             let on = dice.upto(2) == 0;

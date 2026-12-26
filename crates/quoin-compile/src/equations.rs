@@ -2,7 +2,9 @@
 //! Equations as the pages draw them, for the writing (#291). Each is laid out
 //! on a page of its own with what its file defines, so `$vec(x) dot v$` looks
 //! right when `v` is the document's own. One that will not draw on its own
-//! has no drawing, and the writing shows its source instead.
+//! has no drawing, and the writing shows its source instead. What stands on
+//! its own in the item of a list, such as a table or code (#423), is drawn in
+//! the same way, as wide as the words are.
 
 use serde::Serialize;
 use typst::layout::{Frame, FrameItem};
@@ -21,6 +23,9 @@ const TOGETHER: usize = 40;
 /// Before each equation, to see where its line is. Nothing else draws a
 /// rectangle of this width.
 const MARK: f64 = 0.001_234;
+
+/// How wide the words are that a table in the item of a list stands under.
+const WIDE: f64 = 400.0;
 
 /// How one equation looks. The lengths are shares of the size of the words.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -49,6 +54,36 @@ fn definitions(source: &Source) -> String {
             out.push('\n');
         }
     }
+    out
+}
+
+/// How `source` wants what stands in an item to look, for [`Compiler::draw_equations`]:
+/// its settings and rules but for the page, the size of the words, and rules
+/// for the whole document, such as a template's.
+fn looks(source: &Source) -> String {
+    const NOT_HERE: [&str; 5] = ["page", "document", "par", "heading", "outline"];
+    let mut out = String::new();
+    for node in source.root().children() {
+        let text = node.full_text();
+        let wanted = match node.kind() {
+            SyntaxKind::SetRule => {
+                let of = text.trim_start_matches("set").trim_start();
+                !NOT_HERE.iter().any(|name| of.starts_with(name))
+            }
+            SyntaxKind::ShowRule => {
+                let what = text.trim_start_matches("show").split(':').next();
+                what.is_some_and(|w| !w.trim().is_empty() && !w.contains("figure"))
+            }
+            _ => false,
+        };
+        if wanted {
+            out.push_str(&format!("#{text}\n"));
+        }
+    }
+    // Its number is worked out from the whole document.
+    out.push_str(&format!(
+        "#set text(size: {SIZE}pt)\n#show figure.caption: it => it.body\n"
+    ));
     out
 }
 
@@ -84,18 +119,16 @@ impl Compiler {
         let Ok(id) = project_file(file) else {
             return vec![None; equations.len()];
         };
-        let set_up = self
-            .world
-            .source(id)
-            .map(|s| definitions(&s))
-            .unwrap_or_default();
+        let source = self.world.source(id).ok();
+        let set_up = source.as_ref().map(definitions).unwrap_or_default();
+        let looks = source.as_ref().map(looks).unwrap_or_default();
         let folder = file.rsplit_once('/').map(|(f, _)| f).unwrap_or_default();
         let Ok(at) = project_file(&format!("{folder}/quoin-equations.typ")) else {
             return vec![None; equations.len()];
         };
         let mut out = Vec::with_capacity(equations.len());
         for some in equations.chunks(TOGETHER) {
-            self.draw_some(at, &set_up, some, &mut out);
+            self.draw_some(at, &[&set_up, &looks], some, &mut out);
         }
         out
     }
@@ -104,7 +137,7 @@ impl Compiler {
     fn draw_some(
         &self,
         at: FileId,
-        set_up: &str,
+        set_up: &[&str; 2],
         equations: &[String],
         out: &mut Vec<Option<EquationDrawing>>,
     ) {
@@ -122,9 +155,10 @@ impl Compiler {
     fn draw_all(
         &self,
         at: FileId,
-        set_up: &str,
+        set_up: &[&str; 2],
         equations: &[String],
     ) -> Option<Vec<Option<EquationDrawing>>> {
+        let [set_up, looks] = set_up;
         let mut text = format!(
             "{set_up}\n#set page(width: auto, height: auto, margin: 0pt, fill: none, header: none, footer: none)\n#set text(size: {SIZE}pt, top-edge: \"bounds\", bottom-edge: \"bounds\")\n#set math.equation(numbering: none)\n"
         );
@@ -136,6 +170,14 @@ impl Compiler {
                 .is_empty()
             {
                 return None;
+            }
+            if !equation.starts_with('$') {
+                // Rules hold to the end of the brackets that they are in.
+                text.push_str(&format!(
+                    "#page(width: {WIDE}pt)[{looks}#place(rect(width: {MARK}pt, height: 0.5pt, fill: white.transparentize(100%)))#block(width: 100%, above: 0pt)[{}\n]]\n",
+                    equation.trim()
+                ));
+                continue;
             }
             // A line of its own would leave the mark behind: a box keeps the two together.
             text.push_str(&format!(

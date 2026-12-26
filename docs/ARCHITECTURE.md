@@ -413,6 +413,16 @@ A picture in an item of a list is a paragraph of that item, set in under its wor
 writing view shows it as a `shot`: a node among the words of the item or the cell, with
 its range in the source like a chip has. A picture in a `box` stays on its line.
 
+What else stands on its own in an item, such as a table or code, is drawn by the shell
+like an equation (`quoin-compile/src/equations.rs`), with the document's own rules, and is
+one node in the writing. One that needs the rest of the document, such as a reference in
+it, shows its source.
+
+A line to write on is an empty `box` as wide as what is left of the line, with a `stroke`
+at its foot (`quoin-source/src/blanks.rs`). Typst's HTML leaves the stroke out, so
+`quoin-compile/src/rules.rs` marks it, and each format draws its own: a tab with a line
+before it in Word, `\hrulefill` in LaTeX, CSS in web pages and EPUB.
+
 ## Lines and colours of tables
 
 Each choice in **Lines and shading** is one short `stroke:` or `fill:` value

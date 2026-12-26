@@ -11,11 +11,13 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 
 mod beside;
+mod blanks;
 mod captions;
 mod cases;
 pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
+pub use blanks::{BLANK, MOST_BLANKS};
 mod clip;
 pub use clip::is_plain_equation;
 mod counting;
@@ -1697,11 +1699,43 @@ impl Document {
         if !is_item(&prev.kind) || prev.depth < b.depth {
             return Err(EditError::NoNeighbour);
         }
-        self.reindent(tree, "  ", 0)
+        let patch = self.reindent(tree, "  ", 0)?;
+        // Its neighbour from now on, if there is one that far in.
+        let beside = self.blocks[..block].iter().rev();
+        let beside = beside
+            .take_while(|p| p.kind == BlockKind::Break || p.depth > b.depth)
+            .find(|p| is_item(&p.kind) && p.depth == b.depth + 1);
+        Ok(match beside {
+            Some(beside) => self.counted_as(patch, b, &beside.kind),
+            None => patch,
+        })
+    }
+
+    /// `patch`, which moves the item `b` to another level of a list, with the
+    /// signs of those it is among from now on, which are `kind`: a question
+    /// after the answers to the last one has the next number.
+    fn counted_as(&self, mut patch: Patch, b: &Block, kind: &BlockKind) -> Patch {
+        let sign = match (kind, &b.kind) {
+            (BlockKind::EnumItem, BlockKind::EnumItem)
+            | (BlockKind::ListItem, BlockKind::ListItem)
+            | (BlockKind::TickItem(_), BlockKind::TickItem(_)) => return patch,
+            (BlockKind::EnumItem, _) => "+ ".to_owned(),
+            (BlockKind::ListItem, _) => "- ".to_owned(),
+            (BlockKind::TickItem(_), _) => ticks::sign(false),
+            _ => return patch,
+        };
+        let text = &self.src.text()[b.range.clone()];
+        let was = &text[..sign_len(text).min(text.len())];
+        let lead = patch.text.len() - patch.text.trim_start_matches([' ', '\t']).len();
+        if patch.text[lead..].starts_with(was) {
+            patch.text.replace_range(lead..lead + was.len(), &sign);
+        }
+        patch
     }
 
     /// Patch to move the item at `block` (and its own nested items) out one
-    /// level, as Shift+Tab does in a list.
+    /// level, as Shift+Tab does in a list. It is one of the items there then,
+    /// with a number where those have one.
     pub fn outdent_item(&self, block: usize) -> Result<Patch, EditError> {
         let tree = self.subtree(block)?;
         let b = &self.blocks[block];
@@ -1718,7 +1752,8 @@ impl Document {
         if own <= theirs {
             return Err(EditError::WrongKind);
         }
-        self.reindent(tree, "", own - theirs)
+        let patch = self.reindent(tree, "", own - theirs)?;
+        Ok(self.counted_as(patch, b, &parent.kind))
     }
 
     /// Patch to join the block at `block` with the next owned paragraph, as

@@ -55,6 +55,12 @@ they will in the finished document.
   tick off** in the menu beside **Pages**. Click a box to tick it, and again to take the
   tick off. **Tick the item off** in Find anything does the same from the keyboard. The
   pages, PDFs and web pages show the boxes in place of bullets.
+- For a questionnaire or a form, write each question as a numbered item and press Enter.
+  Tab and `[] ` start the answers, each with a box to tick, and Shift+Tab goes back to
+  the next question and its number. For an answer in words, press Ctrl+K and type
+  `lines`: **Lines to write on** puts as many as you ask for under the question. A single
+  one goes after the words on the line, as in "Name:". They go up to the side of the
+  page, also in Word, LaTeX and web pages.
 - To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. The first one
   makes a style called Boxed, which Word gets too, and which you can change for all of
   them in [Styles](styles.md).
@@ -213,6 +219,8 @@ they will in the finished document.
   on after it: press Enter for the next step, or write on for more words in the same one.
   In a table it goes in the cell. **Change caption** beside its alt text opens a box
   to write the caption in.
+- A table, code or a quotation in an item of a list shows as it does on the pages. Click
+  it to change it in Typst.
 - A small picture on a line of words, as Word files often have, is chosen with a click.
   Enter then asks for its alt text, and Ctrl+K has its size and crop.
 - Two to four pictures or charts can stand side by side, each with its own caption
@@ -226,7 +234,8 @@ they will in the finished document.
 - To write on after a picture or a table, press Enter in its caption, or click the
   page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or
-  Backspace to bring it back out. In a table, Tab and Shift+Tab go from cell to
+  Backspace to bring it back out. It gets a number, a bullet or a box to match the
+  items it is among then. In a table, Tab and Shift+Tab go from cell to
   cell. At the end of one of a template's slots, Tab goes to the next, as in a
   form. Anywhere else, Tab moves on from the page to the buttons; type to carry
   on where you were.

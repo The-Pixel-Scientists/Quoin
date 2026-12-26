@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
-import { NO_EQUATIONS, mathsIn } from './model.ts';
+import { NO_EQUATIONS, mathsIn, piecesIn } from './model.ts';
 import type { EditorView, EquationDrawing, SourceRange } from './model.ts';
 
 /** What sets up what an equation can use. */
@@ -17,8 +17,8 @@ function definitions(view: EditorView): string {
   const text = (range: SourceRange) => new TextDecoder().decode(bytes.subarray(range.start, range.end));
   // One that stands alone is a block, whole however many lines it has. Others are taken by their line.
   const whole = view.blocks.filter((b) => b.kind.type === 'locked').map((b) => text(b.range));
-  const lines = view.source.match(/^#(let|import|show math)\b.*$/gm) ?? [];
-  return [...whole.filter((t) => /^#?(let|import|show)\b/.test(t)), ...lines].join('\n');
+  const lines = view.source.match(/^#(let|import|set|show)\b.*$/gm) ?? [];
+  return [...whole.filter((t) => /^#?(let|import|set|show)\b/.test(t)), ...lines].join('\n');
 }
 
 export function useEquations(backend: Backend | null, file: string | null, view: EditorView | undefined, diskChanges: number): ReadonlyMap<string, EquationDrawing | null> {
@@ -30,7 +30,7 @@ export function useEquations(backend: Backend | null, file: string | null, view:
   if (visit.current.file !== file) visit.current = { file, count: visit.current.count + 1 };
   const defined = useMemo(() => (view ? definitions(view) : ''), [view]);
   const now = JSON.stringify([file, visit.current.count, diskChanges, defined]);
-  const key = useMemo(() => JSON.stringify(view ? [...new Set(mathsIn(view).map((m) => m.source))] : []), [view]);
+  const key = useMemo(() => JSON.stringify(view ? [...new Set([...mathsIn(view).map((m) => m.source), ...piecesIn(view)])] : []), [view]);
   useEffect(() => {
     const ask = `${now}${key}`;
     live.current = ask;

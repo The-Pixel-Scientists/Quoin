@@ -1,0 +1,697 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 6,
+            "start": 0
+          },
+          "text": "Name: ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 21,
+                "start": 18
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 36,
+                "start": 31
+              },
+              "source": "1.8em",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 61,
+                "start": 46
+              },
+              "source": "(bottom: 0.5pt)",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 62,
+            "start": 6
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 69,
+            "start": 62
+          },
+          "text": " Date: ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 84,
+                "start": 81
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 99,
+                "start": 94
+              },
+              "source": "1.8em",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 124,
+                "start": 109
+              },
+              "source": "(bottom: 0.5pt)",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 125,
+            "start": 69
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 125,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 127,
+        "start": 125
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 134,
+            "start": 129
+          },
+          "text": "Why? ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 136,
+            "start": 134
+          },
+          "type": "linebreak"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 151,
+                "start": 148
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 166,
+                "start": 161
+              },
+              "source": "1.8em",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 191,
+                "start": 176
+              },
+              "source": "(bottom: 0.5pt)",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 192,
+            "start": 136
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 193,
+            "start": 192
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 195,
+            "start": 193
+          },
+          "type": "linebreak"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 210,
+                "start": 207
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 225,
+                "start": 220
+              },
+              "source": "1.8em",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 250,
+                "start": 235
+              },
+              "source": "(bottom: 0.5pt)",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 251,
+            "start": 195
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 251,
+        "start": 127
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 252,
+        "start": 251
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 261,
+            "start": 254
+          },
+          "text": "Compare",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 265,
+            "start": 261
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 282,
+                "start": 281
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 286,
+                    "start": 285
+                  },
+                  "text": "A",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 287,
+                "start": 284
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 291,
+                    "start": 290
+                  },
+                  "text": "B",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 292,
+                "start": 289
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 293,
+            "start": 265
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 293,
+        "start": 252
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 294,
+        "start": 293
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 299,
+            "start": 296
+          },
+          "text": "Run",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 303,
+            "start": 299
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "block": true,
+          "lang": "sh",
+          "range": {
+            "end": 332,
+            "start": 303
+          },
+          "text": "quoin --version",
+          "type": "raw"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 336,
+            "start": 332
+          },
+          "text": "\n\n",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 344,
+            "start": 336
+          },
+          "text": "and wait",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 344,
+        "start": 294
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 345,
+        "start": 344
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 350,
+            "start": 347
+          },
+          "text": "In ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 367,
+                "start": 366
+              },
+              "source": "1",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 371,
+                    "start": 370
+                  },
+                  "text": "C",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 372,
+                "start": 369
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 373,
+            "start": 350
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 379,
+            "start": 373
+          },
+          "text": " words",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 379,
+        "start": 345
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 380,
+        "start": 379
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 386,
+            "start": 382
+          },
+          "text": "Box ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 401,
+                "start": 398
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 424,
+                "start": 411
+              },
+              "type": "chip"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 428,
+                    "start": 427
+                  },
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 429,
+                "start": 426
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 430,
+            "start": 386
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 430,
+        "start": 380
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 432,
+        "start": 430
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 449,
+                "start": 448
+              },
+              "source": "1",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 453,
+                    "start": 452
+                  },
+                  "text": "D",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 454,
+                "start": 451
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 455,
+            "start": 432
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 456,
+            "start": 455
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 456,
+        "start": 432
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 7,
+    "characters": 64,
+    "words": 15
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Name: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) Date: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n\n+ Why? \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n+ Compare\n\n  #table(columns: 2, [A], [B])\n+ Run\n\n  ```sh\n  quoin --version\n  ```\n\n  and wait\n+ In #table(columns: 1, [C]) words\n+ Box #box(width: 1fr, stroke: (bottom: 1pt), [x])\n\n#table(columns: 1, [D])\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

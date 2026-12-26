@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
 use super::{MAX_DEPTH, Word, remarks};
-use crate::model::{BOXES, Inline, Mark, Picture, Width, index_mark, plain};
+use crate::model::{BOXES, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -350,6 +350,13 @@ impl Word<'_> {
             "t" => {
                 let words = std::mem::take(&mut line.signs) + n.text().unwrap_or_default();
                 runs.push(Inline::Text(words));
+            }
+            "tab" if look.underline == Some(true) || leads_with_a_line(n) => {
+                flush(line, runs, look, own);
+                push_blank(match line.open.last_mut() {
+                    Some((_, body)) => body,
+                    None => &mut line.done,
+                });
             }
             "tab" | "ptab" => runs.push(text(" ")),
             "br" | "cr" => match attr(n, "type") {
@@ -728,6 +735,44 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
         }];
     }
     body.into_iter().for_each(|i| line.push(i));
+}
+
+/// Whether the paragraph that the tab `n` is in has a line up to where it
+/// stops, as forms do for an answer.
+fn leads_with_a_line(n: Node) -> bool {
+    let is = |n: &Node, name: &str| n.tag_name().name() == name;
+    let Some(paragraph) = n.ancestors().find(|a| is(a, "p")) else {
+        return false;
+    };
+    let stops = child(paragraph, "pPr").and_then(|p| child(p, "tabs"));
+    let stops = stops.into_iter().flat_map(elements);
+    let mut stops: Vec<(i64, bool)> = stops
+        .filter(|s| attr(*s, "val") != Some("clear"))
+        .filter_map(|s| {
+            let at = attr(s, "pos")?.parse().ok()?;
+            Some((
+                at,
+                matches!(attr(s, "leader"), Some("underscore" | "heavy")),
+            ))
+        })
+        .collect();
+    if !stops.iter().any(|(_, line)| *line) {
+        return false;
+    }
+    stops.sort_unstable();
+    // The tabs before it on its line.
+    let before = paragraph
+        .descendants()
+        .take_while(|d| *d != n)
+        .fold(0, |tabs, d| match d.tag_name().name() {
+            "br" | "cr" => 0,
+            "tab" if d.parent().is_some_and(|p| is(&p, "r")) => tabs + 1,
+            _ => tabs,
+        });
+    stops
+        .get(before)
+        .or(stops.last())
+        .is_some_and(|(_, line)| *line)
 }
 
 /// The tag of a content control, which only its maker reads.

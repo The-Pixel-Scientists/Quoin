@@ -17,7 +17,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{Running, Side};
+use quoin_source::{BLANK, Running, Side};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -646,6 +646,7 @@ impl Reader<'_> {
                     self.note_mark(number);
                 }
             }
+            "hrulefill" | "dotfill" if self.body => self.push(Inline::Call(BLANK.into())),
             "enquote" | "textquote" => {
                 self.input.take('*');
                 let text = self.input.group();

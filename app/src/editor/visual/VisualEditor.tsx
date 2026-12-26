@@ -813,7 +813,7 @@ function toHold(file: string, built: Built, view: EditorView, state: EditorState
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
-  const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && ['chip', 'call'].includes(node.attrs['kind'] as string));
+  const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && (['chip', 'call'].includes(node.attrs['kind'] as string) || (node.attrs['kind'] === 'raw' && node.attrs['drawn'] !== null)));
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 

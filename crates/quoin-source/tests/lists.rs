@@ -110,6 +110,25 @@ fn shift_tab_brings_an_item_and_its_children_out() {
 }
 
 #[test]
+fn an_item_that_moves_counts_as_those_beside_it() {
+    // #423: the question after the answers to the last one has a number.
+    let mut doc = open("+ Why?\n  - ☑ Tea\n  - ☐ Which\n    - one\n");
+    let which = index_of(&doc, "- ☐ Which");
+    let p = doc.outdent_item(which).unwrap();
+    apply(&mut doc, p);
+    assert_eq!(doc.source(), "+ Why?\n  - ☑ Tea\n+ Which\n  - one\n");
+    // Back under the answers, it is one of them again.
+    let p = doc.indent_item(which).unwrap();
+    apply(&mut doc, p);
+    assert_eq!(doc.source(), "+ Why?\n  - ☑ Tea\n  - ☐ Which\n    - one\n");
+    // The first in stays as it is.
+    let mut doc = open("+ One\n+ Two\n");
+    let p = doc.indent_item(index_of(&doc, "+ Two")).unwrap();
+    apply(&mut doc, p);
+    assert_eq!(doc.source(), "+ One\n  + Two\n");
+}
+
+#[test]
 fn typing_in_a_nested_item_stays_in_it() {
     let mut doc = open(LIST);
     let at = doc.source().find("deep").unwrap() + 4;

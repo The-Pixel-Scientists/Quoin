@@ -180,3 +180,51 @@ export function SigningDialog({ open, at, refused, send, onClose }: Bits) {
     </Dialog>
   );
 }
+
+/** The most lines that go in at once, as `blanks.rs` has it. */
+const MOST_LINES = 30;
+
+/** Lines to write an answer on, for a form or a questionnaire (issue #423). */
+export function BlanksDialog({ open, at, refused, send, onClose }: Bits) {
+  const [lines, setLines] = useState('3');
+  useEffect(() => setLines('3'), [open]);
+  const n = Number(lines);
+  const fits = Number.isInteger(n) && n >= 1 && n <= MOST_LINES;
+  const ready = at !== null && fits;
+  const go = () => ready && void send({ op: 'insertBlanks', at, lines: n });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title="Lines to write on"
+      description="For answers written by hand. They go under the words where the cursor was, up to the side of the page. A single line goes after the words, as in “Name:”."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={go} disabled={!ready}>
+            Add lines
+          </Button>
+        </>
+      }
+    >
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        How many lines
+        <input
+          data-autofocus
+          inputMode="numeric"
+          value={lines}
+          onChange={(e) => setLines(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            go();
+          }}
+          className={`${field} w-24`}
+        />
+      </label>
+      {!fits && <p className="text-sm text-muted">A number from 1 to {MOST_LINES}.</p>}
+      <Refused why={refused} />
+    </Dialog>
+  );
+}

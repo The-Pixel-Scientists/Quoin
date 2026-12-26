@@ -87,6 +87,18 @@ fn pictures_stay_in_their_cells() {
 }
 
 #[test]
+fn there_are_still_lines_to_write_on() {
+    // #423.
+    let blank = format!("#{}", quoin_source::BLANK);
+    let text = format!(
+        "Name: {blank} Date: {blank}\n\n+ Why? \\ {blank} \\ {blank}\n+ How? {blank}\n\n{blank} \\ {blank}\n\nThe end"
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert_eq!(words(&by_way_of(&format, &text)), text);
+    }
+}
+
+#[test]
 fn citations_are_still_citations() {
     let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);
