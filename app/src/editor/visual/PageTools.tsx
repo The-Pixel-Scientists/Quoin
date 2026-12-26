@@ -12,7 +12,7 @@ import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { chordKeys } from '../../shell/shortcuts.ts';
 import { onEnter } from '../../ui/onEnter.ts';
 import { LINE } from './model.ts';
-import type { Edit, Listed, NextPage, Piece } from './model.ts';
+import type { Edit, Listed, NextPage, Piece, Running } from './model.ts';
 
 const DEPTHS = ['Heading 1 only', 'Down to heading 2', 'Down to heading 3', 'Down to heading 4', 'Down to heading 5', 'Down to heading 6'];
 const LISTS: readonly { of: Listed; label: string; title: string }[] = [
@@ -34,20 +34,24 @@ const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-norm
 interface Props<P extends Piece | null> {
   piece: P;
   refused: string | null;
-  send: (edit: Edit) => Promise<void>;
+  /** `also` is for the whole document, once the first is done. */
+  send: (edit: Edit, also?: Edit) => Promise<unknown>;
   onClose: () => void;
 }
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
-export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen, or empty space. */ first?: Listed | 'space'; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, running, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen, empty space, or pages that count again. */ first?: Listed | 'space' | 'pages'; /** Whether the pages before a page break lie on their side. */ onSide?: boolean; /** What is on every page of the document. */ running?: Running }) {
   if (piece?.name === 'line') return null;
   if (piece ? piece.name === 'space' : first === 'space') return <SpaceForm piece={piece as Extract<Piece, { name: 'space' }> | null} at={at} {...rest} />;
   if (first === 'space' || piece?.name === 'space') return null;
-  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} first={first} expert={expert || isMarked(first)} {...rest} />;
+  if (piece ? piece.name === 'pagebreak' : first === 'pages') return <PageBreakForm piece={piece as Extract<Piece, { name: 'pagebreak' }> | null} at={at} onSide={onSide} running={running} {...rest} />;
+  if (first === 'pages' || piece?.name === 'pagebreak') return null;
+  return <ContentsForm piece={piece} at={at} first={first} expert={expert || isMarked(first)} {...rest} />;
 }
 
-function Frame({ title, description, done, by, piece, refused, send, onClose, children }: { title: string; description?: string; done: string; by: Edit; children: ReactNode } & Props<Piece | null>) {
+function Frame({ title, description, done, by, also, piece, refused, send, onClose, children }: { title: string; description?: string; done: string; by: Edit; also?: Edit; children: ReactNode } & Props<Piece | null>) {
   const byHand = piece?.plain === false;
+  const go = () => void (also ? send(by, also) : send(by));
   return (
     <Dialog
       open
@@ -63,14 +67,14 @@ function Frame({ title, description, done, by, piece, refused, send, onClose, ch
           )}
           <Button onClick={onClose}>Cancel</Button>
           {!byHand && (
-            <Button variant="primary" onClick={() => void send(by)}>
+            <Button variant="primary" onClick={go}>
               {done}
             </Button>
           )}
         </>
       }
     >
-      {byHand ? <p className="text-sm text-muted">This one has settings written by hand in Typst. Change them in the Typst view.</p> : <div className="contents" onKeyDown={onEnter(() => void send(by))}>{children}</div>}
+      {byHand ? <p className="text-sm text-muted">This one has settings written by hand in Typst. Change them in the Typst view.</p> : <div className="contents" onKeyDown={onEnter(go)}>{children}</div>}
       {refused && (
         <p role="alert" className="text-sm text-danger">
           {refused}
@@ -221,27 +225,96 @@ function ContentsForm({ at, first, expert, ...rest }: Props<Extract<Piece, { nam
   );
 }
 
-function PageBreakForm({ onSide, ...rest }: Props<Extract<Piece, { name: 'pagebreak' }>> & { onSide: boolean }) {
+/** How page numbers can look from a place on. */
+const LOOKS = [
+  ['"1"', '1, 2, 3'],
+  ['"i"', 'i, ii, iii'],
+  ['"I"', 'I, II, III'],
+  ['"A"', 'A, B, C'],
+] as const;
+
+/** Puts numbers on the pages, with all else on them as it is. */
+const numbered = (r: Running, numbers: string): Edit => ({ op: 'setRunning', numbers, top: r.top, side: r.side, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? null, bareFirst: r.bareFirst ?? false, chapter: r.chapter ?? false });
+
+/** A page break, or a new one after which the pages count again (issue #447). */
+function PageBreakForm({ at, onSide, running, ...rest }: Props<Extract<Piece, { name: 'pagebreak' }> | null> & { at: number; onSide: boolean; running?: Running }) {
   const { piece } = rest;
-  const [next, setNext] = useState(piece.next);
-  const [turned, setTurned] = useState(piece.side !== null && piece.side !== onSide);
-  const by: Edit = { op: 'setPageBreak', block: piece.block, next: turned ? 'any' : next, ...(turned ? { side: !onSide } : {}) };
+  const [next, setNext] = useState<NextPage>(piece?.next ?? 'any');
+  const [turned, setTurned] = useState(piece !== null && piece.side !== null && piece.side !== onSide);
+  const [again, setAgain] = useState(piece === null || piece.restart !== undefined);
+  const [from, setFrom] = useState(String(piece?.restart?.from ?? 1));
+  const [look, setLook] = useState(piece?.restart?.look ?? '');
+  const [front, setFront] = useState(false);
+  const n = /^\d{1,4}$/.test(from.trim()) ? Number(from) : null;
+  // A design, or Typst of the document's own, has the say over its numbers.
+  const ours = running && !running.look && !(running.top ? running.headerByHand : running.footerByHand);
+  const none = ours && running.numbers === undefined;
+  const offered = ours && running.numbers !== '"i"' && piece?.restart === undefined;
+  const roman = offered && front;
+  const restart = again && n !== null ? { from: n, ...(look || roman ? { look: look || '"1"' } : {}) } : undefined;
+  const by: Edit = turned && piece ? { op: 'setPageBreak', block: piece.block, next: 'any', side: !onSide } : { ...(piece ? { op: 'setPageBreak', block: piece.block } : { op: 'insertPageBreak', at }), next, ...(restart ? { restart } : {}) };
+  const also = !turned && restart && ours && (roman || none) ? numbered(running, roman ? '"i"' : '"1"') : undefined;
+  const send = async (edit: Edit, more?: Edit) => {
+    // The number is put right first, though one can always be taken out.
+    if (edit !== by || turned || !again || n !== null) await (more ? rest.send(edit, more) : rest.send(edit));
+  };
   return (
-    <Frame {...rest} title="Page break" done="Save" by={by}>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
-        <span>
-          {onSide ? 'Turn the pages after it upright again' : 'Turn the pages after it on their side'}
-          {!onSide && <span className="block text-muted">For a wide table or picture. A page break further on turns them upright again.</span>}
-        </span>
-      </label>
+    <Frame {...rest} send={send} title={piece ? 'Page break' : 'Start counting the pages again'} description={piece ? undefined : 'What comes next goes on a new page, and the numbers start again there.'} done={piece ? 'Save' : 'Add'} by={by} also={also}>
+      {piece && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+          <span>
+            {onSide ? 'Turn the pages after it upright again' : 'Turn the pages after it on their side'}
+            {!onSide && <span className="block text-muted">For a wide table or picture. A page break further on turns them upright again.</span>}
+          </span>
+        </label>
+      )}
       {!turned && (
         <>
+          {piece && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+              Start the page numbers again after it
+            </label>
+          )}
+          {again && (
+            <>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex flex-col gap-1.5 text-sm font-semibold">
+                  First number
+                  <input inputMode="numeric" {...(piece ? {} : { 'data-autofocus': true })} value={from} aria-invalid={n === null || undefined} onChange={(e) => setFrom(e.target.value)} className={`${field} w-28`} />
+                </label>
+                <label className="flex min-w-40 flex-1 flex-col gap-1.5 text-sm font-semibold">
+                  How they look from there
+                  <select value={look || (roman ? '"1"' : '')} onChange={(e) => setLook(e.target.value)} className={field}>
+                    {!roman && <option value="">As before</option>}
+                    {LOOKS.map(([value, name]) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ))}
+                    {look && !LOOKS.some(([value]) => value === look) && <option value={look}>{look.slice(1, -1)}</option>}
+                  </select>
+                </label>
+              </div>
+              {n === null && <p className="text-sm text-danger">Give the first number in figures, from 0 to 9999.</p>}
+              {offered && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" checked={front} onChange={(e) => setFront(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+                  <span>
+                    Number the pages before it i, ii, iii
+                    <span className="block text-muted">As books do for the contents and the preface.</span>
+                  </span>
+                </label>
+              )}
+              {none && <p className="text-sm text-muted">The pages have no numbers yet, so this puts them at the {running.top ? 'top' : 'foot'} of each.</p>}
+            </>
+          )}
           <fieldset className="flex flex-col gap-2 text-sm">
             <legend className="mb-1.5 font-semibold">What follows starts on</legend>
             {PAGES.map((p) => (
               <label key={p.next} className="flex items-center gap-2">
-                <input type="radio" name="next-page" {...(next === p.next ? { 'data-autofocus': true } : {})} checked={next === p.next} onChange={() => setNext(p.next)} className="size-4 accent-(--color-accent)" />
+                <input type="radio" name="next-page" {...(piece && next === p.next ? { 'data-autofocus': true } : {})} checked={next === p.next} onChange={() => setNext(p.next)} className="size-4 accent-(--color-accent)" />
                 {p.title}
               </label>
             ))}

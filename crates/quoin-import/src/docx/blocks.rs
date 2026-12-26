@@ -18,6 +18,7 @@ use crate::model::{
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
+use quoin_source::NextPage;
 
 /// How far in what goes on under a list item stands, in centimetres.
 const SET_IN: f64 = 0.6;
@@ -380,7 +381,10 @@ impl Word<'_> {
             let own = matches!(self.size, PageSize::Custom(..)) && self.sections[0].side;
             out.push(Piece::Block(Block::Turn(next.side != own)));
         } else if !next.runs_on {
-            out.push(Piece::Block(Block::PageBreak));
+            out.push(Piece::Block(match (next.next, &next.count) {
+                (NextPage::Any, None) => Block::PageBreak,
+                (side, count) => Block::NewPage(side, count.clone()),
+            }));
         }
     }
 
@@ -686,7 +690,8 @@ impl Word<'_> {
             self.title_across = true;
             blocks = rest;
         }
-        let breaks = |b: &&mut Block| matches!(b, Block::PageBreak | Block::Turn(_));
+        let breaks =
+            |b: &&mut Block| matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_));
         let mut all = blocks.iter_mut().filter(|b| !breaks(b));
         let (one, more) = (all.next(), all.next());
         let one = match one {

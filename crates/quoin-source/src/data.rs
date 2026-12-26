@@ -15,7 +15,7 @@ use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::wide::UNCOUNTED;
 use crate::{
-    Block, BlockKind, Document, EditError, Patch, callee_name, escape_text, joins_call,
+    Block, BlockKind, Document, EditError, Patch, callee_name, escape_text, is_item, joins_call,
     mark_at_start, string_literal,
 };
 
@@ -693,7 +693,7 @@ impl Document {
             return Ok(Patch { range, text });
         }
         match self.spot(at)? {
-            Spot::Blank(blank) => Ok(self.in_blank(&blank, at, markup)),
+            Spot::Blank(blank) => Ok(self.not_set_in(self.in_blank(&blank, at, markup))),
             Spot::Split(paragraph) => {
                 let bytes = s.as_bytes();
                 let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
@@ -724,10 +724,10 @@ impl Document {
                 }
                 if start == paragraph.start {
                     // At the start of a paragraph the block goes before it.
-                    return Ok(Patch {
+                    return Ok(self.not_set_in(Patch {
                         range: start..end,
                         text: format!("{markup}\n\n"),
-                    });
+                    }));
                 }
                 if end == paragraph.end {
                     return Ok(self.after(paragraph.end, markup));
@@ -741,6 +741,24 @@ impl Document {
                 })
             }
             Spot::After(end) => Ok(self.after(end, markup)),
+        }
+    }
+
+    /// `patch`, which puts a block at the start of a line, without the spaces
+    /// before it there: once the paragraph above is made an item, they would
+    /// have the block in that item.
+    fn not_set_in(&self, patch: Patch) -> Patch {
+        let before = &self.source()[..patch.range.start];
+        let start = before.trim_end_matches([' ', '\t']).len();
+        let above = self.blocks().iter().rev();
+        let mut above = above.skip_while(|b| b.range.start >= start || b.kind == BlockKind::Break);
+        let item = above.next().is_some_and(|b| is_item(&b.kind));
+        if item || !(start == 0 || before[..start].ends_with('\n')) {
+            return patch;
+        }
+        Patch {
+            range: start..patch.range.end,
+            ..patch
         }
     }
 

@@ -9,12 +9,15 @@ use serde::Deserialize;
 use std::ops::Range;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
-use crate::{BlockKind, Document, EditError, Patch, escape_markup, is_item, string_literal};
+use crate::{
+    BlockKind, Document, EditError, Patch, Restart, escape_markup, is_item, string_literal,
+};
 
 /// Which page the words after a page break go on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NextPage {
+    #[default]
     Any,
     Odd,
     Even,
@@ -190,6 +193,7 @@ impl Document {
         self.only_call(block)
             .and_then(|call| call.children().next())
             .is_some_and(|callee| callee.leaf_text() == "pagebreak")
+            || self.restart(block).is_some()
     }
 
     /// Patch to put a contents list at byte `at`, with where the cursor goes.
@@ -204,9 +208,20 @@ impl Document {
         self.insert_piece(at, &call(name, contents(of, title, depth)?, &[]))
     }
 
-    /// Patch to put a page break at byte `at`, with where the cursor goes.
-    pub fn insert_page_break(&self, at: usize) -> Result<(Patch, usize), EditError> {
-        self.insert_piece(at, "#pagebreak()")
+    /// Patch to put a page break at byte `at`, with where the cursor goes, or
+    /// one after which the pages count from the start again. Apply that with
+    /// [`Document::apply_locked`].
+    pub fn insert_page_break(
+        &self,
+        at: usize,
+        next: NextPage,
+        restart: Option<&Restart>,
+    ) -> Result<(Patch, usize), EditError> {
+        let markup = match restart {
+            Some(restart) => restart.write(next)?,
+            None => call("pagebreak", break_to(next), &[]),
+        };
+        self.insert_piece(at, &markup)
     }
 
     /// Patch to put a line across the page at byte `at`, or three stars in the
@@ -291,17 +306,19 @@ impl Document {
     }
 
     /// Patch to say which page the words after the page break in `block` go
-    /// on, or that the pages from there on lie on their side or stand
-    /// upright. Those start on the next page, whichever it is. Apply it with
+    /// on, that the pages count from the start again there, or that they lie
+    /// on their side or stand upright from there on. Those start on the next
+    /// page, whichever it is, and count on. Apply it with
     /// [`Document::apply_locked`]: a set rule is locked in the visual editor.
     pub fn set_page_break(
         &self,
         block: usize,
         next: NextPage,
         side: Option<bool>,
+        restart: Option<&Restart>,
     ) -> Result<Patch, EditError> {
-        let turned = self.turn(block).is_some();
-        if side.is_none() && !turned {
+        let turned = self.turn(block).is_some() || self.restart(block).is_some();
+        if side.is_none() && restart.is_none() && !turned {
             return self.set_piece(block, "pagebreak", break_to(next));
         }
         if !turned && !self.is_page_break(block) {
@@ -313,7 +330,10 @@ impl Document {
             range: start..start + whole.len(),
             text: match side {
                 Some(side) => format!("#set page(flipped: {side})"),
-                None => call("pagebreak", break_to(next), &[]),
+                None => match restart {
+                    Some(restart) => restart.write(next)?,
+                    None => call("pagebreak", break_to(next), &[]),
+                },
             },
         })
     }
@@ -343,6 +363,7 @@ impl Document {
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let callee = self.only_call(block).and_then(|c| c.children().next());
         let is_piece = self.turn(block).is_some()
+            || self.restart(block).is_some()
             || callee.is_some_and(|c| {
                 let name = &c.leaf_text()[..];
                 ["pagebreak", "line", "v"].contains(&name)
@@ -506,7 +527,10 @@ impl Document {
         let made = Document::open(made, self.config.clone());
         let start = patch.range.start + patch.text.find('#')?;
         let block = made.blocks().iter().position(|b| b.range.start == start)?;
-        (made.only_call(block).is_some() || made.is_chapter(block)).then_some(PutIn {
+        let one = made.only_call(block).is_some()
+            || made.is_chapter(block)
+            || made.restart(block).is_some();
+        one.then_some(PutIn {
             patch,
             made,
             start,

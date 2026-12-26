@@ -827,9 +827,12 @@ mod export {
         );
         let footer = docx_part(&file, "word/footer1.xml");
         assert!(
-            footer.contains("w:val=\"center\"") && footer.contains("PAGE \\* roman"),
+            footer.contains("w:val=\"center\"") && footer.contains("w:instr=\" PAGE \""),
             "{footer}"
         );
+        // The section says how they look, so that the contents agree.
+        let document = docx_part(&file, "word/document.xml");
+        assert!(document.contains("w:fmt=\"lowerRoman\""), "{document}");
         // The chapters' numbers, where the front has its own.
         let file = word(
             "docx-parts",
@@ -1122,7 +1125,9 @@ mod export {
         let folder = Folder::new("docx-pages", &[("main.typ", text)]);
         let file = open(&folder).export(&ExportFormat::Docx).unwrap().remove(0);
         let doc = docx_part(&file, "word/document.xml");
-        assert_eq!(doc.matches("<w:pageBreakBefore/>").count(), 2, "{doc}");
+        assert_eq!(doc.matches("<w:pageBreakBefore/>").count(), 1, "{doc}");
+        // Only a section can start on a right-hand page.
+        assert_eq!(doc.matches("<w:type w:val=\"oddPage\"/>").count(), 1);
         let two = doc.find(">Two<").unwrap();
         let near = doc[..two].rfind("<w:pageBreakBefore/>").unwrap();
         assert!(!doc[near..two].contains("</w:p>"), "{doc}");

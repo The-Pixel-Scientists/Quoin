@@ -18,6 +18,9 @@ pub(crate) struct Edges {
     pub(crate) preamble: String,
     /// The style of the first page, where that is not as the rest.
     pub(crate) first: Option<&'static str>,
+    /// LaTeX's name for how the numbers of the pages look at first, where it
+    /// is not `arabic`.
+    pub(crate) look: Option<&'static str>,
     /// By the names they have in `preamble`.
     pub(crate) pictures: Vec<(String, Vec<u8>)>,
 }
@@ -69,7 +72,8 @@ pub(crate) fn edges(
         Some(l) => l.rest.edges.iter().flatten().find_map(sign),
         None => running.numbers.as_deref().and_then(signs),
     };
-    if let Some(name) = sign.filter(|name| *name != "arabic") {
+    out.look = sign.filter(|name| *name != "arabic");
+    if let Some(name) = out.look {
         let _ = writeln!(out.preamble, "\\pagenumbering{{{name}}}");
     }
     let (rest, first, even) = match letterhead {
@@ -280,7 +284,8 @@ fn of_settings(running: &Running) -> Places {
 }
 
 /// LaTeX's name for the way `numbering` writes the first of its numbers.
-fn signs(numbering: &str) -> Option<&'static str> {
+/// LaTeX's name for the way that a page's number looks.
+pub(crate) fn signs(numbering: &str) -> Option<&'static str> {
     let pattern = quoted(numbering)?;
     pattern.chars().find_map(|c| match c {
         '1' => Some("arabic"),

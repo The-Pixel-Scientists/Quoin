@@ -170,7 +170,7 @@ Table** on it there to put them right. An [index](index-glossary.md) is Word's o
 too: click in it and press F9.
 The paper and its margins are the document's, and pages on their side are so in
 Word too. A page break, or a chapter that starts on the right, starts a new page there,
-though not always a right-hand or left-hand one. Drawings and diagrams arrive as pictures. Pictures side by side are in a
+on the same side, and page numbers that start again do so in Word. Drawings and diagrams arrive as pictures. Pictures side by side are in a
 table with no lines, each over its caption.
 
 Citations are ones that Zotero can work with. Someone who has it can add to them in

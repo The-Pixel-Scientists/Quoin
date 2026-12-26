@@ -72,12 +72,20 @@ pub fn check(imported: &Imported) {
     let mut config = Config::default();
     config.add_own_styles(&styles(imported));
     let doc = Document::open(imported.main.as_str(), config);
+    // Pages that count from the start again have a dialog of their own.
+    let restarts = doc.restarts();
+    let again = |t: &str| {
+        restarts
+            .iter()
+            .any(|(at, ..)| doc.source()[at.clone()] == *t.trim_end())
+    };
     let locked: Vec<&str> = doc
         .locked_texts()
         .into_iter()
         .filter(|t| {
             !t.starts_with("#set ")
                 && !t.starts_with("#import ")
+                && !again(t)
                 && !t.starts_with("#show selector(heading).or(title): set ")
                 && !t.starts_with("#show title: set align(")
                 && !t.starts_with("#show heading.where(level: ")

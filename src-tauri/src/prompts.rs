@@ -53,7 +53,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertSigning { at, .. }
         | Edit::InsertContents { at, .. }
         | Edit::InsertEntry { at, .. }
-        | Edit::InsertPageBreak { at }
+        | Edit::InsertPageBreak { at, .. }
         | Edit::InsertLine { at, .. }
         | Edit::InsertSpace { at, .. }
         | Edit::InsertBlanks { at, .. }

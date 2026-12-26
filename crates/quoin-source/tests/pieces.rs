@@ -2,7 +2,7 @@
 //
 //! Contents lists and page breaks (#199).
 
-use quoin_source::{Config, Document, EditError, Listed, NextPage, Patch};
+use quoin_source::{BlockKind, Config, Document, EditError, Listed, NextPage, Patch, Restart};
 
 fn open(source: &str) -> Document {
     Document::open(source, Config::default())
@@ -22,7 +22,10 @@ fn done(source: &str, made: Result<(Patch, usize), EditError>) -> String {
 fn broken(source: &str) -> String {
     let at = source.find('|').unwrap();
     let source = source.replace('|', "");
-    done(&source, open(&source).insert_page_break(at))
+    done(
+        &source,
+        open(&source).insert_page_break(at, NextPage::Any, None),
+    )
 }
 
 #[test]
@@ -95,10 +98,13 @@ fn a_page_does_not_start_in_a_slot_that_may_be_a_box() {
     let doc = Document::open(source, config);
     let at = |words| source.find(words).unwrap();
     for word in ["Me.", "e.", ".\n\n#"] {
-        let made = doc.insert_page_break(at(word));
+        let made = doc.insert_page_break(at(word), NextPage::Any, None);
         assert_eq!(made, Err(EditError::PageBreakInSlot), "{word}");
     }
-    assert!(doc.insert_page_break(at("you")).is_ok());
+    assert!(
+        doc.insert_page_break(at("you"), NextPage::Any, None)
+            .is_ok()
+    );
     assert!(doc.insert_contents(at("e."), None, None, None).is_ok());
 }
 
@@ -134,7 +140,8 @@ fn what_the_form_does_not_know_is_kept() {
         "#outline(depth: 3, indent: 1em)\n\nOne.\n"
     );
     let source = "One.\n\n#pagebreak(weak: true)\n";
-    let to = |source: &str, next| set(source, open(source).set_page_break(2, next, None)).unwrap();
+    let to =
+        |source: &str, next| set(source, open(source).set_page_break(2, next, None, None)).unwrap();
     let odd = to(source, NextPage::Odd);
     assert_eq!(odd, "One.\n\n#pagebreak(to: \"odd\", weak: true)\n");
     assert_eq!(to(&odd, NextPage::Any), source);
@@ -293,7 +300,7 @@ fn an_appendix_put_before_the_others_is_the_first_of_them() {
 fn a_page_break_turns_the_pages_after_it() {
     let set = |source: &str, block, next, side| {
         let mut d = open(source);
-        d.apply_locked(&d.set_page_break(block, next, side)?)?;
+        d.apply_locked(&d.set_page_break(block, next, side, None)?)?;
         Ok::<_, EditError>(d.source().to_owned())
     };
     let plain = "One.\n\n#pagebreak()\n\nTwo.\n";
@@ -372,4 +379,91 @@ fn space_goes_in_changes_and_comes_out() {
         assert!(doc.insert_space(4, high).is_err(), "{high}");
     }
     assert!(doc.set_space(0, "3em").is_err());
+}
+
+/// The pages count from the start again after a page break (#447).
+#[test]
+fn pages_that_count_again() {
+    let one = |look: Option<&str>| Restart {
+        from: 1,
+        look: look.map(str::to_string),
+    };
+    let arabic = "#pagebreak()\n#set page(numbering: \"1\")\n#counter(page).update(1)\n#pagebreak(weak: true)";
+    let mut doc = open("Preface.\n\nThe quay.\n");
+    let (patch, caret) = doc
+        .insert_page_break(10, NextPage::Any, Some(&one(Some("\"1\""))))
+        .unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), format!("Preface.\n\n{arabic}\n\nThe quay.\n"));
+    assert_eq!(&doc.source()[caret..], "The quay.\n");
+    // It is one block, and no setting of the document or of what comes later.
+    let kinds: Vec<_> = doc.blocks().iter().map(|b| b.kind.clone()).collect();
+    use BlockKind::{Break, Locked, Paragraph};
+    assert_eq!(kinds, [Paragraph, Break, Locked, Break, Paragraph]);
+    assert_eq!(doc.running().numbers, None);
+    assert!(!doc.running().later);
+
+    let as_before = "#pagebreak(to: \"odd\")\n#counter(page).update(1)\n#pagebreak(weak: true)";
+    let patch = doc.set_page_break(2, NextPage::Odd, None, Some(&one(None)));
+    doc.apply_locked(&patch.unwrap()).unwrap();
+    assert_eq!(
+        doc.source(),
+        format!("Preface.\n\n{as_before}\n\nThe quay.\n")
+    );
+    assert_eq!(doc.restarts()[0].1, NextPage::Odd);
+    let patch = doc.set_page_break(2, NextPage::Odd, None, None).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "Preface.\n\n#pagebreak(to: \"odd\")\n\nThe quay.\n"
+    );
+    // On words that go on under it, it is nothing of the kind.
+    assert_eq!(open(&format!("One.\n\n{arabic}\nTwo.\n")).restarts(), []);
+    for bad in ["1", "\"\"", "\"1\") #x(\"", "\"\\\""] {
+        assert!(
+            doc.set_page_break(2, NextPage::Any, None, Some(&one(Some(bad))))
+                .is_err()
+        );
+    }
+
+    let mut doc = open(&format!("One.\n\n{arabic}\n\nTwo.\n"));
+    let (patch, _) = doc.remove_piece(2).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), "One.\n\nTwo.\n");
+    // With nothing after it, there is an empty line to go on writing on.
+    for (text, at) in [("One.\n\n\n\n", 6), ("One.\n", 4)] {
+        let mut doc = open(text);
+        let made = doc.insert_page_break(at, NextPage::Any, Some(&one(Some("\"1\""))));
+        let (patch, caret) = made.unwrap();
+        doc.apply_locked(&patch).unwrap();
+        let there = format!("One.\n\n{arabic}\n\n");
+        assert_eq!(&doc.source()[..caret], there);
+        assert_eq!(doc.source()[caret..].trim(), "");
+        doc.apply(&doc.insert_text(caret, "Two.").unwrap()).unwrap();
+        assert_eq!(doc.source().trim_end(), format!("{there}Two."));
+    }
+    // What is cut from before it to after it takes it along.
+    let mut doc = open(&format!("One.\n\n{arabic}\n\nTwo.\n"));
+    let patch = doc
+        .delete_range(3..doc.source().find("Two").unwrap() + 2)
+        .unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), "Oneo.\n");
+}
+
+#[test]
+fn a_page_break_stays_out_of_what_is_beside_it() {
+    // Nothing joins it, as Typst refuses one in a heading.
+    let doc = open("= One\n\n#pagebreak()\n\nTwo.\n");
+    assert!(doc.join_with_next(0).is_err());
+    assert!(doc.join_with_next(2).is_err());
+    // Nor is it set in, where a space was left on the line: it would be in
+    // the item that is made of the paragraph above it.
+    for (text, at) in [("One\n\n \n\nTwo.\n", 6), ("One\n\n Two.\n", 6)] {
+        let doc = open(text);
+        let (patch, _) = doc.insert_page_break(at, NextPage::Any, None).unwrap();
+        let mut made = doc.source().to_string();
+        made.replace_range(patch.range, &patch.text);
+        assert!(made.contains("\n#pagebreak()\n"), "{made:?}");
+    }
 }

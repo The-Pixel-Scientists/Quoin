@@ -14,8 +14,8 @@ use quoin_source::{
     Across, BlockKind, BlockView, Border, Case, CellBlock, CellsChange, Colour, Config, Counted,
     Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse, Frame,
     FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
-    PhraseError, PictureLook, Place, RowChange, Running, Section, Shades, Side, Slot, Stands,
-    Styles, TableChange, Take, Target,
+    PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades, Side, Slot,
+    Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -646,6 +646,11 @@ pub enum Edit {
     },
     InsertPageBreak {
         at: usize,
+        #[serde(default)]
+        next: NextPage,
+        /// The pages count from the start again after it (#447).
+        #[serde(default)]
+        restart: Option<Restart>,
     },
     /// Puts a line across the page (#374).
     InsertLine {
@@ -670,6 +675,8 @@ pub enum Edit {
         /// Whether the pages after it lie on their side, where it says (#277).
         #[serde(default)]
         side: Option<bool>,
+        #[serde(default)]
+        restart: Option<Restart>,
     },
     /// Puts a chapter in at `at` (#207): a new file with `chapter` as its
     /// heading, or the document's file of that path.
@@ -2184,7 +2191,10 @@ impl EditorDoc {
             } => d.set_contents(*block, *of, title.as_deref(), *depth),
             Edit::InsertEntry { at, entry } => d.insert_entry(*at, entry),
             Edit::SetEntry { from, to, entry } => d.set_entry(*from..*to, entry),
-            Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
+            Edit::InsertPageBreak { at, next, restart } => with_caret(
+                d.insert_page_break(*at, *next, restart.as_ref()),
+                &mut set_caret,
+            ),
             Edit::InsertBlanks { at, lines } => {
                 if !(1..=quoin_source::MOST_BLANKS).contains(lines) {
                     let most = quoin_source::MOST_BLANKS;
@@ -2199,7 +2209,12 @@ impl EditorDoc {
                 with_caret(d.insert_space(*at, high), &mut set_caret)
             }
             Edit::SetSpace { block, high } => d.set_space(*block, high),
-            Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
+            Edit::SetPageBreak {
+                block,
+                next,
+                side,
+                restart,
+            } => d.set_page_break(*block, *next, *side, restart.as_ref()),
             // The window's command turns it into the next (chapters.rs).
             Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),
             Edit::IncludeFile { at, path, appendix } => {
@@ -2446,6 +2461,10 @@ impl EditorDoc {
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
                 | Edit::SetPageBreak { .. }
+                | Edit::InsertPageBreak {
+                    restart: Some(_),
+                    ..
+                }
                 | Edit::ListBibliography { .. }
                 | Edit::ReadyReferences { .. }
                 | Edit::LongTables
@@ -4072,6 +4091,21 @@ mod tests {
         assert_eq!(run(&mut doc, turn), (turned.into(), Some(29)));
         let remove = serde_json::json!({"op": "removePiece", "block": 2});
         assert_eq!(run(&mut doc, remove), ("One\n\ntwo.\n".into(), Some(5)));
+
+        // One after which the pages count again (#447), put in and changed.
+        let insert = serde_json::json!({"op": "insertPageBreak", "at": 5, "next": "odd", "restart": {"from": 1, "look": "\"1\""}});
+        let again = |to: &str, count: &str| {
+            format!("One\n\n#pagebreak({to}){count}\n#pagebreak(weak: true)\n\ntwo.\n")
+        };
+        let count = "\n#set page(numbering: \"1\")\n#counter(page).update(1)";
+        assert_eq!(run(&mut doc, insert).0, again("to: \"odd\"", count));
+        let set = serde_json::json!({"op": "setPageBreak", "block": 2, "next": "any", "restart": {"from": 20}});
+        let count = "\n#counter(page).update(20)";
+        assert_eq!(run(&mut doc, set).0, again("", count));
+        let set = serde_json::json!({"op": "setPageBreak", "block": 2, "next": "any"});
+        assert_eq!(run(&mut doc, set).0, "One\n\n#pagebreak()\n\ntwo.\n");
+        let remove = serde_json::json!({"op": "removePiece", "block": 2});
+        assert_eq!(run(&mut doc, remove).0, "One\n\ntwo.\n");
         let insert = serde_json::json!({"op": "insertContents", "at": 0, "title": "", "depth": 2});
         let listed = "#outline(title: none, depth: 2)\n\nOne\n\ntwo.\n";
         assert_eq!(run(&mut doc, insert), (listed.into(), Some(33)));

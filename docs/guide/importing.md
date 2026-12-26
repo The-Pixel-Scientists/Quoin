@@ -50,6 +50,8 @@ These come across:
   that is not. One in Arabic or Hebrew still runs from the right
 - indented first lines, where most paragraphs have one
 - numbers for the lines
+- where the page numbers start again or change to i, ii, iii, and pages that have to be on
+  the right or the left
 - the header, the footer and the page number, which you can change in **Settings**, and
   whether the first page is without them
 - words across the pages, such as DRAFT, and a line round the page, where they are the

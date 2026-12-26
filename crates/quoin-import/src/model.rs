@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use quoin_source::{BLANK, Entry, Lines, Running, Shades, StyleLook, TO_RIGHT};
+use quoin_source::{BLANK, Entry, Lines, NextPage, Restart, Running, Shades, StyleLook, TO_RIGHT};
 
 pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
@@ -90,23 +90,41 @@ impl Doc {
     /// Has the document say once that each main heading starts a page, where
     /// there is a break before every one of them.
     pub fn settle_chapters(&mut self) {
+        if self.page.running.numbers.is_none() {
+            // Nothing shows how the pages count.
+            for b in &mut self.blocks {
+                if let Block::NewPage(_, count) = b {
+                    *count = None;
+                }
+            }
+        }
         let starts = |b: &Block| match b {
             Block::Heading { level: 1, .. } | Block::Outline(_) => true,
             Block::Bibliography { titled, .. } => *titled,
             _ => false,
         };
         let broken = |n: usize| match n.checked_sub(1) {
-            Some(before) => self.blocks[before] == Block::PageBreak,
+            Some(before) => matches!(self.blocks[before], Block::PageBreak | Block::NewPage(..)),
             None => self.title.is_none() && !self.byline,
         };
         let all = |b: &Block| matches!(b, Block::Heading { level: 1, .. });
         let mut places = (0..self.blocks.len()).filter(|n| starts(&self.blocks[*n]));
         let many = self.blocks.iter().filter(|b| all(b)).count() > 1;
-        self.chapters |= many && places.all(broken);
+        if many && !self.chapters && places.clone().all(broken) {
+            self.chapters = true;
+            let right = |n: usize| match n.checked_sub(1) {
+                Some(before) => matches!(self.blocks[before], Block::NewPage(NextPage::Odd, _)),
+                None => true,
+            };
+            let odd = Block::NewPage(NextPage::Odd, None);
+            self.right_hand |= self.blocks.contains(&odd) && places.all(right);
+        }
         if self.chapters {
+            // Where numbers start again there is a break of its own.
+            let plain = |b: &Block| matches!(b, Block::PageBreak | Block::NewPage(_, None));
             let mut next = self.blocks.iter().skip(1);
             let gone: Vec<bool> = (self.blocks.iter())
-                .map(|b| next.next().is_some_and(starts) && *b == Block::PageBreak)
+                .map(|b| next.next().is_some_and(starts) && plain(b))
                 .collect();
             let mut gone = gone.into_iter();
             self.blocks.retain(|_| !gone.next().unwrap_or(false));
@@ -123,7 +141,7 @@ impl Doc {
             if is_space(&b) && out.is_empty() && self.title.is_some() {
                 continue;
             }
-            if matches!(b, Block::PageBreak | Block::Turn(_)) {
+            if matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_)) {
                 while out.last().is_some_and(is_space) {
                     out.pop();
                 }
@@ -284,6 +302,9 @@ pub enum Block {
     /// Empty space down the page.
     Space(Space),
     PageBreak,
+    /// A new page on a certain side, or one that the numbers of the pages
+    /// start again on.
+    NewPage(NextPage, Option<Restart>),
     /// The pages from here on lie on their side, or stand upright again.
     Turn(bool),
     /// The table of contents, to this level when there are headings below it.
@@ -725,6 +746,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Rule
             | Block::Space(_)
             | Block::PageBreak
+            | Block::NewPage(..)
             | Block::Turn(_)
             | Block::Outline(_)
             | Block::Captions { .. }

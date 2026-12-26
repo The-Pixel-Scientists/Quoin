@@ -205,7 +205,12 @@ impl Document {
     /// part of the document from there on.
     pub(crate) fn changes_later(&self, func: &str, names: &[&str]) -> bool {
         let rules = self.top_rules();
-        let mut later = rules.iter().filter(|r| r.func == func && !r.leading);
+        // A page break says itself how the numbers look after it.
+        let breaks = self.restarts();
+        let own = |r: &&Rule| breaks.iter().any(|b| b.0.contains(&r.range.start));
+        let mut later = rules
+            .iter()
+            .filter(|r| r.func == func && !r.leading && !own(r));
         later.any(|r| r.named.iter().any(|(n, ..)| names.contains(&&n[..])))
     }
 

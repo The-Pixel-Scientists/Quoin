@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use quoin_source::Running;
+use quoin_source::{NextPage, Running};
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -25,7 +25,7 @@ use crate::across;
 use crate::boxes;
 use crate::colours;
 use crate::docx_cites::{self, Cites};
-use crate::docx_contents::{self, FIELD_END, Pages};
+use crate::docx_contents::{self, FIELD_END, Pages, field_start};
 use crate::docx_edges::{self, Drawn};
 use crate::docx_fonts;
 use crate::docx_language;
@@ -47,11 +47,12 @@ use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
 use crate::own_styles;
+use crate::page_refs;
 use crate::remarks::{self, Remark, Remarks};
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
-use crate::turns::{self, Paper, Turn};
+use crate::turns::{self, Count, Paper, Turn};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way, `running` is what the document's
@@ -75,13 +76,22 @@ pub(crate) fn docx(
         drawn
     });
     let numbers = Numbers::of(document);
+    let counted = docx_edges::counted(running, found.counts);
     let mut w = Writer {
         world,
         drawn: drawn.unwrap_or_default(),
         letters: letterhead.map(Letterhead::fonts).unwrap_or_default(),
         running,
-        edges: docx_edges::edges(running, paper.text_width(paper.side), paper.shorter()),
+        edges: docx_edges::edges(
+            running,
+            paper.text_width(paper.side),
+            paper.shorter(),
+            counted,
+        ),
         sideways: [paper.usual; 2],
+        counted,
+        figures: [running.numbers.clone(), running.numbers.clone()],
+        starts: (NextPage::Any, None),
         turned: false,
         section: 0,
         across: false,
@@ -159,6 +169,8 @@ struct Found<'a> {
     series: Vec<String>,
     /// The headings in the text: how deep each is, and its id.
     headings: Vec<(usize, Option<&'a str>)>,
+    /// The pages count from the start again somewhere.
+    counts: bool,
 }
 
 impl<'a> Found<'a> {
@@ -168,6 +180,7 @@ impl<'a> Found<'a> {
                 continue;
             };
             self.ids.extend(attr(e, "id"));
+            self.counts |= turns::count(e).is_some();
             let mut place = place;
             match (attr(e, "role"), place) {
                 (Some("doc-endnotes"), _) => place = Place::Notes,
@@ -395,6 +408,12 @@ pub(crate) struct Writer<'a> {
     paper: Paper,
     /// Whether the pages lie on their side here, and in the main file.
     sideways: [bool; 2],
+    /// Whether the pages count from the start again somewhere, how the numbers
+    /// look here and in the main file, and the page that the section starts
+    /// on, with its number where that is not the next.
+    counted: bool,
+    figures: [Option<String>; 2],
+    starts: (NextPage, Option<usize>),
     /// Whether any pages lie otherwise than most.
     turned: bool,
     /// Where in the body the section starts.
@@ -718,11 +737,23 @@ impl Writer<'_> {
                 self.note_format
             );
         }
-        if self.runs_on {
-            out.push_str("<w:type w:val=\"continuous\"/>");
+        let kind = match self.starts.0 {
+            _ if self.runs_on => Some("continuous"),
+            NextPage::Any => None,
+            NextPage::Odd => Some("oddPage"),
+            NextPage::Even => Some("evenPage"),
+        };
+        if let Some(kind) = kind {
+            let _ = write!(out, "<w:type w:val=\"{kind}\"/>");
         }
+        let numbers = match self.counted {
+            true => docx_edges::numbered(self.figures[0].as_deref(), self.starts.1),
+            false => String::new(),
+        };
         let borders = docx_edges::borders(self.running.frame);
-        out += &self.paper.section(self.sideways[0], self.across, &borders);
+        out += &self
+            .paper
+            .section(self.sideways[0], self.across, &borders, &numbers);
         // Only in the first section, where the first page is.
         if self.section == 0 && (own || self.drawn.iter().any(|e| e.pages == "first")) {
             out.push_str("<w:titlePg/>");
@@ -739,7 +770,12 @@ impl Writer<'_> {
             Turn::To { side, .. } => (side, side),
             Turn::Back => (self.sideways[1], self.sideways[1]),
         };
-        if side == self.sideways[0] {
+        // A chapter's own numbers end with it.
+        let figures = match turn {
+            Turn::Back => self.figures[1].clone(),
+            Turn::To { .. } => self.figures[0].clone(),
+        };
+        if side == self.sideways[0] && (figures == self.figures[0] || !self.counted) {
             self.sideways[1] = main;
             self.new_page = self.runs_on || self.body.len() > self.section;
             return;
@@ -747,8 +783,24 @@ impl Writer<'_> {
         self.end_section();
         self.runs_on = false;
         self.new_page = false;
-        self.turned = true;
+        self.turned |= side != self.sideways[0];
         self.sideways = [side, main];
+        self.figures[0] = figures;
+    }
+
+    /// Goes over to a section whose pages count from the start again (#447).
+    fn count_from(&mut self, count: Count) {
+        self.finish_paragraph();
+        self.end_section();
+        self.runs_on = false;
+        self.new_page = false;
+        self.starts = (count.next, Some(count.from));
+        if let Some(look) = count.look {
+            if !count.within {
+                self.figures[1] = Some(look.clone());
+            }
+            self.figures[0] = Some(look);
+        }
     }
 
     /// Goes over to a section that is `across` all the columns, or not, on
@@ -764,6 +816,7 @@ impl Writer<'_> {
         let any = self.body.len() > self.section;
         if any {
             let section = self.section();
+            self.starts = (NextPage::Any, None);
             self.closed = None;
             // The last paragraph of a section says so.
             match self.ended.filter(|(end, ..)| *end == self.body.len()) {
@@ -1147,13 +1200,23 @@ impl Writer<'_> {
                     );
                 }
             }
-            "div" if turns::is_page_break(el) => {
+            "div" if let Some(next) = turns::page_break(el) => {
                 self.finish_paragraph();
-                self.new_page = true;
+                match next {
+                    NextPage::Any => self.new_page = true,
+                    // Only a section can say which side it starts on.
+                    side => {
+                        self.end_section();
+                        self.runs_on = false;
+                        self.new_page = false;
+                        self.starts.0 = side;
+                    }
+                }
             }
             "div" if turns::turn(el).is_some() => {
                 turns::turn(el).into_iter().for_each(|turn| self.turn(turn));
             }
+            "div" if let Some(count) = turns::count(el) => self.count_from(count),
             "div" if laid_out::side(el).is_some() => {
                 self.finish_paragraph();
                 let before = std::mem::replace(&mut self.side, laid_out::side(el));
@@ -1455,6 +1518,20 @@ impl Writer<'_> {
     fn link(&mut self, el: &HtmlElement, style: RunStyle) {
         let href = attr(el, "href").unwrap_or("");
         let only_words = (el.children.iter()).all(|c| !matches!(c, HtmlNode::Element(_)));
+        if let Some((before, page)) = page_refs::halves(el)
+            && let Some(name) = href.strip_prefix('#').and_then(|id| self.bookmarks.get(id))
+        {
+            let field = field_start(&format!("PAGEREF {name} \\h"));
+            self.text(&before, style);
+            let p = self.paragraph();
+            p.xml.push_str(&field);
+            p.last = None;
+            self.text(&page, style);
+            let p = self.paragraph();
+            p.xml.push_str(FIELD_END);
+            p.last = None;
+            return;
+        }
         if let Some(id) = href.strip_prefix('#')
             && only_words
             && !self.in_contents
@@ -1983,6 +2060,7 @@ impl Writer<'_> {
                 self.running,
                 self.paper.text_width(!self.paper.side),
                 self.paper.shorter(),
+                self.counted,
             ),
             false => [None, None],
         };
