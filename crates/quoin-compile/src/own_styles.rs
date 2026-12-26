@@ -18,6 +18,9 @@ use crate::file_name;
 /// What the class of words in a style starts with, for Word.
 const CLASS: &str = "quoin-own-";
 
+/// How far to the left of the others a first line starts, in CSS.
+const HANGS: &str = "text-indent: -";
+
 /// How a style is said in the HTML.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum As {
@@ -108,8 +111,14 @@ impl StandIn {
             "margin: 1em 0 1em{}",
             left.as_deref().unwrap_or(" 0")
         )];
-        if look.fill.is_some() || look.bar.is_some() {
+        let set_in = look.fill.is_some() || look.bar.is_some();
+        if set_in {
             css.push("padding: 0.7em".into());
+        }
+        if let Some(cm) = look.hang {
+            let room = if set_in { "0.7em" } else { "0em" };
+            css.push(format!("padding-left: calc({room} + {cm}cm)"));
+            css.push(format!("{HANGS}{cm}cm"));
         }
         css.extend(look.fill.iter().map(|c| format!("background: {c}")));
         css.extend((look.bar.iter()).map(|c| format!("border-left: 2pt solid {c}")));
@@ -142,6 +151,12 @@ pub(crate) fn uses(el: &HtmlElement, style: &OwnStyle) -> bool {
             .children
             .iter()
             .any(|c| matches!(c, HtmlNode::Element(inside) if uses(inside, style)))
+}
+
+/// How much further in the lines of `el` after the first are, in centimetres.
+pub(crate) fn hang(el: &HtmlElement) -> Option<f64> {
+    let (_, after) = attr(el, "style")?.split_once(HANGS)?;
+    after.split_once("cm")?.0.parse().ok()
 }
 
 /// Has `el` look like `style` in a web page whose text is `points` high.
@@ -232,8 +247,15 @@ fn paragraph(look: &StyleLook) -> String {
             digits(fill)
         );
     }
-    if let Some(cm) = look.indent {
-        let _ = write!(out, "<w:ind w:left=\"{}\"/>", (cm / 2.54 * 1440.0).round());
+    if look.indent.is_some() || look.hang.is_some() {
+        let twips = |cm: f64| (cm / 2.54 * 1440.0).round();
+        let hang = look.hang.unwrap_or(0.0);
+        let left = twips(look.indent.unwrap_or(0.0) + hang);
+        let _ = write!(out, "<w:ind w:left=\"{left}\"");
+        if hang > 0.0 {
+            let _ = write!(out, " w:hanging=\"{}\"", twips(hang));
+        }
+        out.push_str("/>");
     }
     match look.align {
         Some(StyleSide::Center) => out.push_str("<w:jc w:val=\"center\"/>"),

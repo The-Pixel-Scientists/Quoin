@@ -1896,3 +1896,28 @@ fn a_line_round_the_page_is_there_when_every_page_has_it() {
     assert_eq!(of(&first, &first), (false, 1));
     assert_eq!(of(&borders("none", ""), ""), (false, 0));
 }
+
+#[test]
+fn paragraphs_hang_where_the_file_says_so() {
+    let hung =
+        |ind: &str, words: &str| format!("<w:p><w:pPr><w:ind {ind}/></w:pPr>{}</w:p>", t(words));
+    let all = [
+        hung(r#"w:left="720" w:hanging="720""#, "Smith (1998)."),
+        hung(r#"w:left="720" w:hanging="720""#, "Vale (2004)."),
+        hung(r#"w:left="284" w:hanging="284""#, "A narrower one."),
+        hung(r#"w:left="720""#, "Set in, and no more."),
+        hung(r#"w:left="720" w:hanging="10""#, "Too little to see."),
+    ];
+    let (text, notes) = body(&all.concat());
+    assert_eq!(
+        text,
+        "#hanging-indent[Smith (1998).]\n\n#hanging-indent[Vale (2004).]\n\n#hanging-indent-2[A narrower one.]\n\nSet in, and no more.\n\nToo little to see."
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // One in a cell stays as wide as it is.
+    let (text, _) = body(&format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+        all[0]
+    ));
+    assert!(!text.contains("hanging"), "{text}");
+}

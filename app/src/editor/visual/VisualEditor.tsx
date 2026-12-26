@@ -175,6 +175,8 @@ export interface VisualEditorHandle {
   toggleQuotation: () => void;
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
   setCounting: (form: string) => void;
+  /** Gives the paragraphs of the selection a style, or takes theirs away, and answers why it was refused, or null. */
+  setStyle: (style: string | null) => Promise<string | null>;
   /** Sets the paragraphs of the selection in the middle or on the right, or back. */
   toggleSide: (side: Side) => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
@@ -1311,6 +1313,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
+  const setStyle = useCallback(
+    (style: string | null) =>
+      run((bb, state) => {
+        const { from, to, head } = state.selection;
+        const chosen = bb.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && b.role === 'block' && b.kind.type === 'paragraph');
+        const [first, last] = chosen.length > 1 ? [chosen[0]!, chosen.at(-1)!] : [];
+        if (first && last) return [{ op: 'setParagraphStyle', block: first.index, last: last.index, style, selected: keeping(bb, state.selection, first.src.start).selected }];
+        const block = blockAt(bb, head);
+        return block && block.index >= 0 ? [{ op: 'setParagraphStyle', block: block.index, style }] : [];
+      }, true),
+    [run],
+  );
+
   /** Makes the block the cursor is in another kind, or all that are selected. */
   const setKind = useCallback(
     (kind: ChosenKind) =>
@@ -2275,6 +2290,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         setCounting(form);
         pm.current?.focus();
       },
+      setStyle,
       toggleSide: (side) => {
         toggleSide(side);
         pm.current?.focus();

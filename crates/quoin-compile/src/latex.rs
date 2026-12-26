@@ -42,6 +42,7 @@ use crate::latex_scripts;
 use crate::latex_tables;
 use crate::look::Look;
 use crate::numbers::Form;
+use crate::own_styles;
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
@@ -165,6 +166,8 @@ struct Writer<'a> {
     notes: HashMap<&'a str, &'a HtmlElement>,
     /// The first footnote's mark, which says how they count.
     first_mark: Option<String>,
+    /// How much further in the lines after the first of a paragraph are.
+    hang: Option<f64>,
     /// The number of each footnote written so far.
     numbers: HashMap<&'a str, usize>,
     /// Writing a footnote's text.
@@ -774,6 +777,7 @@ impl<'a> Writer<'a> {
             "p" => {
                 self.paragraph_break();
                 self.anchor(id);
+                self.start_hanging();
                 self.inlines(el);
                 self.paragraph_break();
             }
@@ -1020,6 +1024,17 @@ impl<'a> Writer<'a> {
                 let _ = write!(self.out, "\n\\end{{{env}}}");
                 self.paragraph_break();
             }
+            "div" if let Some(cm) = own_styles::hang(el) => {
+                self.paragraph_break();
+                self.anchor(id);
+                let before = self.hang.replace(cm);
+                if !contains(el, "p") {
+                    self.start_hanging();
+                }
+                self.children(el);
+                self.hang = before;
+                self.paragraph_break();
+            }
             // What a template sets apart, such as the lines of a title page.
             "div" => {
                 self.paragraph_break();
@@ -1048,6 +1063,16 @@ impl<'a> Writer<'a> {
     fn anchor(&mut self, id: Option<&str>) {
         if let Some(id) = id.and_then(|id| self.counts.label(id)) {
             let _ = write!(self.out, "\\phantomsection\\label{{{id}}}");
+        }
+    }
+
+    /// Has the paragraph that starts here hang, where its style says so.
+    fn start_hanging(&mut self) {
+        if let Some(cm) = self.hang {
+            let _ = write!(
+                self.out,
+                "\\hangindent={cm}cm\\relax\\hangafter=1\\relax\\noindent "
+            );
         }
     }
 

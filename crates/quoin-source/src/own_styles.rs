@@ -58,6 +58,9 @@ pub struct StyleLook {
     pub bar: Option<String>,
     /// How far in it is from the left, in centimetres.
     pub indent: Option<f64>,
+    /// How much further in the lines after the first are, in centimetres
+    /// (issue #435).
+    pub hang: Option<f64>,
 }
 
 /// One of the document's own styles.
@@ -130,6 +133,10 @@ impl StyleLook {
             };
             out = format!("align({side}, {out})");
         }
+        if let Some(hang) = within(self.hang, 0.0, 10.0).filter(|h| *h > 0.0) {
+            // Words are a paragraph, which hangs, where one ends after them.
+            out = format!("{{ set par(hanging-indent: {hang}cm); {out}; parbreak() }}");
+        }
         let mut around = vec!["width: 100%".to_string()];
         let (fill, bar) = (colour(&self.fill), colour(&self.bar));
         if fill.is_some() || bar.is_some() {
@@ -154,6 +161,18 @@ impl StyleLook {
             let call = match at {
                 Expr::Ident(name) if name.as_str() == "body" => return Some((paragraph, look)),
                 Expr::FuncCall(call) => call,
+                Expr::CodeBlock(code) if look.hang.is_none() => {
+                    let mut parts = code.body().exprs();
+                    let (Some(Expr::SetRule(rule)), Some(rest), Some(Expr::FuncCall(last)), None) =
+                        (parts.next(), parts.next(), parts.next(), parts.next())
+                    else {
+                        return None;
+                    };
+                    called(last).filter(|name| name == "parbreak")?;
+                    look.hang = Some(hanging(rule)?);
+                    at = rest;
+                    continue;
+                }
                 _ => return None,
             };
             let name = called(call)?;
@@ -238,6 +257,19 @@ fn is_block(expr: Expr) -> bool {
 fn length(expr: Expr, unit: ast::Unit) -> Option<f64> {
     match expr {
         Expr::Numeric(n) if n.get().1 == unit => Some(n.get().0),
+        _ => None,
+    }
+}
+
+/// The length in `set par(hanging-indent: 1.27cm)`.
+fn hanging(rule: ast::SetRule) -> Option<f64> {
+    let mut args = rule.args().items();
+    match (rule.target(), args.next()?, args.next()) {
+        (Expr::Ident(par), ast::Arg::Named(n), None)
+            if par.as_str() == "par" && n.name().as_str() == "hanging-indent" =>
+        {
+            length(n.expr(), ast::Unit::Cm)
+        }
         _ => None,
     }
 }

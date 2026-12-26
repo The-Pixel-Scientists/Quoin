@@ -518,10 +518,15 @@ pub enum Edit {
         #[serde(default)]
         at: Option<usize>,
     },
-    /// Gives paragraph `block` a paragraph style, or takes it away when
-    /// `style` is missing (#17).
+    /// Gives paragraph `block`, and those after it as far as `last`, a
+    /// paragraph style, or takes it away when `style` is missing (#17, #435).
     SetParagraphStyle {
         block: usize,
+        #[serde(default)]
+        last: Option<usize>,
+        /// What is selected, which stays so.
+        #[serde(default)]
+        selected: Option<[usize; 2]>,
         style: Option<String>,
     },
     /// Gives the text at `from..to` a character style.
@@ -1593,13 +1598,19 @@ impl EditorDoc {
             Edit::DeleteRange { from, to, .. } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => match d.split_title(*at) {
                 Some(made) => with_caret(made, &mut set_caret),
-                None => d.split_block(*at),
+                None => match d.split_styled(*at) {
+                    Some(made) => with_caret(made, &mut set_caret),
+                    None => d.split_block(*at),
+                },
             },
             Edit::BreakLine { at } => d.break_line(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
                 Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
-                made => made,
+                made => {
+                    set_caret = d.caret_joined(*block);
+                    made
+                }
             },
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => match kind.of_block() {
@@ -1839,9 +1850,14 @@ impl EditorDoc {
             Edit::SetLink { from, to, url } => d.set_link(range(*from, *to), url),
             Edit::RemoveLink { from, to } => d.remove_link(range(*from, *to)),
             Edit::AddLabel { block, name, at } => d.add_label(*block, *at, name),
-            Edit::SetParagraphStyle { block, style } => {
-                d.set_paragraph_style(*block, style.as_deref())
-            }
+            Edit::SetParagraphStyle {
+                block,
+                last,
+                selected,
+                style,
+            } => d
+                .set_paragraph_styles(*block, last.unwrap_or(*block), style.as_deref())
+                .inspect(|patch| marked = still_selected(d, patch, *selected)),
             Edit::SetCharacterStyle { from, to, style } => {
                 d.set_character_style(range(*from, *to), style)
             }
@@ -4359,12 +4375,16 @@ mod tests {
             &mut doc,
             Edit::SetParagraphStyle {
                 block: 0,
+                last: None,
+                selected: None,
                 style: None,
             },
         );
         assert_eq!(v.source, "Hello world\n");
         let refused = Edit::SetParagraphStyle {
             block: 0,
+            last: None,
+            selected: None,
             style: Some("aside".into()),
         };
         assert_eq!(

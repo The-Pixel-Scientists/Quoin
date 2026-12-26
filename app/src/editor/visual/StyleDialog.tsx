@@ -13,7 +13,7 @@ import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { cleanColour, hardToRead } from '../../template/look.ts';
 import { FontRow } from '../../ui/FontRow.tsx';
 import type { Style } from './model.ts';
-import { PLAIN_LOOK, lookRules } from './styleLook.ts';
+import { HANGING, PLAIN_LOOK, lookRules } from './styleLook.ts';
 import type { StyleLook } from './styleLook.ts';
 
 /** A style to keep: `name` is the function's, for one that is there already. */
@@ -43,6 +43,7 @@ const field = 'min-h-control rounded-md border border-divider bg-surface px-2 te
 const NEW = '';
 const SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36];
 const INDENTS = [0.5, 1, 1.5, 2, 3];
+const HANGS = [0.5, 1, HANGING, 2, 3];
 const TICKS = [
   ['bold', 'Bold'],
   ['italic', 'Italic'],
@@ -200,7 +201,6 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
           <>
             <Colour label="Shading behind it" start="#eef4fb" value={look.fill} onChange={(fill) => put({ fill })} />
             <Colour label="Line down the left" start="#1f5fa8" value={look.bar} onChange={(bar) => put({ bar })} />
-            <span className="hidden sm:block" />
             <label className="flex flex-col gap-1 text-sm">
               Set to the
               <select value={look.align ?? ''} onChange={(e) => put({ align: (e.target.value || null) as StyleLook['align'] })} className={field}>
@@ -222,12 +222,25 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
                   ))}
               </select>
             </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Lines after the first
+              <select value={look.hang ?? ''} onChange={(e) => put({ hang: Number(e.target.value) || null })} className={field}>
+                <option value="">Where the first starts</option>
+                {[...new Set([...HANGS, ...(look.hang ? [look.hang] : [])])]
+                  .sort((a, b) => a - b)
+                  .map((cm) => (
+                    <option key={cm} value={cm}>
+                      {cm} cm further in
+                    </option>
+                  ))}
+              </select>
+            </label>
           </>
         )}
       </div>
       {warning && <p className="text-sm text-warning">{warning}</p>}
       <div role="img" aria-label="How it looks" className="overflow-hidden rounded-md border border-divider px-4 py-3 text-base" style={PAPER}>
-        {paragraph ? <p style={shown}>The quay was dry for nine days in all.</p> : <p>The quay was <span style={shown}>dry for nine days</span> in all.</p>}
+        {paragraph ? <p style={shown}>The quay was dry for nine days in all{look.hang ? ', and the boats lay on the mud until the wind went round to the west' : ''}.</p> : <p>The quay was <span style={shown}>dry for nine days</span> in all.</p>}
       </div>
       {refused && (
         <p role="alert" className="text-sm text-danger">

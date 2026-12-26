@@ -83,6 +83,7 @@ pub fn read(
         scopes: vec![Scope::default()],
         depth: 0,
         flow: true,
+        hang: None,
         passes: false,
         before: 0,
         numbers: Vec::new(),
@@ -110,6 +111,8 @@ struct Scope {
     code: bool,
     colour: Option<String>,
     align: Align,
+    /// How much further in the lines after the first of a paragraph are.
+    hang: Option<f64>,
 }
 
 impl Scope {
@@ -193,6 +196,8 @@ struct Reader<'a> {
     /// figure or a cell, and whether the next of `blocks` still does.
     flow: bool,
     passes: bool,
+    /// How much further in those of this paragraph alone are.
+    hang: Option<f64>,
     /// How many blocks came before those being read, in what they are in.
     before: usize,
     /// The number of the item being read in each numbered list, outermost first.
@@ -472,8 +477,14 @@ impl Reader<'_> {
         if runs.is_empty() {
             return;
         }
-        let block = match runs.as_slice() {
-            [Inline::Picture(p)] => Block::Picture(p.clone()),
+        let hang = self.hang.take().or(self.scope().hang);
+        let hang = hang.filter(|cm| self.flow && (0.2..=10.0).contains(cm));
+        let block = match (runs.as_slice(), hang) {
+            ([Inline::Picture(p)], _) => Block::Picture(p.clone()),
+            (_, Some(cm)) => Block::Styled {
+                style: self.doc.hanging_style(cm),
+                body: runs,
+            },
             _ => Block::Paragraph(runs),
         };
         let align = self.scope().align;
@@ -613,6 +624,17 @@ impl Reader<'_> {
             }
             "par" | "endgraf" => self.end_paragraph(),
             "vfill" | "vfil" => self.space("\\fill", true),
+            "hangindent" => self.hang = centimetres(&self.input.dimension()),
+            // Any other number has the first lines hang.
+            "hangafter" => {
+                if self.input.dimension() != "1" {
+                    self.hang = None;
+                }
+            }
+            "hangpara" => {
+                self.hang = centimetres(&self.input.group());
+                self.input.group();
+            }
             "vspace" => {
                 let sure = self.input.take('*');
                 let high = self.input.group();
@@ -1991,6 +2013,18 @@ impl Reader<'_> {
                 self.passes = true;
                 let blocks = self.blocks(&inside);
                 self.scope().align = before;
+                self.out.extend(blocks);
+            }
+            // Of the package `hanging`.
+            "hangparas" => {
+                let hang = centimetres(&self.input.group());
+                self.input.group();
+                let inside = self.input.environment(name);
+                self.end_paragraph();
+                let before = std::mem::replace(&mut self.scope().hang, hang);
+                self.passes = true;
+                let blocks = self.blocks(&inside);
+                self.scope().hang = before;
                 self.out.extend(blocks);
             }
             // One in a document that is on its side anyway turns nothing.

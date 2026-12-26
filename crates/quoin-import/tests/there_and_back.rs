@@ -12,6 +12,8 @@ use quoin_import::{Imported, import};
 
 const WORKS: &str = "@book{vale2019,\n  author = {Vale, Rosa and Okoro, Ngozi},\n  title = {Tides},\n  publisher = {Quay Press},\n  year = {2019},\n}\n@article{love:1843,\n  author = {Lovelace, Ada},\n  title = {A Sketch},\n  journal = {Memoirs},\n  volume = {3},\n  pages = {666--731},\n  date = {1843},\n  doi = {10.1000/xyz},\n}\n";
 
+const STYLES: &str = "#let hanging-indent(body) = block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() })\n";
+
 fn there_and_back(text: &str) -> Imported {
     by_way_of(&ExportFormat::Docx, text)
 }
@@ -20,6 +22,7 @@ fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
+    folder.write("quoin-styles.typ", STYLES.as_bytes());
     let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>";
     folder.write("a.svg", picture.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
@@ -48,6 +51,20 @@ fn words(imported: &Imported) -> String {
     let blocks = imported.main.split("\n\n");
     let blocks: Vec<&str> = blocks.skip_while(|b| b.starts_with("#set ")).collect();
     blocks.join("\n\n").trim_end().to_string()
+}
+
+#[test]
+fn references_typed_by_hand_keep_their_hanging_indent() {
+    let words = "= References\n\n#hanging-indent[Smith, J. (1998) _Herring_. York: Harbour Press.]\n\n#hanging-indent[Vale, R. (2004) Fishwives.]\n\nLast words.\n";
+    let text = format!("#import \"/quoin-styles.typ\": hanging-indent\n\n{words}");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let at = imported.main.find("= References").unwrap();
+        assert_eq!(imported.main[at..], *words, "{format:?}");
+        let own = imported.files.iter().find(|(p, _)| p == "quoin-styles.typ");
+        let own = String::from_utf8(own.unwrap().1.clone()).unwrap();
+        assert!(own.contains(STYLES), "{own}");
+    }
 }
 
 #[test]

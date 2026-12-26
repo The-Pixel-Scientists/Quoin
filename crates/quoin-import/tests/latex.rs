@@ -720,3 +720,17 @@ fn empty_space_down_the_page_stays() {
     ];
     assert_eq!(words, expected.join("\n\n"));
 }
+
+#[test]
+fn paragraphs_hang_as_tex_and_a_package_have_them() {
+    let (text, notes) = body(
+        "\\usepackage{hanging}",
+        "One.\n\n\\hangindent=2em \\hangafter=1 \\noindent Two.\n\nThree.\n\n\\begin{hangparas}{.5in}{1}\nFour.\n\nFive.\n\\end{hangparas}\n\nSix.\n\n\\hangindent 1cm\\hangafter-2 Seven.",
+    );
+    let at = text.find("One.").unwrap();
+    assert_eq!(
+        text[at..],
+        *"One.\n\n#hanging-indent[Two.]\n\nThree.\n\n#hanging-indent-2[Four.]\n\n#hanging-indent-2[Five.]\n\nSix.\n\nSeven."
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}

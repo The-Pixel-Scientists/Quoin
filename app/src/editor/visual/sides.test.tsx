@@ -11,6 +11,7 @@ import middle from './middle-view.json';
 import { build } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import sides from './sides-view.json';
+import styles from './styles-view.json';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 
@@ -59,6 +60,23 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     act(() => editor.toggleQuotation());
     const kept = { first: 0, last: 0, at: end, selected: [start, end] };
     await waitFor(() => expect(edits).toEqual([{ op: 'setSide', side: 'center', ...kept }, { op: 'setQuotation', on: true, ...kept }]));
+  });
+
+  it('puts a style on each paragraph that is selected, and leaves them selected (#435)', async () => {
+    const styled = styles as EditorView;
+    const { edits, editor, box } = open(styled);
+    const { start } = styled.blocks[4]!.range;
+    act(() => box.focus());
+    act(() => editor.reveal(start));
+    await act(async () => expect(await editor.setStyle('note')).toBeNull());
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    await act(async () => expect(await editor.setStyle(null)).toBeNull());
+    const end = styled.source.indexOf('.]') + 1;
+    expect(edits).toEqual([
+      { op: 'setParagraphStyle', block: 4, style: 'note' },
+      { op: 'setParagraphStyle', block: 4, last: 6, style: null, selected: [start, end] },
+    ]);
   });
 
   it('sets a paragraph in the middle, on the other side, and back', async () => {

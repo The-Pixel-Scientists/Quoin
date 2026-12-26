@@ -18,11 +18,13 @@ interface Props {
   place: Place | null;
   /** The selection in source bytes, when the editor has one. */
   selection: () => { from: number; to: number } | null;
+  /** Gives the chosen paragraphs a style, or takes theirs away. */
+  setStyle: (style: string | null) => void;
   /** Sends an edit. Refusals are reported by the editor. */
   apply: (edit: Edit) => void;
 }
 
-export function StyleTools({ styles, place, selection, apply }: Props) {
+export function StyleTools({ styles, place, selection, setStyle, apply }: Props) {
   const [note, setNote] = useState('');
   const paragraph = place?.role === 'block' && !place.title && place.kind.type === 'paragraph' && place.index >= 0;
   const control = 'rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60';
@@ -39,7 +41,7 @@ export function StyleTools({ styles, place, selection, apply }: Props) {
           onChange={(e) => {
             if (!paragraph) return;
             setNote('');
-            apply({ op: 'setParagraphStyle', block: place.index, style: e.target.value || null });
+            setStyle(e.target.value || null);
           }}
         >
           <option value="">Plain paragraph</option>

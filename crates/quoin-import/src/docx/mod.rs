@@ -27,7 +27,7 @@ mod template;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
-use quoin_source::{Frame, Running};
+use quoin_source::{Frame, Running, StyleLook};
 use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
@@ -481,6 +481,27 @@ impl Word<'_> {
         let look = self.styles.look(id);
         let look = look.own(character, self.styles.text_size())?;
         let base = style_name(&self.styles.by_id.get(id)?.shown);
+        Some(self.new_style(id, base, character, look))
+    }
+
+    /// The style of paragraphs whose lines after the first are `cm` further
+    /// in, as in a list of references (issue #435).
+    fn hanging_style(&mut self, cm: f64) -> String {
+        let cm = (cm * 100.0).round() / 100.0;
+        // No name in a Word file has a space at its start.
+        let id = format!(" hanging {cm}");
+        if let Some((_, s)) = self.styled.iter().find(|(i, _)| *i == id) {
+            return s.name.clone();
+        }
+        let look = StyleLook {
+            hang: Some(cm),
+            ..StyleLook::default()
+        };
+        self.new_style(&id, "hanging-indent".into(), false, look)
+    }
+
+    /// A style of the document's own, called `base` or something like it.
+    fn new_style(&mut self, id: &str, base: String, character: bool, look: StyleLook) -> String {
         let mut name = base.clone();
         let mut n = 2;
         while self.styled.iter().any(|(_, s)| s.name == name) {
@@ -495,7 +516,7 @@ impl Word<'_> {
                 look,
             },
         ));
-        Some(name)
+        name
     }
 
     fn page(&mut self, body: Node) -> Page {

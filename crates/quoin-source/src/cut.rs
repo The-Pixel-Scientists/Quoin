@@ -124,6 +124,12 @@ impl Document {
         if let (Some(first), Some(last)) = (first, last)
             && first < last
         {
+            if closes.is_empty()
+                && opens.is_empty()
+                && let Some(made) = self.across_styled(&range, first, last)
+            {
+                return Ok(made);
+            }
             let made = self.delete_across(range, &self.blocks[first], &self.blocks[last])?;
             return Ok(self.with_its_label(made, first, last));
         }
@@ -138,6 +144,58 @@ impl Document {
         }
         let text = format!("{}{}", left.text, self.end_of_call(&left, range.end));
         Ok(Patch { range, text })
+    }
+
+    /// Patch to delete `range`, from words in block `first` to words in block
+    /// `last`, where one of the two has a style: what is left of both is one
+    /// paragraph with the style of the first, or of the last where nothing
+    /// is left of the first (issue #435). `None` where that is not all.
+    fn across_styled(&self, range: &Range<usize>, first: usize, last: usize) -> Option<Patch> {
+        let s = self.source();
+        let end = |i: usize| {
+            let r = self.blocks[i].range.clone();
+            r.start + s[r].trim_end().len()
+        };
+        let plain = |i: usize| {
+            let b = &self.blocks[i];
+            let whole = b.kind == BlockKind::Paragraph && self.only_call(i).is_none();
+            whole.then(|| b.range.start..end(i))
+        };
+        let styles = [first, last].map(|i| self.styled_words(i));
+        if styles.iter().all(Option::is_none) {
+            return None;
+        }
+        let one = styles[0].clone().or_else(|| plain(first))?;
+        let other = styles[1].clone().or_else(|| plain(last))?;
+        let within = one.start <= range.start && range.start <= one.end;
+        let between = &self.blocks[first + 1..last];
+        if !within
+            || range.end < other.start
+            || range.end > other.end
+            || !between.iter().all(|b| b.kind.is_owned())
+        {
+            return None;
+        }
+        let rest = &s[range.end..other.end];
+        // All of the first goes, and the last stays as it is.
+        if range.start == one.start && !rest.is_empty() {
+            let gone = self.blocks[first].range.start..range.end;
+            let open = &s[self.blocks[last].range.start..other.start];
+            return Some(match open.is_empty() {
+                true => self.keeping_words(gone, other.end),
+                false => Patch {
+                    range: gone,
+                    text: open.into(),
+                },
+            });
+        }
+        if range.start == one.start && styles[0].is_none() {
+            return None;
+        }
+        Some(Patch {
+            range: range.start..end(last),
+            text: format!("{rest}{}", &s[one.end..end(first)]),
+        })
     }
 
     /// `patch`, without spaces at the start of a paragraph after a list. They

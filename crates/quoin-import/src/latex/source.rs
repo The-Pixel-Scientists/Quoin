@@ -297,6 +297,30 @@ impl Input {
         out
     }
 
+    /// What TeX sets to a length or a number, such as the `2em` in `=2em`.
+    pub fn dimension(&mut self) -> String {
+        self.skip_space();
+        self.take('=');
+        self.skip_space();
+        let mut out = String::new();
+        while let Some(c) = self
+            .peek()
+            .filter(|c| c.is_ascii_digit() || ".-".contains(*c))
+        {
+            out.push(c);
+            self.next();
+        }
+        // A number has no unit, and words may follow it.
+        for unit in ["cm", "mm", "in", "pt", "bp", "em"] {
+            if self.starts_with(unit) {
+                out.push_str(unit);
+                unit.chars().for_each(|c| _ = self.take(c));
+                break;
+            }
+        }
+        out
+    }
+
     /// What a command takes: a group's inside, or the next single thing.
     pub fn group(&mut self) -> String {
         self.skip_space();

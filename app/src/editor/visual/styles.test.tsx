@@ -10,10 +10,10 @@ import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { blockAt, build, toSource } from './model.ts';
-import type { Edit, EditorView } from './model.ts';
+import type { EditorView } from './model.ts';
 import { StyleDialog } from './StyleDialog.tsx';
 import type { WantedStyle } from './StyleDialog.tsx';
-import { PLAIN_LOOK, styleSheet } from './styleLook.ts';
+import { lookRules, PLAIN_LOOK, styleSheet } from './styleLook.ts';
 import { StyleTools } from './StyleTools.tsx';
 import type { Place } from './VisualEditor.tsx';
 import stored from './styles-view.json';
@@ -53,18 +53,15 @@ describe('style tools', () => {
   const paragraph = (style?: string): Place => ({ index: 3, kind: { type: 'paragraph' }, role: 'block', style });
 
   it('lists the template’s styles and changes a paragraph’s by one edit', async () => {
-    const edits: Edit[] = [];
-    const { container } = render(<StyleTools styles={styles} place={paragraph('note')} selection={() => ({ from: 5, to: 5 })} apply={(e) => edits.push(e)} />);
+    const chosen: (string | null)[] = [];
+    const { container } = render(<StyleTools styles={styles} place={paragraph('note')} selection={() => ({ from: 5, to: 5 })} setStyle={(s) => chosen.push(s)} apply={() => {}} />);
     const user = userEvent.setup();
     const box = screen.getByRole('combobox', { name: 'Paragraph style' }) as HTMLSelectElement;
     expect([...box.options].map((o) => o.text)).toEqual(['Plain paragraph', 'Note', 'Key point']);
     expect(box.value).toBe('note');
     await user.selectOptions(box, 'Key point');
     await user.selectOptions(box, 'Plain paragraph');
-    expect(edits).toEqual([
-      { op: 'setParagraphStyle', block: 3, style: 'key-point' },
-      { op: 'setParagraphStyle', block: 3, style: null },
-    ]);
+    expect(chosen).toEqual(['key-point', null]);
     const result = await axe.run(container);
     expect(result.violations.map((v) => v.id)).toEqual([]);
   });
@@ -72,7 +69,7 @@ describe('style tools', () => {
   it('styles selected words, asks for a selection first, and takes a style away', async () => {
     const apply = vi.fn();
     let sel = { from: 4, to: 4 };
-    render(<StyleTools styles={styles} place={paragraph()} selection={() => sel} apply={apply} />);
+    render(<StyleTools styles={styles} place={paragraph()} selection={() => sel} setStyle={() => {}} apply={apply} />);
     const user = userEvent.setup();
     const box = screen.getByRole('combobox', { name: 'Character style' });
     await user.selectOptions(box, 'Term');
@@ -89,9 +86,18 @@ describe('style tools', () => {
   });
 
   it('offers paragraph styles only in a paragraph', () => {
-    render(<StyleTools styles={styles} place={{ index: 0, kind: { type: 'heading', level: 1 }, role: 'block' }} selection={() => null} apply={() => {}} />);
+    render(<StyleTools styles={styles} place={{ index: 0, kind: { type: 'heading', level: 1 }, role: 'block' }} selection={() => null} setStyle={() => {}} apply={() => {}} />);
     expect((screen.getByRole('combobox', { name: 'Paragraph style' }) as HTMLSelectElement).disabled).toBe(true);
     expect(within(screen.getByRole('group', { name: 'Styles' })).getAllByRole('combobox')).toHaveLength(2);
+  });
+});
+
+describe('how a style looks', () => {
+  it('sets in the lines after the first, beside a line down the left too (#435)', () => {
+    const hung = { ...PLAIN_LOOK, hang: 1.27 };
+    expect(lookRules(hung, true)).toMatchObject({ 'padding-inline-start': '1.27cm', 'text-indent': '-1.27cm' });
+    expect(lookRules({ ...hung, bar: '#1f5fa8' }, true)).toMatchObject({ padding: '0.6em 0.75em', 'padding-inline-start': 'calc(0.75em + 1.27cm)' });
+    expect(lookRules(hung, false)).toEqual({});
   });
 });
 

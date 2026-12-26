@@ -147,7 +147,7 @@ struct PutIn {
 
 impl Document {
     /// The call that is all there is in `block`.
-    fn only_call(&self, block: usize) -> Option<LinkedNode<'_>> {
+    pub(crate) fn only_call(&self, block: usize) -> Option<LinkedNode<'_>> {
         let b = self.blocks().get(block)?;
         if b.kind != BlockKind::Paragraph {
             return None;

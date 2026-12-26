@@ -155,6 +155,8 @@ mod tests {
 
         let edit = Edit::SetParagraphStyle {
             block: 4,
+            last: None,
+            selected: None,
             style: Some(name.clone()),
         };
         let view =

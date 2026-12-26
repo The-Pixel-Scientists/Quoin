@@ -488,7 +488,7 @@ export type Edit =
   | { op: 'putBeside'; block: number }
   | { op: 'changeRow'; from: number; to: number; change: RowChange }
   | { op: 'addLabel'; block: number; name: string; /** Where the figure starts, for one beside others. */ at?: number }
-  | { op: 'setParagraphStyle'; block: number; style: string | null }
+  | { op: 'setParagraphStyle'; block: number; /** The last of several. */ last?: number; style: string | null; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
   | { op: 'clearCharacterStyle'; at: number }
   | { op: 'insertData'; at: number; item: DataItem; caption?: string; alt?: string }

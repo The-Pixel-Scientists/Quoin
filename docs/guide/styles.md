@@ -12,16 +12,29 @@ look in one go.
 3. Type a name, and choose whether it is for **A whole paragraph** or **Some
    words**.
 4. Choose how it looks: font, size, bold, colour and so on. A paragraph can also
-   have shading behind it, a line down its left side, and a place of its own
-   from the left. The line at the bottom shows the result.
+   have shading behind it, a line down its left side, a place of its own from the
+   left, and its lines after the first further in than that. The words at the
+   bottom show the result.
 5. Choose **Make it and use it here**.
 
 ## Use it again
 
-Put the cursor in another paragraph and pick the style from the list on the
-toolbar. If there is no room for the list, it is under **More**. For a style for
+Put the cursor in another paragraph, or select several, and pick the style from
+the list on the toolbar. If there is no room for the list, it is under **More**. For a style for
 some words, select the words first. **Plain paragraph** takes a paragraph's
 style away.
+
+Return at the end of a paragraph with a style starts another in the same one.
+Return again, with nothing written in it, goes back to a plain paragraph, as it
+does after a list.
+
+## A list of references
+
+A list of references that you type yourself often has a hanging indent, with the
+lines after the first set in. Select the references, press Ctrl+K and type
+`hanging`. It is a style called **Hanging indent**, so you can change how far in
+the lines are for all of them. References that Quoin writes from your sources
+look as their citation style says, and need none of this.
 
 ## Change it everywhere
 
