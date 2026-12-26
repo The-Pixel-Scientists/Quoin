@@ -32,6 +32,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'a-3b', label: 'PDF/A-3b', about: 'For keeping, with other files attached.', format: { kind: 'pdf', standard: 'a-3b' }, ext: 'pdf' },
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
   { id: 'print', label: 'PDF for a print shop', about: 'With crop marks. Whatever touches the edge of a page goes on 3 mm past it, so that no white shows where the paper is cut.', format: { kind: 'print' }, ext: 'pdf' },
+  { id: 'booklet', label: 'Booklet to print and fold', about: 'A PDF with two pages side by side on each sheet, in the order they need. Print it on both sides, turned over the short edge, and fold the sheets together down the middle. A5 pages keep their size on A4 paper; larger ones are made smaller.', format: { kind: 'booklet' }, ext: 'pdf' },
   { id: 'png', label: 'PNG pictures', about: 'One picture for each page, for slides and the web.', format: { kind: 'png', ppi: 150 }, ext: 'png' },
   { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
   {
@@ -118,19 +119,19 @@ const COPIES = [
 ] as const;
 
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks, copies, heavy }: { /** How many bytes the pictures weigh that could have fewer dots. */ heavy?: (() => Promise<number>) | undefined; /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, start: first, findings = 0, onCheck, remarks, copies, heavy }: { /** How many bytes the pictures weigh that could have fewer dots. */ heavy?: (() => Promise<number>) | undefined; /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; /** The choice that was asked for by name. */ start?: string | undefined; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
   useEffect(() => {
     if (!open) return;
     const last = readExportChoice();
-    const start = preset?.format ?? last.id;
+    const start = first ?? preset?.format ?? last.id;
     setId(start);
     // Never hide the one that is chosen.
     setMore(!FIRST.includes(start));
     setPpi(preset?.ppi ?? last.ppi);
-  }, [open, preset]);
+  }, [open, preset, first]);
   /** Off each time it opens, so that nobody sends remarks by accident (#278). */
   const [comments, setComments] = useState(false);
   const [found, setFound] = useState<Remark[]>([]);
@@ -184,14 +185,14 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
   const carries = id === 'docx' || (id === 'pdf' && !many);
   const shrinks = weight >= HEAVY && SENT.includes(id) && !many;
   const go = () => {
-    localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
+    if (id !== first) localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
     if (many) return onChoose({ ...choice, format: { kind: 'pdf', copies: { by: which === 'each' ? by : null } } });
     if (choice.format.kind === 'png') return onChoose({ ...choice, format: { kind: 'png', ppi } });
     onChoose({ ...choice, format: { ...choice.format, ...(carries && comments ? { comments } : {}), ...(shrinks && smaller ? { smaller } : {}) } });
   };
   const row = (c: ExportChoice) => (
     <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
-      <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
+      <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} onFocus={(e) => e.currentTarget.closest('label')?.scrollIntoView?.({ block: 'nearest' })} data-autofocus={id === c.id ? true : undefined} />
       <span className="flex flex-col">
         <span className="font-semibold">{c.label}</span>
         <span className="text-sm text-muted">{c.about}</span>
@@ -223,7 +224,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
               <Icon name="chevron" className={cx('mt-1 shrink-0 transition-transform duration-(--motion-fast)', more && 'rotate-90')} />
               <span className="flex flex-col">
                 <span className="font-semibold">More formats</span>
-                <span className="text-sm text-muted">Accessible and archive PDFs, a PDF for a print shop, pictures of the pages, a book for e-readers, and LaTeX.</span>
+                <span className="text-sm text-muted">Accessible and archive PDFs, a PDF for a print shop, a booklet to fold, pictures of the pages, a book for e-readers, and LaTeX.</span>
               </span>
             </button>
           )}

@@ -170,7 +170,7 @@ export interface GrammarFinding {
 }
 
 export type ExportFormat = AnyFormat & { /** With no more dots in a picture than it needs at its size, to send by email (issue #411). */ smaller?: boolean };
-type AnyFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+type AnyFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'booklet' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** The table a document has a copy for each row of. */
 export interface Copies {

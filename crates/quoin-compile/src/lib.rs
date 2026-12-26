@@ -13,6 +13,7 @@
 
 mod across;
 pub mod bibliography;
+mod booklet;
 mod boxes;
 mod caret;
 pub mod check;
@@ -363,6 +364,8 @@ pub enum ExportFormat {
     },
     /// A PDF for a print shop, with crop marks.
     Print,
+    /// A PDF to print on both sides and fold down the middle.
+    Booklet,
     /// One PNG picture per page, at `ppi` pixels per inch.
     Png { ppi: u32 },
     /// One SVG picture per page.
@@ -1015,6 +1018,7 @@ impl Compiler {
             }),
             ExportFormat::Pdf { .. }
             | ExportFormat::Print
+            | ExportFormat::Booklet
             | ExportFormat::Png { .. }
             | ExportFormat::Svg => return None,
         };
@@ -1281,6 +1285,20 @@ impl Compiler {
                     }]
                 })?;
                 Ok(vec![marked])
+            }
+            ExportFormat::Booklet => {
+                // Its pages are out of order, so tags would mislead.
+                let options = typst_pdf::PdfOptions {
+                    tagged: false,
+                    ..pdf_options()
+                };
+                let file = typst_pdf::pdf(&booklet::folded(&document), &options);
+                let file = file.map_err(|e| {
+                    e.iter()
+                        .map(|d| self.world.diagnostic(d))
+                        .collect::<Vec<_>>()
+                })?;
+                Ok(vec![booklet::both_sides(file)])
             }
             ExportFormat::Png { ppi } => document
                 .pages()

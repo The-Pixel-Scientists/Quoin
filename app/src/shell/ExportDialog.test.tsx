@@ -13,7 +13,7 @@ describe('the export dialog (issue #23)', () => {
   it('offers PDF standards and pictures, PDF first', () => {
     render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
     const radios = screen.getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PDF for a print shop', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
+    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PDF for a print shop', 'Booklet to print and fold', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
     expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
   });
 
@@ -25,7 +25,7 @@ describe('the export dialog (issue #23)', () => {
     expect(labels()).toEqual(common);
     const more = screen.getByRole('button', { name: /^More formats/ });
     await user.click(more);
-    expect(labels()).toHaveLength(13);
+    expect(labels()).toHaveLength(14);
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
     await user.click(more);
@@ -36,6 +36,15 @@ describe('the export dialog (issue #23)', () => {
     localStorage.setItem('quoin.export', JSON.stringify({ id: 'epub', ppi: 150 }));
     render(<ExportDialog open expert={false} onClose={() => {}} onChoose={() => {}} />);
     expect(screen.getByRole('radio', { name: /^EPUB book/ })).toHaveProperty('checked', true);
+  });
+
+  it('starts on the choice that was asked for by name, and forgets it after (issue #443)', async () => {
+    const onChoose = vi.fn();
+    render(<ExportDialog open start="booklet" expert={false} preset={{ format: 'docx' }} onClose={() => {}} onChoose={onChoose} />);
+    expect(screen.getByRole('radio', { name: /^Booklet/ })).toHaveProperty('checked', true);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ ext: 'pdf', format: { kind: 'booklet' } }));
+    expect(readExportChoice()).toEqual({ id: 'pdf', ppi: 150 });
   });
 
   it('asks for a resolution for pictures and remembers the choice', async () => {

@@ -15,8 +15,8 @@ use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::wide::UNCOUNTED;
 use crate::{
-    BlockKind, Document, EditError, Patch, callee_name, escape_text, joins_call, mark_at_start,
-    string_literal,
+    Block, BlockKind, Document, EditError, Patch, callee_name, escape_text, joins_call,
+    mark_at_start, string_literal,
 };
 
 /// The Typst file that holds the live data functions, at the top of the
@@ -688,6 +688,10 @@ impl Document {
     pub fn insert_block(&self, at: usize, markup: &str) -> Result<Patch, EditError> {
         let s = self.source();
         let at = self.past_label(at);
+        if let Some(range) = self.empty_dressed(at) {
+            let text = markup.to_string();
+            return Ok(Patch { range, text });
+        }
         match self.spot(at)? {
             Spot::Blank(blank) => Ok(self.in_blank(&blank, at, markup)),
             Spot::Split(paragraph) => {
@@ -738,6 +742,19 @@ impl Document {
             }
             Spot::After(end) => Ok(self.after(end, markup)),
         }
+    }
+
+    /// The paragraph at `at` where it is in the middle or has a style, and no
+    /// words yet, as Enter leaves one. What goes there takes its place.
+    pub(crate) fn empty_dressed(&self, at: usize) -> Option<Range<usize>> {
+        let holds = |b: &Block| b.range.start < at && at < b.range.end;
+        let block = self.blocks().iter().position(holds)?;
+        if self.title_words(block).is_some() {
+            return None;
+        }
+        let (words, only) = self.words_held(block)?;
+        let empty = only && self.source()[words].trim().is_empty();
+        empty.then(|| self.blocks()[block].range.clone())
     }
 
     /// `markup` in a blank line, kept apart from what follows it.
