@@ -21,7 +21,7 @@ interface Bits {
   /** Where the cursor was, in source bytes. */
   at: number | null;
   refused: string | null;
-  send: (edit: Edit) => Promise<void>;
+  send: (edit: Edit) => Promise<unknown>;
   onClose: () => void;
 }
 

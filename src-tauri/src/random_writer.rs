@@ -7,8 +7,8 @@ use std::ops::Range;
 
 use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{
-    Arg, CellBlock, CellsChange, Config, Document, Inline, Lines, Place, RowChange, Shades,
-    TableChange as Table,
+    Arg, CellBlock, CellsChange, Config, Document, Inline, Lines, NextPage, Place, Restart,
+    RowChange, Shades, TableChange as Table,
 };
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -208,6 +208,16 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             let high = (*dice.of(&["3em", "2cm", "1fr"])).to_string();
             (over(Edit::InsertSpace { at, high }), !selected)
         }
+        4 if dice.upto(4) == 0 => {
+            let look = dice.of(&[None, Some("\"1\""), Some("\"i\"")]);
+            let restart = Restart {
+                from: dice.upto(30),
+                look: look.map(str::to_owned),
+            };
+            let restart = (dice.upto(3) > 0).then_some(restart);
+            let next = *dice.of(&[NextPage::Any, NextPage::Odd, NextPage::Even]);
+            (over(Edit::InsertPageBreak { at, next, restart }), !selected)
+        }
         4 => (over(Edit::SplitBlock { at }), !selected),
         5 if dice.upto(4) == 0 => (vec![Edit::LeaveList { at }], true),
         5 if dice.upto(3) == 0 => {
@@ -403,7 +413,7 @@ fn styled() -> Config {
 
 /// Edits `source` as `seed` has it, then undoes it all. `made` is told of
 /// each edit that was made, with the text before it and after it.
-fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &str, &str)) {
+fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &str) -> Vec<String>) {
     let mut dice = Dice(seed * 0x9E37_79B9 + 1);
     let styles = !config.paragraph_styles.is_empty();
     let mut doc = EditorDoc::with(source, config);
@@ -568,7 +578,13 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             let before = (doc.source().to_string(), letters(&doc));
             match doc.edit(&edit) {
                 Ok(view) => {
-                    made(&edit, &before.0, &view.source);
+                    let why = made(&before.0, &view.source);
+                    let last = &done[done.len().saturating_sub(5)..];
+                    assert!(
+                        why.is_empty(),
+                        "{why:?} after {last:#?}, now {:?}",
+                        view.source
+                    );
                     if let Some(at) = view.caret {
                         assert!(view.source.is_char_boundary(at), "{done:#?}");
                         caret = at;
@@ -626,7 +642,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
 fn random_keys_lose_no_words() {
     for seed in 1..=100 {
         for source in DOCUMENTS {
-            write(source, seed, Config::default(), &mut |_, _, _| ());
+            write(source, seed, Config::default(), &mut |_, _| Vec::new());
         }
         for source in PROMPTS {
             let config = Config {
@@ -634,10 +650,10 @@ fn random_keys_lose_no_words() {
                 template_functions: vec!["prompt".into(), "slot".into()],
                 ..Config::default()
             };
-            write(source, seed, config, &mut |_, _, _| ());
+            write(source, seed, config, &mut |_, _| Vec::new());
         }
         for source in STYLED {
-            write(source, seed, styled(), &mut |_, _, _| ());
+            write(source, seed, styled(), &mut |_, _| Vec::new());
         }
     }
 }
@@ -661,12 +677,12 @@ fn random_keys_never_stop_the_pages() {
     for seed in 1..=6 {
         let plain = DOCUMENTS.iter().map(|d| (d, Config::default()));
         for (source, config) in plain.chain(STYLED.iter().map(|d| (d, styled()))) {
-            write(source, seed, config, &mut |edit, was, now| {
+            write(source, seed, config, &mut |was, now| {
                 let why = stops(now);
-                assert!(
-                    why.is_empty() || !stops(was).is_empty(),
-                    "{why:?} after {edit:?} on {was:?}, now {now:?}"
-                );
+                match why.is_empty() || stops(was).is_empty() {
+                    true => why,
+                    false => Vec::new(),
+                }
             });
         }
     }

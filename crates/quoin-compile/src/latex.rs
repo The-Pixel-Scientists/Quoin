@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use quoin_source::NextPage;
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -35,7 +36,7 @@ use crate::equation_numbers;
 use crate::front;
 use crate::index;
 use crate::latex_cites::{self, Works};
-use crate::latex_edges::Edges;
+use crate::latex_edges::{self, Edges};
 use crate::latex_maths::{self, math};
 use crate::latex_numbers::{Counts, HEADINGS, List};
 use crate::latex_scripts;
@@ -43,10 +44,11 @@ use crate::latex_tables;
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::own_styles;
+use crate::page_refs;
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
-use crate::turns::{self, Turn};
+use crate::turns::{self, Count, Turn};
 
 /// Typst's library for a LaTeX file.
 pub(crate) fn library(row: Option<usize>) -> Library {
@@ -55,6 +57,10 @@ pub(crate) fn library(row: Option<usize>) -> Library {
     turns::keep(&mut library);
     library
 }
+
+/// Goes on to a page with an odd or an even number, from the top of one.
+const ODD_PAGE: &str = "\\ifodd\\value{page}\\else\\mbox{}\\clearpage\\fi\n";
+const EVEN_PAGE: &str = "\\ifodd\\value{page}\\mbox{}\\clearpage\\fi\n";
 
 /// An empty box to tick.
 const BOX: &str = "$\\square$";
@@ -99,6 +105,7 @@ pub(crate) fn latex(
             .map(|title: String| escape(&title)),
         world: Some(world),
         mark: mark.to_owned(),
+        figures: [edges.look.unwrap_or("arabic"); 2],
         edges,
         sure_room: SURE_ROOM,
         ..Writer::default()
@@ -193,6 +200,8 @@ struct Writer<'a> {
     /// Whether the pages lie on their side now, and outside the chapter that
     /// is being written.
     sideways: [bool; 2],
+    /// How the numbers of the pages look here, and in the main file.
+    figures: [&'static str; 2],
 }
 
 /// Has what follows start at the next stop, with the package `tabto`.
@@ -358,6 +367,38 @@ impl<'a> Writer<'a> {
         self.paragraph_break();
     }
 
+    /// Goes on to the next page, or to one on a side.
+    fn clear_page(&mut self, next: NextPage) {
+        self.paragraph_break();
+        let here = self.out.trim_end();
+        if !here.is_empty() && !here.ends_with("\\clearpage") {
+            self.out.push_str("\\clearpage\n");
+        }
+        let side = match next {
+            NextPage::Any => return,
+            NextPage::Odd => ODD_PAGE,
+            NextPage::Even => EVEN_PAGE,
+        };
+        self.out.push_str(side);
+    }
+
+    /// Has the pages count from the start again.
+    fn count_from(&mut self, count: &Count) {
+        let look = count.look.as_deref().and_then(latex_edges::signs);
+        if let Some(look) = look {
+            self.figures[0] = look;
+            if !count.within {
+                self.figures[1] = look;
+            }
+            // Which has them start at 1.
+            let _ = writeln!(self.out, "\\pagenumbering{{{look}}}");
+        }
+        if look.is_none() || count.from != 1 {
+            let _ = writeln!(self.out, "\\setcounter{{page}}{{{}}}", count.from);
+        }
+        self.out.push('\n');
+    }
+
     /// Whether there are words before this.
     fn started(&self) -> bool {
         !self.out.trim().is_empty()
@@ -406,6 +447,15 @@ impl<'a> Writer<'a> {
 
     fn heading(&mut self, el: &HtmlElement, level: usize) {
         self.paragraph_break();
+        // All of them have it before them, by what is said at the top.
+        let own = self.out.trim_end_matches('\n').len() + 1;
+        if level == 1
+            && self.edges.preamble.contains(turns::RIGHT_HAND)
+            && self.out.get(..own).is_some_and(|o| o.ends_with(ODD_PAGE))
+        {
+            self.out.truncate(own - ODD_PAGE.len());
+            self.out.push('\n');
+        }
         let command = HEADINGS[level - 1];
         let id = attr(el, "id");
         let counted = self.counts.numbers.heading(el);
@@ -994,11 +1044,11 @@ impl<'a> Writer<'a> {
                     let _ = write!(self.out, "\\vspace*{{{high}}}\n\n");
                 }
             }
-            "div" if turns::is_page_break(el) => {
+            "div" if let Some(next) = turns::page_break(el) => {
                 self.paragraph_break();
-                let here = self.out.trim_end();
-                if !self.in_cell && !here.is_empty() && !here.ends_with("\\clearpage") {
-                    self.out.push_str("\\clearpage\n\n");
+                if !self.in_cell && self.started() {
+                    self.clear_page(next);
+                    self.out.push('\n');
                 }
             }
             "div" if turns::turn(el).is_some() => {
@@ -1010,6 +1060,22 @@ impl<'a> Writer<'a> {
                     };
                     self.sideways[1] = main;
                     self.lie(side);
+                    // A chapter's own numbers end with it, and count on.
+                    if matches!(turn, Turn::Back) && self.figures[0] != self.figures[1] {
+                        self.figures[0] = self.figures[1];
+                        self.clear_page(NextPage::Any);
+                        let _ = write!(
+                            self.out,
+                            "\\renewcommand{{\\thepage}}{{\\{}{{page}}}}\n\n",
+                            self.figures[0]
+                        );
+                    }
+                }
+            }
+            "div" if let Some(count) = turns::count(el) => {
+                if !self.in_cell {
+                    self.clear_page(count.next);
+                    self.count_from(&count);
                 }
             }
             "div" if let Some(columns) = crate::laid_out::beside(el) => {
@@ -1222,6 +1288,11 @@ impl<'a> Writer<'a> {
                         let only_words =
                             (el.children.iter()).all(|c| !matches!(c, HtmlNode::Element(_)));
                         if let Some(target) = href.strip_prefix('#')
+                            && let Some((before, _)) = page_refs::halves(el)
+                        {
+                            let name = self.counts.name(target);
+                            let _ = write!(self.out, "{}\\pageref{{{name}}}", escape(&before));
+                        } else if let Some(target) = href.strip_prefix('#')
                             && only_words
                             && !self.in_contents
                             && let Some(words) = self.counts.reference(target, &text_of(el))

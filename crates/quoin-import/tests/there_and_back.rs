@@ -506,13 +506,20 @@ fn what_a_book_needs_is_kept() {
             let settings = back.doc_settings();
             assert_eq!(settings.paper.as_deref(), Some("us-trade"), "{made}");
             assert_eq!(settings.margin.as_deref(), Some(margin), "{made}");
-            // Word has a page for each, on whichever side it falls.
-            let side = if format == ExportFormat::Docx {
-                "true"
-            } else {
-                "right"
-            };
-            assert_eq!(settings.chapters.as_deref(), Some(side), "{made}");
+            assert_eq!(settings.chapters.as_deref(), Some("right"), "{made}");
         }
+    }
+}
+
+/// Front matter in i, ii, iii, and the writing from 1 (#447).
+#[test]
+fn pages_that_count_from_the_start_again_still_do() {
+    let words = "= Preface\n\nThank you.\n\n#pagebreak(to: \"odd\")\n#set page(numbering: \"1\")\n#counter(page).update(1)\n#pagebreak(weak: true)\n\n= The quay\n\nWords.\n\n#pagebreak()\n#counter(page).update(20)\n#pagebreak(weak: true)\n\nMore.\n\n#pagebreak(to: \"even\")\n\nLast.";
+    let text = format!("#set page(numbering: \"i\")\n\n{words}\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        assert_eq!(self::words(&imported), words);
+        let set = imported.main.lines().find(|l| l.starts_with("#set page("));
+        assert!(set.unwrap().contains("numbering: \"i\""), "{set:?}");
     }
 }

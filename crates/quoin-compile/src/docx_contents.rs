@@ -6,7 +6,9 @@ use std::fmt::Write as _;
 use std::ops::ControlFlow;
 
 use typst::foundations::{Content, NativeElement, Selector, StyleChain};
-use typst::model::{FigureElem, FootnoteBody, FootnoteElem, HeadingElem};
+use typst::model::{
+    FigureElem, FootnoteBody, FootnoteElem, HeadingElem, Numbering, NumberingPattern,
+};
 use typst_html::{HtmlElement, HtmlNode};
 use typst_layout::PagedDocument;
 
@@ -14,8 +16,8 @@ use crate::docx::{RunStyle, Writer};
 use crate::dom::{attr, tag};
 
 /// The level of each heading, or none for a caption, with its words and the
-/// page it is on.
-pub(crate) type Pages = Vec<(Option<usize>, String, usize)>;
+/// number of the page it is on, as printed.
+pub(crate) type Pages = Vec<(Option<usize>, String, String)>;
 
 /// Read from the pages as they were last drawn. Word sets the text again in
 /// its own way, so its pages may come out a little different.
@@ -48,7 +50,19 @@ pub(crate) fn pages(drawn: Option<&PagedDocument>) -> Pages {
                     (None, without_notes(&caption.body))
                 }
             };
-            let page = introspector.position(el.location()?)?.page.get();
+            let at = introspector.position(el.location()?)?.page.get();
+            let page = document.pages().get(at - 1)?;
+            let page = match &page.numbering {
+                // Without the words round it, which a list leaves out too.
+                Some(Numbering::Pattern(pattern)) => {
+                    let kind = pattern.pieces.first().map(|(_, kind)| *kind);
+                    let sign = kind.and_then(|kind| kind.shorthand());
+                    let alone = sign.and_then(|s| s.to_string().parse::<NumberingPattern>().ok());
+                    alone.and_then(|a| Some(a.apply(None, &[page.number]).ok()?.to_string()))
+                }
+                _ => None,
+            }
+            .unwrap_or_else(|| at.to_string());
             Some((level, plain(&words), page))
         })
         .collect()
@@ -243,7 +257,7 @@ impl Writer<'_> {
                 let found = left.position(|(l, words, _)| *l == level && *words == said);
                 let page = found.map(|n| {
                     *from += n + 1;
-                    self.pages[*from - 1].2
+                    self.pages[*from - 1].2.clone()
                 });
                 let mut number = format!(
                     "<w:r><w:tab/></w:r>{}",

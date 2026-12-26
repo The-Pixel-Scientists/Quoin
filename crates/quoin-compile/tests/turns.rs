@@ -156,3 +156,96 @@ fn the_header_reaches_across_pages_on_their_side() {
     assert!(part("word/header2.xml").contains("w:pos=\"13958\""));
     assert!(part("[Content_Types].xml").contains("/word/header2.xml"));
 }
+
+/// The type of each section and how its pages count (#447).
+fn counts(xml: &str) -> Vec<String> {
+    let tree = roxmltree::Document::parse(xml).unwrap();
+    let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let sections = tree
+        .descendants()
+        .filter(|n| n.tag_name().name() == "sectPr");
+    let said = |n: roxmltree::Node, name, a| {
+        let child = n.children().find(|c| c.tag_name().name() == name);
+        child
+            .and_then(|c| c.attribute((w, a)))
+            .unwrap_or("-")
+            .to_owned()
+    };
+    sections
+        .map(|s| {
+            [
+                said(s, "type", "val"),
+                said(s, "pgNumType", "fmt"),
+                said(s, "pgNumType", "start"),
+            ]
+            .join(" ")
+        })
+        .collect()
+}
+
+const AGAIN: &str = "#counter(page).update(1)\n#pagebreak(weak: true)";
+
+#[test]
+fn pages_count_from_the_start_again() {
+    let text = format!(
+        "#set page(numbering: \"i\")\n\n#outline()\n\n= Preface <pre>\n\nSee #ref(<quay>, form: \"page\").\n\n\
+         #pagebreak(to: \"odd\")\n#set page(numbering: \"1\")\n{AGAIN}\n\n\
+         = The quay <quay>\n\nWords, after #ref(<pre>, form: \"page\").\n\n#pagebreak()\n{AGAIN}\n\nMore.\n"
+    );
+    let part = word(&[("main.typ", &text)], true);
+    let document = part("word/document.xml");
+    assert_eq!(
+        counts(&document),
+        ["- lowerRoman -", "oddPage decimal 1", "- decimal 1"]
+    );
+    // The section says how they look, and not the footer they share.
+    assert!(part("word/footer1.xml").contains("w:instr=\" PAGE \""));
+    // The contents have the numbers that are printed.
+    let lines = pages(&document);
+    assert_eq!(lines[0], "ContentsPrefaceiThe quay1");
+    // So does what refers to a page (#448).
+    assert!(lines[2].starts_with("See page 1."), "{lines:?}");
+    assert!(lines[4].starts_with("Words, after page i."), "{lines:?}");
+    assert_eq!(document.matches("PAGEREF").count(), 4);
+}
+
+/// A file of its own changes how the numbers look only in it.
+#[test]
+fn the_numbers_of_a_chapter_end_with_it() {
+    let chapter = format!("One.\n\n#pagebreak()\n#set page(numbering: \"A\")\n{AGAIN}\n\nTwo.\n");
+    let main = "#set page(numbering: \"1\")\n\n#include \"one.typ\"\n\nLast.\n";
+    let part = word(&[("main.typ", main), ("one.typ", &chapter)], true);
+    assert_eq!(
+        counts(&part("word/document.xml")),
+        ["- decimal -", "- upperLetter 1", "- decimal -"]
+    );
+}
+
+#[test]
+fn latex_and_web_pages_have_them_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let text = format!(
+        "#set page(numbering: \"i\")\n\n= Preface <pre>\n\nSee #ref(<quay>, form: \"page\").\n\n\
+         #pagebreak(to: \"odd\")\n#set page(numbering: \"1\")\n{AGAIN}\n\n= The quay <quay>\n\n\
+         #pagebreak()\n#counter(page).update(7)\n#pagebreak(weak: true)\n\nMore.\n"
+    );
+    std::fs::write(folder.path().join("main.typ"), text).unwrap();
+    let location = Location::find(folder.path()).unwrap();
+    let mut compiler = Compiler::open(&location).unwrap();
+    let file = compiler.export(&ExportFormat::Latex).unwrap().remove(0);
+    let mut zip = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+    let mut tex = String::new();
+    let mut main = zip.by_name("main.tex").unwrap();
+    main.read_to_string(&mut tex).unwrap();
+    for part in [
+        "\\pagenumbering{roman}",
+        "See page \\pageref{quay}.",
+        "\\clearpage\n\\ifodd\\value{page}\\else\\mbox{}\\clearpage\\fi\n\\pagenumbering{arabic}\n\n\\section{The quay}",
+        "\\clearpage\n\\setcounter{page}{7}\n\nMore.",
+    ] {
+        assert!(tex.contains(part), "{part}\n{tex}");
+    }
+    let html = compiler.export(&ExportFormat::Html).unwrap().remove(0);
+    let html = String::from_utf8(html).unwrap();
+    assert!(html.contains(">page 1</a>"), "{html}");
+}

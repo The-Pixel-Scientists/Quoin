@@ -1,0 +1,425 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 25,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 25,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 27,
+        "start": 25
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 36,
+            "start": 29
+          },
+          "text": "Preface",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 36,
+        "start": 27
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 38,
+        "start": 36
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 45,
+            "start": 38
+          },
+          "text": "Thanks.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 45,
+        "start": 38
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 47,
+        "start": 45
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "label": "pagebreak",
+          "range": {
+            "end": 142,
+            "start": 47
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 142,
+        "start": 47
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 144,
+        "start": 142
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 150,
+            "start": 146
+          },
+          "text": "Main",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 150,
+        "start": 144
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 152,
+        "start": 150
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 158,
+            "start": 152
+          },
+          "text": "Words.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 158,
+        "start": 152
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 160,
+        "start": 158
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 184,
+            "start": 160
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 184,
+        "start": 160
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 186,
+        "start": 184
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 191,
+            "start": 186
+          },
+          "text": "Wide.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 191,
+        "start": 186
+      }
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 193,
+        "start": 191
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "label": "pagebreak",
+          "range": {
+            "end": 254,
+            "start": 193
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 254,
+        "start": 193
+      }
+    },
+    {
+      "depth": 0,
+      "index": 17,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 256,
+        "start": 254
+      }
+    },
+    {
+      "depth": 0,
+      "index": 18,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 261,
+            "start": 256
+          },
+          "text": "More.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 261,
+        "start": 256
+      }
+    },
+    {
+      "depth": 0,
+      "index": 19,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 263,
+        "start": 261
+      }
+    },
+    {
+      "depth": 0,
+      "index": 20,
+      "inlines": [
+        {
+          "label": "counter",
+          "range": {
+            "end": 287,
+            "start": 263
+          },
+          "type": "chip"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 288,
+            "start": 287
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 288,
+        "start": 263
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": [
+      27,
+      144
+    ]
+  },
+  "counts": {
+    "blocks": 7,
+    "characters": 34,
+    "words": 6
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "numbers": "\"i\"",
+    "side": "center",
+    "top": false
+  },
+  "sections": [
+    {
+      "block": 2,
+      "level": 1,
+      "nth": 0,
+      "start": 27,
+      "text": "Preface"
+    },
+    {
+      "block": 8,
+      "level": 1,
+      "nth": 1,
+      "start": 144,
+      "text": "Main"
+    }
+  ],
+  "settings": {},
+  "source": "#set page(numbering: \"i\")\n\n= Preface\n\nThanks.\n\n#pagebreak(to: \"odd\")\n#set page(numbering: \"1\")\n#counter(page).update(1)\n#pagebreak(weak: true)\n\n= Main\n\nWords.\n\n#set page(flipped: true)\n\nWide.\n\n#pagebreak()\n#counter(page).update(20)\n#pagebreak(weak: true)\n\nMore.\n\n#counter(page).update(3)\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}
