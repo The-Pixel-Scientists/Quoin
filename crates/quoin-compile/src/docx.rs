@@ -29,6 +29,7 @@ use crate::docx_contents::{self, FIELD_END, Pages};
 use crate::docx_edges::{self, Drawn};
 use crate::docx_fonts;
 use crate::docx_language;
+use crate::docx_lists::{self, Clauses, Forms};
 use crate::docx_numbers::{self, Counted, Numbers};
 use crate::docx_sides;
 use crate::dom::{
@@ -70,6 +71,7 @@ pub(crate) fn docx(
         paper.edges = Some(distances);
         drawn
     });
+    let numbers = Numbers::of(document);
     let mut w = Writer {
         world,
         drawn: drawn.unwrap_or_default(),
@@ -110,6 +112,8 @@ pub(crate) fn docx(
         lists: Vec::new(),
         nums: Vec::new(),
         forms: Vec::new(),
+        clauses: Clauses::of(&numbers),
+        listed: false,
         counters: Vec::new(),
         rels: Vec::new(),
         media: Vec::new(),
@@ -125,7 +129,7 @@ pub(crate) fn docx(
         flowed: None,
         figure_alt: None,
         cites: Cites::of(document, world),
-        numbers: Numbers::of(document),
+        numbers,
         swallow: 0,
         info: document.info().clone(),
         remarks: Remarks::new(remarks),
@@ -289,6 +293,8 @@ struct Num {
     form: Option<usize>,
     level: usize,
     start: i64,
+    /// The way of counting headings that it is in, for clauses.
+    way: Option<usize>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -374,9 +380,11 @@ pub(crate) struct Writer<'a> {
     lists: Vec<usize>,
     /// Numbering instances, whose ids count from 1.
     nums: Vec<Num>,
-    /// The ways of counting other than 1, 2, 3 with a full stop, each at the
-    /// level it is used.
-    forms: Vec<(usize, Form)>,
+    /// The ways of counting other than 1, 2, 3 with a full stop.
+    forms: Vec<Forms>,
+    clauses: Clauses,
+    /// Whether the item being written has had a numbered list in it.
+    listed: bool,
     /// The numbers of each open list's items.
     counters: Vec<Counter>,
     /// Relationships beyond the fixed ones: (id, kind, target, external).
@@ -472,7 +480,11 @@ impl Writer<'_> {
         self.finish_paragraph();
         let number = match (style, self.lists.last()) {
             (Some("ListParagraph"), Some(&num)) => {
-                Some((self.numbers.ways() + num, self.lists.len() - 1))
+                let level = self.lists.len() - 1;
+                Some(match self.nums[num - 1].way {
+                    Some(way) => (way + 1, self.clauses.first(way) + level),
+                    None => (self.numbers.ways() + num, level),
+                })
             }
             _ => None,
         };
@@ -848,7 +860,11 @@ impl Writer<'_> {
                     self.go_across(true);
                 }
                 self.start_paragraph(Some(style));
-                let number = match self.numbers.counted(el) {
+                let counted = self.numbers.counted(el);
+                if let Some(counted) = &counted {
+                    self.clauses.under(counted);
+                }
+                let number = match counted {
                     Some(Counted::Heading {
                         way,
                         level,
@@ -907,25 +923,39 @@ impl Writer<'_> {
                     ListKind::Bullet
                 };
                 let level = self.lists.len().min(8);
-                let form = Some((level, Form::of(el)));
-                let form = form.filter(|(_, form)| {
-                    matches!(kind, ListKind::Number) && *form != Form::default()
-                });
-                let form = form.map(|form| {
-                    let known = self.forms.iter().position(|f| *f == form);
-                    known.unwrap_or_else(|| {
-                        self.forms.push(form);
-                        self.forms.len() - 1
-                    })
-                });
-                self.nums.push(Num {
-                    kind,
-                    form,
-                    level,
-                    start: 1,
-                });
-                self.lists.push(self.nums.len());
-                self.counters.push(Counter::of(el));
+                let number = matches!(kind, ListKind::Number);
+                let way = (number && level == 0 && !self.in_note)
+                    .then(|| self.clauses.join(el))
+                    .flatten();
+                let mut counter = Counter::of(el);
+                if way.is_some() {
+                    counter.goes_on();
+                }
+                match self.lists.last() {
+                    Some(&list) if number && self.is_level_of(list, level, el) => {
+                        self.lists.push(list);
+                    }
+                    _ => {
+                        let forms = number.then(|| docx_lists::forms(el, level));
+                        let form = forms.filter(|forms| !forms.is_empty()).map(|forms| {
+                            let known = self.forms.iter().position(|f| *f == forms);
+                            known.unwrap_or_else(|| {
+                                self.forms.push(forms);
+                                self.forms.len() - 1
+                            })
+                        });
+                        self.nums.push(Num {
+                            kind,
+                            form,
+                            level,
+                            start: 1,
+                            way,
+                        });
+                        self.lists.push(self.nums.len());
+                    }
+                }
+                self.listed |= number;
+                self.counters.push(counter);
                 self.children(el);
                 self.counters.pop();
                 self.lists.pop();
@@ -939,7 +969,9 @@ impl Writer<'_> {
                 }
                 // An item's first paragraph carries its number; later ones continue it.
                 let mut first = true;
+                let around = std::mem::take(&mut self.listed);
                 self.item(&el.children, &mut first);
+                self.listed = around;
                 self.finish_paragraph();
             }
             "table" => {
@@ -1072,16 +1104,51 @@ impl Writer<'_> {
     /// Counts an item. One that is not the next one starts Word's numbers
     /// again from there.
     fn count(&mut self, item: &HtmlElement) {
+        let level = self.lists.len().saturating_sub(1).min(8);
         let (Some(list), Some(counter)) = (self.lists.last_mut(), self.counters.last_mut()) else {
             return;
         };
         if let Some(start) = counter.count(item) {
+            let now = self.nums[*list - 1];
+            // In a list of its own, the headings' numbers are words.
+            let form = match now.way {
+                Some(way) => {
+                    self.forms.push(self.clauses.forms(way).to_vec());
+                    Some(self.forms.len() - 1)
+                }
+                None => now.form,
+            };
             self.nums.push(Num {
                 start,
-                ..self.nums[*list - 1]
+                level,
+                form,
+                way: None,
+                ..now
             });
             *list = self.nums.len();
         }
+    }
+
+    /// Whether the numbered list `el`, `level` lists deep, can be a level of
+    /// the one around it, `list`. It then starts anew at each item there, so
+    /// only the first in an item can.
+    fn is_level_of(&self, list: usize, level: usize, el: &HtmlElement) -> bool {
+        let Num {
+            kind, form, way, ..
+        } = self.nums[list - 1];
+        let deepest = 8 - way.map_or(0, |way| self.clauses.first(way));
+        if self.listed || !matches!(kind, ListKind::Number) || level > deepest {
+            return false;
+        }
+        let forms = match (way, form) {
+            (Some(way), _) => self.clauses.forms(way),
+            (None, Some(form)) => &self.forms[form],
+            (None, None) => &[],
+        };
+        let own = Form::of(el);
+        forms
+            .get(level)
+            .map_or_else(|| own == Form::default(), |form| *form == own)
     }
 
     /// A list item's content. Typst wraps an item with several blocks in a
@@ -1919,7 +1986,7 @@ impl Writer<'_> {
 
         let mut numbering = numbering_head(&self.forms);
         let (ways, first) = (self.numbers.ways(), KINDS.len() + self.forms.len());
-        numbering.push_str(&self.numbers.abstracts(first));
+        numbering.push_str(&self.numbers.abstracts(first, &self.clauses));
         for way in 0..ways {
             let _ = write!(
                 numbering,
@@ -1929,6 +1996,9 @@ impl Writer<'_> {
             );
         }
         for (i, num) in self.nums.iter().enumerate() {
+            if num.way.is_some() {
+                continue;
+            }
             let Num { level, start, .. } = num;
             let abstract_id = num
                 .form
@@ -2134,8 +2204,8 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 const KINDS: [ListKind; 3] = [ListKind::Bullet, ListKind::Number, ListKind::Plain];
 
 /// Bullets, numbers and plain indents, nine levels each, then numbers again
-/// for each of `forms`, which holds at its own level.
-fn numbering_head(forms: &[(usize, Form)]) -> String {
+/// for each of `forms`.
+fn numbering_head(forms: &[Forms]) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
     );
@@ -2152,26 +2222,8 @@ fn numbering_head(forms: &[(usize, Form)]) -> String {
                 ListKind::Bullet => ("bullet", BULLETS[level % 3].to_owned(), "w:hanging=\"360\""),
                 // As the pages have it, at every level.
                 ListKind::Number => {
-                    let form = own.filter(|(at, _)| *at == level);
-                    let form = form.map_or_else(Form::default, |(_, form)| form.clone());
-                    let format = match form.kind {
-                        'a' => "lowerLetter",
-                        'A' => "upperLetter",
-                        'i' => "lowerRoman",
-                        'I' => "upperRoman",
-                        _ => "decimal",
-                    };
-                    let around = |text: &str| escape(&text.replace('%', ""));
-                    (
-                        format,
-                        format!(
-                            "{}%{}{}",
-                            around(&form.before),
-                            level + 1,
-                            around(&form.after)
-                        ),
-                        "w:hanging=\"360\"",
-                    )
+                    let (format, text) = docx_lists::level(own.unwrap_or(&Vec::new()), level);
+                    (format, text, "w:hanging=\"360\"")
                 }
                 ListKind::Plain => ("none", String::new(), "w:firstLine=\"0\""),
             };

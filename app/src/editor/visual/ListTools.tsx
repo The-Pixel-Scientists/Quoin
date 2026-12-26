@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // How a numbered list counts (issue #257): 1, 2, 3, or letters, or Roman
-// numerals. In the source it is a `#set enum(numbering: ...)` before the list.
+// numerals, or under the number of its heading (issue #414). In the source it
+// is a `#set enum(numbering: ...)` before the list.
 
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import type { At } from './InsertTools.tsx';
-import { type Counted, type Edit, inPattern } from './model.ts';
+import { CLAUSES, type Counted, type Edit, inPattern } from './model.ts';
 
 /** What is chosen to be asked for a number. No list counts like that. */
 const FROM = 'from';
@@ -22,12 +23,13 @@ export function ListTools({ form, choose, startFrom }: { /** How it counts now, 
     <select aria-label="How the list counts" title="How the list counts. Brackets and full stops are the same at every level." className="w-28 rounded-md border border-divider bg-surface px-2 py-1 text-sm" value={form} onChange={(e) => (e.target.value === FROM ? startFrom() : choose(e.target.value))}>
       {/* Said where the choice is made (#268): Typst has one pair of brackets for all the levels. */}
       <optgroup label="Brackets go for every level of the list">
-        {(FORMS.includes(form) ? FORMS : [form, ...FORMS]).map((f) => (
+        {([CLAUSES, ...FORMS].includes(form) ? FORMS : [form, ...FORMS]).map((f) => (
           <option key={f} value={f}>
             {three(f)}
           </option>
         ))}
       </optgroup>
+      <option value={CLAUSES}>1.1 1.2 1.3</option>
       <option value={FROM}>Count from another number…</option>
     </select>
   );

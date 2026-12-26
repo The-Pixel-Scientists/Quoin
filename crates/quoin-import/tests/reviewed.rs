@@ -234,9 +234,14 @@ fn what_the_document_makes_itself_is_not_said_to_have_changed() {
     let found = home(MAIN, |xml| {
         let at = xml.find("The end is").unwrap();
         let (before, after) = xml.split_at(at);
-        before.to_owned() + &swap(after, "Table 1", &(gone("Table 1") + &added("Table 2")))
+        before.to_owned()
+            + &swap(
+                after,
+                "Table\u{a0}1",
+                &(gone("Table\u{a0}1") + &added("Table 2")),
+            )
     });
-    assert_eq!(lines(&found), ["Ada: -Table 1- +Table 2+ made"]);
+    assert_eq!(lines(&found), ["Ada: -Table\u{a0}1- +Table 2+ made"]);
 }
 
 #[test]
@@ -519,4 +524,19 @@ fn a_change_beside_a_mark_comes_back() {
     assert_eq!(found.changes.len(), 1, "{:?}", found.changes);
     let said = format!("{:?}", found.changes);
     assert!(said.contains("there") && !said.contains("World"), "{said}");
+}
+
+#[test]
+fn a_change_in_a_clause_comes_home() {
+    let text = format!(
+        "#set heading(numbering: \"1.1\")\n{}\n= Payment\n\n#set enum(full: true, numbering: {})\n\n+ The Buyer pays:\n  + within ten days, and <days>\n  + in coins.\n+ After the days in @days it pays twice.\n",
+        quoin_source::ITEMS,
+        quoin_source::CLAUSES
+    );
+    let changed = round(&text, |xml| {
+        let new = gone("ten") + &added("twenty");
+        swap(&xml, "ten", &new)
+    });
+    assert_eq!(changed, text.replace("ten days", "twenty days"));
+    assert_eq!(round(&text, |xml| xml), text);
 }

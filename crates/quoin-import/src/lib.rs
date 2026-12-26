@@ -99,7 +99,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         _ => {
             let write = |mut doc: model::Doc| {
                 doc.name = doc.name.or_else(|| file_name.clone());
-                numbers::number_lists(&mut doc.blocks);
+                numbers::settle(&mut doc);
                 doc.settle_chapters();
                 typst::write(&doc)
             };
@@ -109,8 +109,12 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
     };
     doc.name = doc.name.or(file_name);
-    if numbers::number_lists(&mut doc.blocks) {
+    let mixed = numbers::settle(&mut doc);
+    if mixed.levels {
         notes.add(notes::Kind::ListNumbers, "");
+    }
+    if mixed.clauses {
+        notes.add(notes::Kind::ClauseNumbers, "");
     }
     doc.settle_chapters();
     if doc.index {

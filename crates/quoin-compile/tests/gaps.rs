@@ -115,3 +115,24 @@ fn no_space_is_left_at_the_end_of_a_paragraph_or_a_cell() {
         assert!(page.contains(whole), "{whole} in {page}");
     }
 }
+
+/// Words that a rule prints are not written where they stand (#414).
+#[test]
+fn words_from_a_rule_bring_no_space_of_their_own() {
+    let rule = "#show ref: it => { link(it.target, \"there\") }\n";
+    let text = format!("{rule}= One <one>\n+ Go to @one, then on.\n");
+    let html = made(&text, &ExportFormat::Html, None);
+    assert!(html.contains("there</a>, then on."), "{html}");
+}
+
+#[test]
+fn a_space_that_holds_two_words_together_stays() {
+    let text = "Ten~km and 5#sym.space.thin;%.\n";
+    let word = made(text, &ExportFormat::Docx, Some("word/document.xml"));
+    assert!(
+        words(&word).contains("Ten\u{a0}km and 5\u{2009}%."),
+        "{word}"
+    );
+    let tex = made(text, &ExportFormat::Latex, Some("main.tex"));
+    assert!(tex.contains("Ten~km and 5\\,\\%."), "{tex}");
+}

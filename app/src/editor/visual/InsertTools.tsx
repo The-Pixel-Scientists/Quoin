@@ -11,7 +11,7 @@ import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { onEnter } from '../../ui/onEnter.ts';
-import { NO_EQUATIONS, drawEquationIn } from './model.ts';
+import { NO_EQUATIONS, drawEquationIn, itemNumber } from './model.ts';
 import type { Edit, EquationDrawing, Equations, RefTarget, Unnamed } from './model.ts';
 
 /** What is being asked for. */
@@ -41,8 +41,8 @@ export interface Changing {
   bare?: boolean;
 }
 
-const KIND_WORD: Record<RefTarget['kind'], string> = { heading: 'Heading', figure: 'Figure', table: 'Table', equation: 'Equation', other: 'Label' };
-const PREFIX: Record<RefTarget['kind'], string> = { heading: '', figure: 'fig:', table: 'tab:', equation: 'eq:', other: '' };
+const KIND_WORD: Record<RefTarget['kind'], string> = { heading: 'Heading', figure: 'Figure', table: 'Table', equation: 'Equation', item: 'Item', other: 'Label' };
+const PREFIX: Record<RefTarget['kind'], string> = { heading: '', figure: 'fig:', table: 'tab:', equation: 'eq:', item: 'item:', other: '' };
 
 /** A name made from some words: `Getting started` becomes `getting-started`. */
 export function suggestName(kind: RefTarget['kind'], text: string, taken: string[]): string {
@@ -217,17 +217,21 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
   const points = useMemo(() => {
     const said = (f: string | null | undefined, kind: RefTarget['kind'], nth: number | undefined): string => {
       const all = f ? beside[f] : undefined;
-      const by = { heading: all?.headings, figure: all?.figures, table: all?.figures, equation: all?.equations, other: undefined }[kind];
+      const by = { heading: all?.headings, figure: all?.figures, table: all?.figures, equation: all?.equations, item: undefined, other: undefined }[kind];
       const number = (nth === undefined ? undefined : by?.[nth])?.trim().replace(/[:.]$/, '').replace(/^\((.+)\)$/, '$1');
       if (!number) return KIND_WORD[kind];
       // A heading or an equation has only its number there.
       return /^\p{L}{2}/u.test(number) ? number : `${KIND_WORD[kind]} ${number}`;
     };
+    const item = (f: string | null | undefined, i: { number?: string; under?: number }) => {
+      const number = itemNumber(i, f ? beside[f]?.headings : undefined);
+      return number ? `${KIND_WORD.item} ${number}` : KIND_WORD.item;
+    };
     // One the document does not say the place of comes last.
     const order = (f: string | null | undefined) => (f && files.includes(f) ? files.indexOf(f) : files.length);
     const all: Point[] = [
-      ...targets.map((t): Point => ({ key: t.name, kind: t.kind, said: said(t.file ?? file, t.kind, t.nth), text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
-      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}#${n.at ?? ''}`, kind: n.kind, said: said(n.file, n.kind, n.nth), text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
+      ...targets.map((t): Point => ({ key: t.name, kind: t.kind, said: t.kind === 'item' ? item(t.file ?? file, t) : said(t.file ?? file, t.kind, t.nth), text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
+      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}#${n.at ?? ''}`, kind: n.kind, said: n.kind === 'item' ? item(n.file, n) : said(n.file, n.kind, n.nth), text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
     ];
     return all.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
   }, [targets, nameless, beside, files, file]);
@@ -253,13 +257,13 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the cross-reference' : 'Add a cross-reference'}
-      description="Point at a heading, figure, table or equation. The page shows its number, or a heading’s own words when it has none, and follows any change."
+      description="Point at a heading, figure, table, equation or numbered item. The page shows its number, or a heading’s own words when it has none, and follows any change."
       wide
       actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
       {change && !targets.some((t) => t.name === change.now) && <p className="text-sm">It points at @{change.now} now, and nothing in the document has that name.</p>}
       {points.length === 0 ? (
-        <p className="text-sm text-muted">There is nothing to point at yet. Add a heading, a picture or table with a caption, or an equation on its own line.</p>
+        <p className="text-sm text-muted">There is nothing to point at yet. Add a heading, a numbered list, a picture or table with a caption, or an equation on its own line.</p>
       ) : (
         <>
           <label className="flex flex-col gap-1.5 text-sm font-semibold">

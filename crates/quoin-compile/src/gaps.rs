@@ -140,24 +140,25 @@ impl Found<'_> {
     }
 }
 
-/// Whether a space is written on `side` of `node`, inside the marks round
-/// it that do not hold `other` too.
+/// Whether a space and nothing else is written on `side` of `node`, inside
+/// the marks round it that do not hold `other` too. With words there, `other`
+/// is from elsewhere, such as a rule that prints it.
 fn space(node: &LinkedNode, side: Side, other: usize) -> bool {
     let mut at = node.clone();
     while let Some(parent) = at.parent().cloned() {
         if parent.range().contains(&other) {
             return false;
         }
-        if parent.kind() == SyntaxKind::Markup
-            && parent.children().any(|sibling| {
-                sibling.kind() == SyntaxKind::Space
-                    && match side {
-                        Side::After => sibling.offset() >= at.range().end,
-                        Side::Before => sibling.offset() < at.offset(),
-                    }
+        let mut there = parent
+            .children()
+            .filter(|sibling| match side {
+                Side::After => sibling.offset() >= at.range().end,
+                Side::Before => sibling.offset() < at.offset(),
             })
-        {
-            return true;
+            .map(|sibling| sibling.kind() == SyntaxKind::Space)
+            .peekable();
+        if parent.kind() == SyntaxKind::Markup && there.peek().is_some() {
+            return there.all(|space| space);
         }
         at = parent;
     }

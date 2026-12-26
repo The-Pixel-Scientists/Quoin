@@ -4,7 +4,10 @@
 //! has one pattern for all levels, which holds from where it is set. So the
 //! pattern is set before a list that the last one does not suit.
 
-use crate::model::{Block, Inline, Table, each_runs};
+use quoin_source::CLAUSES;
+
+use crate::model::{Block, Doc, Inline, Table, each_runs};
+use crate::typst::string;
 
 /// How the numbers of one list show, such as `(a)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +16,8 @@ pub struct Form {
     pub(crate) kind: char,
     before: String,
     after: String,
+    /// The number comes after that of the heading the list is under.
+    clause: bool,
 }
 
 impl Default for Form {
@@ -31,7 +36,17 @@ impl Form {
             kind,
             before: before.into(),
             after: after.into(),
+            clause: false,
         }
+    }
+
+    /// The same, for a list that counts under its heading or does not.
+    pub fn clause(self, clause: bool) -> Self {
+        Self { clause, ..self }
+    }
+
+    pub(crate) fn is_clause(&self) -> bool {
+        self.clause
     }
 
     /// A number as this form counts, with nothing around it.
@@ -110,7 +125,20 @@ struct Pattern {
     kinds: Vec<char>,
     before: String,
     after: String,
+    clauses: bool,
 }
+
+/// What Typst has no room for in the lists of a document.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Mixed {
+    /// Two lists in one, at the same level, count in different ways.
+    pub levels: bool,
+    /// The lists in clauses count in another way than `CLAUSES` does.
+    pub clauses: bool,
+}
+
+/// What lists in clauses count with, from the first level down.
+const INNER: [char; 4] = ['a', 'i', 'A', '1'];
 
 impl Pattern {
     /// The pattern a list needs, from the first list at each level.
@@ -120,6 +148,7 @@ impl Pattern {
             kinds: forms.iter().map(|f| f.kind).collect(),
             before: first.before.clone(),
             after: first.after.clone(),
+            clauses: first.clause,
         })
     }
 
@@ -130,28 +159,74 @@ impl Pattern {
 
     /// Whether a list that needs `other` is right as things stand.
     fn suits(&self, other: &Self) -> bool {
+        if self.clauses || other.clauses {
+            return self.clauses == other.clauses;
+        }
         self.before == other.before
             && self.after == other.after
             && (0..other.kinds.len()).all(|l| self.kind(l) == other.kind(l))
     }
 
-    fn typst(mut self) -> String {
+    /// The rule for it, where the lists before it counted as `last`.
+    fn typst(mut self, last: &Self) -> String {
+        if self.clauses {
+            return format!("full: true, numbering: {CLAUSES}");
+        }
         while let [.., a, b] = self.kinds.as_slice()
             && a == b
         {
             self.kinds.pop();
         }
         let kinds: Vec<String> = self.kinds.iter().map(char::to_string).collect();
-        format!("{}{}{}", self.before, kinds.join("."), self.after)
+        let pattern = format!("{}{}{}", self.before, kinds.join("."), self.after);
+        let full = if last.clauses { "full: false, " } else { "" };
+        format!("{full}numbering: {}", string(&pattern))
+    }
+}
+
+/// Has the numbered lists of `doc` count as they did. Clauses that are the
+/// first lists in it count so for the whole document, so that any section
+/// can move to the top.
+pub fn settle(doc: &mut Doc) -> Mixed {
+    let mixed = number_lists(&mut doc.blocks);
+    let first = doc.blocks.iter().position(|b| {
+        holds(b, &mut |b| {
+            matches!(b, Block::Numbers(_) | Block::List { start: Some(_), .. })
+        })
+    });
+    if let Some(at) = first
+        && matches!(&doc.blocks[at], Block::Numbers(rule) if rule.starts_with("full: true"))
+    {
+        doc.blocks.remove(at);
+        doc.clauses = true;
+    }
+    mixed
+}
+
+/// Whether `is` holds for `block` or one that is in it.
+fn holds(block: &Block, is: &mut dyn FnMut(&Block) -> bool) -> bool {
+    if is(block) {
+        return true;
+    }
+    match block {
+        Block::List { items, .. } => items.iter().flatten().any(|b| holds(b, is)),
+        Block::Terms(items) => items.iter().flat_map(|i| &i.1).any(|b| holds(b, is)),
+        Block::Quote(body) | Block::Aligned(_, body) => body.iter().any(|b| holds(b, is)),
+        Block::Table(t) => {
+            let mut cells = t.header.iter().chain(&t.rows).flatten();
+            cells.any(|c| c.blocks.iter().any(|b| holds(b, is)))
+        }
+        Block::Figure { content, .. } => holds(content, is),
+        _ => false,
     }
 }
 
 /// Sets the pattern before each list that needs another than the one before
-/// it had. Answers whether two lists in one, at the same level, count in
-/// different ways: Typst's pattern has room for the first.
-pub fn number_lists(blocks: &mut Vec<Block>) -> bool {
+/// it had. Answers what there is no room for: of two lists in one, at the same
+/// level, that count in different ways, the first goes for both.
+fn number_lists(blocks: &mut Vec<Block>) -> Mixed {
     let plain = [Form::default()];
-    let mut mixed = false;
+    let mut mixed = Mixed::default();
     if let Some(now) = Pattern::of(&plain) {
         within(blocks, now, &mut mixed);
     }
@@ -160,7 +235,7 @@ pub fn number_lists(blocks: &mut Vec<Block>) -> bool {
 
 /// What is set in a cell, a note or a quotation holds only there, so each
 /// starts from what holds around it.
-fn within(blocks: &mut Vec<Block>, mut now: Pattern, mixed: &mut bool) {
+fn within(blocks: &mut Vec<Block>, mut now: Pattern, mixed: &mut Mixed) {
     let mut out = Vec::with_capacity(blocks.len());
     for mut block in std::mem::take(blocks) {
         let mut forms = Vec::new();
@@ -168,8 +243,8 @@ fn within(blocks: &mut Vec<Block>, mut now: Pattern, mixed: &mut bool) {
         if let Some(wanted) = Pattern::of(&forms)
             && !now.suits(&wanted)
         {
-            now = wanted.clone();
-            out.push(Block::Numbers(wanted.typst()));
+            let last = std::mem::replace(&mut now, wanted.clone());
+            out.push(Block::Numbers(wanted.typst(&last)));
         }
         inside(&mut block, &now, mixed);
         out.push(block);
@@ -177,7 +252,7 @@ fn within(blocks: &mut Vec<Block>, mut now: Pattern, mixed: &mut bool) {
     *blocks = out;
 }
 
-fn needed(block: &Block, level: usize, forms: &mut Vec<Form>, mixed: &mut bool) {
+fn needed(block: &Block, level: usize, forms: &mut Vec<Form>, mixed: &mut Mixed) {
     let Block::List {
         start, form, items, ..
     } = block
@@ -187,8 +262,11 @@ fn needed(block: &Block, level: usize, forms: &mut Vec<Form>, mixed: &mut bool) 
     let below = level + usize::from(start.is_some());
     if start.is_some() {
         match forms.get(level) {
-            Some(first) => *mixed |= first.kind != form.kind,
+            Some(first) => mixed.levels |= first.kind != form.kind,
             None => forms.push(form.clone()),
+        }
+        if let (true, Some(at)) = (forms[0].clause, level.checked_sub(1)) {
+            mixed.clauses |= form.kind != INNER[at.min(INNER.len() - 1)];
         }
     }
     for b in items.iter().flatten() {
@@ -198,7 +276,7 @@ fn needed(block: &Block, level: usize, forms: &mut Vec<Form>, mixed: &mut bool) 
 
 /// Goes on into what `block` holds, apart from lists in lists, which the
 /// pattern before the outer one covers.
-fn inside(block: &mut Block, now: &Pattern, mixed: &mut bool) {
+fn inside(block: &mut Block, now: &Pattern, mixed: &mut Mixed) {
     match block {
         Block::List { items, .. } => {
             for b in items.iter_mut().flatten() {
@@ -228,14 +306,14 @@ fn inside(block: &mut Block, now: &Pattern, mixed: &mut bool) {
     }
 }
 
-fn cells(table: &mut Table, now: &Pattern, mixed: &mut bool) {
+fn cells(table: &mut Table, now: &Pattern, mixed: &mut Mixed) {
     for cell in table.header.iter_mut().chain(&mut table.rows).flatten() {
         within(&mut cell.blocks, now.clone(), mixed);
     }
 }
 
 /// Lists in the footnotes of some runs.
-fn notes(runs: &mut [Inline], now: &Pattern, mixed: &mut bool) {
+fn notes(runs: &mut [Inline], now: &Pattern, mixed: &mut Mixed) {
     for run in runs {
         match run {
             Inline::Footnote { body, .. } => within(body, now.clone(), mixed),
@@ -295,21 +373,21 @@ mod tests {
         let numbers = || list(Form::default(), vec![vec![]]);
         let nested = || list(Form::default(), vec![vec![letters()]]);
         let mut blocks = vec![numbers()];
-        assert!(!number_lists(&mut blocks));
+        assert_eq!(number_lists(&mut blocks), Mixed::default());
         assert_eq!(set(&blocks), Vec::<&str>::new());
 
         // The brackets of an inner level are lost: Typst has one pair for all.
         let mut blocks = vec![numbers(), nested(), numbers(), letters(), letters()];
         number_lists(&mut blocks);
-        assert_eq!(set(&blocks), ["1.a.", "(a)"]);
+        assert_eq!(set(&blocks), ["numbering: \"1.a.\"", "numbering: \"(a)\""]);
 
         let mut blocks = vec![letters(), Block::Quote(vec![numbers()]), letters()];
         number_lists(&mut blocks);
-        assert_eq!(set(&blocks), ["(a)"]);
-        assert!(matches!(&blocks[2], Block::Quote(q) if set(q) == ["1."]));
+        assert_eq!(set(&blocks), ["numbering: \"(a)\""]);
+        assert!(matches!(&blocks[2], Block::Quote(q) if set(q) == ["numbering: \"1.\""]));
 
         // Typst has no room for a second way at the same level.
         let items = vec![vec![letters()], vec![numbers()]];
-        assert!(number_lists(&mut vec![list(Form::default(), items)]));
+        assert!(number_lists(&mut vec![list(Form::default(), items)]).levels);
     }
 }

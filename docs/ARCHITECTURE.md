@@ -397,6 +397,15 @@ a chip, edited in a source drawer, and never rewritten.
 Edits are small text patches. A file opened and saved with no changes is
 byte-for-byte the same; CI checks this against a corpus of real documents.
 
+## Clauses, and references to items
+
+Typst cannot refer to an item of a list, so a document that does has a rule for it, which
+keeps the number of each item as it is drawn (`ITEMS` in `quoin-source/src/items.rs`). A
+list that counts under its heading has a numbering function (`CLAUSES`) in its set rule.
+Both are written in the document in plain Typst, so it is the same without Quoin. HTML
+export does not call such functions, so `quoin-compile/src/numbers.rs` works the numbers
+out there, for web pages, EPUB, Word and LaTeX alike.
+
 ## Packages
 
 A document may import packages from Typst Universe. Those on the computer

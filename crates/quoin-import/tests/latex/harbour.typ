@@ -7,6 +7,8 @@
 #set par(justify: true)
 #set heading(numbering: "1.1")
 #show <unnumbered>: set heading(numbering: none)
+#show enum: it => if type(it.numbering) == function { it } else { let (children, numbering: way, full, ..rest) = it.fields(); let count(..n) = { let n = n.pos(); let signs = way.matches(regex("[1aAiI]")); let sign = if full or signs == () { numbering(way, ..n) } else { way.slice(0, signs.first().start) + numbering(signs.at(n.len() - 1, default: signs.last()).text, n.last()) + way.slice(signs.last().end) }; state("list-number", ()).update(all => all.slice(0, calc.min(all.len(), n.len() - 1)) + (sign,)); sign }; enum(..rest, full: true, numbering: count, ..children) }
+#show ref: it => { let to = it.element; if it.form != "normal" or to == none or to.func() in (heading, figure, footnote) or to.func() == math.equation and to.block { it } else { if type(it.supplement) == content { it.supplement + sym.space.nobreak }; link(it.target, ("", ..state("list-number", ()).at(it.target)).join().trim(".", at: end)) } }
 #set math.equation(numbering: "(1)")
 #show math.equation.where(block: true): it => if it.numbering == none or it.has("label") { it } else { counter(math.equation).update(n => n - 1); math.equation(block: true, numbering: none, it.body) }
 
@@ -55,12 +57,12 @@ $ a & = b \ & = c $
   caption: [Bollards by berth],
 ) <tab:b>
 
-+ Close the gate.
++ Close the gate. <it:one>
 + Call:
   - the office
   - \+ the pilot
 
-Step~1 first. Words stay.
+Step~#ref(<it:one>) first. Words stay.
 
 *Lemma 1* (Lee). All quays end.
 

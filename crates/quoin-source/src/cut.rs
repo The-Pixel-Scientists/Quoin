@@ -33,6 +33,10 @@ impl Document {
     /// Patch to delete `range`. What holds words on only one side of it, such
     /// as bold or a quotation, still holds the rest of them.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let range = match range.is_empty() {
+            true => range,
+            false => self.words_after(range.start)..range.end,
+        };
         let mut patch = self.cut_out(range)?;
         if patch.text.is_empty()
             && let Some(end) = self.name_after(&patch.range)
@@ -74,6 +78,18 @@ impl Document {
             patch.text.push_str(";.");
         }
         Ok(patch)
+    }
+
+    /// Where the words start that a selection from `at` takes: after the
+    /// bracket, where it begins at that of a title or of centred words.
+    pub fn words_after(&self, at: usize) -> usize {
+        let root = LinkedNode::new(self.syntax());
+        let opens = root.leaf_at(at, Side::After).is_some_and(|n| {
+            n.kind() == SyntaxKind::LeftBracket
+                && n.range().start == at
+                && n.parent_kind() == Some(SyntaxKind::ContentBlock)
+        });
+        at + usize::from(opens)
     }
 
     /// The end of the label of the figure or other call that `range` ends

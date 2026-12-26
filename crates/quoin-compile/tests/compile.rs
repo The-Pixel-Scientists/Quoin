@@ -1306,7 +1306,7 @@ mod export {
         let doc = word(text);
         assert_eq!(
             entries(&doc, "TOC1"),
-            ["Tides and winds|1", "Repairs|3", "Figure 1: A quay|2"]
+            ["Tides and winds|1", "Repairs|3", "Figure\u{a0}1: A quay|2"]
         );
         assert_eq!(entries(&doc, "TOC2"), ["High water|2"]);
         // Its title is no heading, or it would be in the list next time.
@@ -1753,7 +1753,7 @@ mod export {
         assert!(slide(3).contains("Growing") && !slide(3).contains("idx=\"1\""));
         // A picture beside the text, then the table on its own.
         assert!(slide(4).contains("descr=\"A dot\""), "{}", slide(4));
-        assert!(slide(4).contains("Figure 1: Dots"), "{}", slide(4));
+        assert!(slide(4).contains("Figure\u{a0}1: Dots"), "{}", slide(4));
         assert!(slide(4).contains(" (1/2)"), "{}", slide(4));
         assert!(slide(5).contains("gridSpan=\"2\""), "{}", slide(5));
         // Long text carries on, and none of it is lost.

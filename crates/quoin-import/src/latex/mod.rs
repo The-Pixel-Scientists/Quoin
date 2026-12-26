@@ -28,7 +28,7 @@ use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
     Picture, Reference, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
-    index_mark, own_name, plain,
+    index_mark, named, own_name, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -153,6 +153,8 @@ enum Target {
     Equation {
         numbered: bool,
     },
+    /// An item of a numbered list, with its number as it was.
+    Item(String),
     /// Numbered here, as Typst has nothing like it.
     Written(String),
 }
@@ -2137,6 +2139,7 @@ impl Reader<'_> {
         let mut out = Vec::new();
         let boxes = has("label").and_then(|(_, label)| box_label(label));
         for (own, text) in items {
+            let mut name = None;
             if numbered {
                 let bare = form.count(next);
                 let called = match (&own_form, self.numbers.as_slice()) {
@@ -2146,7 +2149,7 @@ impl Reader<'_> {
                     }
                     (None, above) => above.concat() + &bare,
                 };
-                self.target(Target::Written(called));
+                name = Some(self.target(Target::Item(called)));
                 self.numbers.push(bare);
             } else {
                 self.target(Target::Written(next.to_string()));
@@ -2154,6 +2157,9 @@ impl Reader<'_> {
             next = next.saturating_add(1);
             let mut blocks = self.blocks(&text);
             self.numbers.truncate(level);
+            if let (Some(name), Some(Block::Paragraph(runs))) = (name, blocks.first_mut()) {
+                named(runs, name);
+            }
             let own = own.filter(|o| !o.trim().is_empty());
             let boxed = own.as_deref().map_or(boxes, box_label);
             if let Some(sign) = boxed.filter(|_| !numbered) {
@@ -2804,6 +2810,30 @@ impl Reader<'_> {
             });
         });
         let labels = &self.labels;
+        // Only the items that something points at keep their names.
+        let mut wanted: HashSet<usize> = HashSet::new();
+        each_runs(&mut doc.blocks, &mut |runs| {
+            each_run(runs, &mut |run| {
+                if let Inline::Reference(label, _) | Inline::Jump { label, .. } = run {
+                    wanted.extend(labels.get(label.trim()));
+                }
+            });
+        });
+        let items = &mut doc.items;
+        each_runs(&mut doc.blocks, &mut |runs| {
+            runs.retain_mut(|run| {
+                let Inline::Name(name) = run else { return true };
+                let at = name.strip_prefix(PENDING).and_then(|n| n.parse().ok());
+                let at = at.filter(|at| wanted.contains(at));
+                let Some(known) = at.and_then(|at| names.get(&at)) else {
+                    return false;
+                };
+                *items = true;
+                used.insert(known.clone());
+                known.clone_into(name);
+                true
+            });
+        });
         let notes = &mut *self.notes;
         let mut settle = |runs: &mut Vec<Inline>| {
             let mut next = 0;
@@ -2831,9 +2861,13 @@ impl Reader<'_> {
                         }
                         continue;
                     }
-                    (Some(Target::Written(n)), _, Some(_)) => Inline::Text(n.clone()),
+                    (Some(Target::Written(n)), _, Some(_))
+                    | (Some(Target::Item(n)), None, Some(_)) => Inline::Text(n.clone()),
                     (_, Some(name), Some(Reference::Page)) => {
                         Inline::Reference(name.clone(), Reference::Page)
+                    }
+                    (Some(Target::Item(_)), Some(name), Some(_)) => {
+                        Inline::Reference(name.clone(), Reference::Full)
                     }
                     (
                         Some(Target::Heading {

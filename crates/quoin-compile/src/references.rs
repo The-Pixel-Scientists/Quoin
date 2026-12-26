@@ -62,7 +62,7 @@ impl Compiler {
     }
 }
 
-fn read(document: &PagedDocument, world: &dyn World) -> Printed {
+pub(crate) fn read(document: &PagedDocument, world: &dyn World) -> Printed {
     let mut walk = Walk {
         world,
         out: Printed::default(),

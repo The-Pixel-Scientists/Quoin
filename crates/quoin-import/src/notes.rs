@@ -39,6 +39,7 @@ pub enum Kind {
     TheoremNumbers,
     EquationNumbers,
     ListNumbers,
+    ClauseNumbers,
 }
 
 #[derive(Debug, Default)]
@@ -85,6 +86,7 @@ impl Notes {
                     Kind::OneLine => format!("The words of the header or footer are now one after another: {names}. You can change them in Settings."),
                     Kind::EveryPage => "The header and footer are now on the first page too.".into(),
                     Kind::ListNumbers => "Some lists inside other lists counted in different ways at the same level, such as a, b and i, ii. They now all count like the first.".into(),
+                    Kind::ClauseNumbers => "The lists in some clauses counted in another way, such as 1.1.1. They now count (a), then (i), so check any words that name one by its number.".into(),
                     Kind::Endnotes => "Endnotes became footnotes.".into(),
                     Kind::HiddenText => "Hidden text was left out.".into(),
                     Kind::Drawings => format!("Quoin cannot read drawings made in another program, so {names} {} left out. Save each as a picture and add it.", if one { "was" } else { "were" }),

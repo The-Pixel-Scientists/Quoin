@@ -6,13 +6,13 @@
 
 use std::ops::Range;
 
-use typst_syntax::SyntaxNode;
 use typst_syntax::ast::{self, Arg, AstNode, Expr};
+use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
-use crate::{BlockKind, Document, EditError, Patch, is_item, string_literal};
+use crate::{BlockKind, CLAUSES, Document, EditError, Patch, is_item, string_literal};
 
 /// The signs Typst counts with that the editor offers.
-const SIGNS: [char; 5] = ['1', 'a', 'A', 'i', 'I'];
+pub(crate) const SIGNS: [char; 5] = ['1', 'a', 'A', 'i', 'I'];
 const PLAIN: &str = "1.";
 /// The highest number a list can be made to count from.
 const MOST: usize = 9999;
@@ -22,6 +22,9 @@ const MOST: usize = 9999;
 pub enum Counting {
     /// Typst's pattern, such as `1.a.`.
     Pattern(String),
+    /// Under the number of the heading they are under, 2.1 and then (a), as
+    /// [`CLAUSES`] says.
+    Clauses,
     /// Other Typst that this file sets, such as a function.
     Source(String),
     /// Something set in another file, that means nothing in this one.
@@ -39,7 +42,7 @@ impl Counting {
     pub fn pattern(&self) -> &str {
         match self {
             Self::Pattern(pattern) => pattern,
-            Self::Source(_) | Self::Unknown => PLAIN,
+            Self::Clauses | Self::Source(_) | Self::Unknown => PLAIN,
         }
     }
 
@@ -60,21 +63,37 @@ fn set_by(rule: ast::SetRule) -> Option<Counting> {
     rule.args().items().find_map(|arg| match arg {
         Arg::Named(named) if named.name().as_str() == "numbering" => Some(match named.expr() {
             Expr::Str(s) => Counting::Pattern(s.get().to_string()),
-            other => Counting::Source(other.to_untyped().full_text().to_string()),
+            other => match other.to_untyped().full_text() {
+                own if own == CLAUSES => Counting::Clauses,
+                own => Counting::Source(own.to_string()),
+            },
         }),
         _ => None,
     })
 }
 
 /// What a `#set enum(numbering: ...)` sets, and whether that is all it does.
-fn set_in(text: &str) -> Option<(Counting, bool)> {
+pub(crate) fn set_in(text: &str) -> Option<(Counting, bool)> {
     if !text.starts_with("#set") {
         return None;
     }
     let root = typst_syntax::parse(text);
     let rule = root.children().find_map(|n| n.cast::<ast::SetRule>())?;
-    let alone = rule.args().items().count() == 1 && rule.condition().is_none();
-    Some((set_by(rule)?, alone))
+    let counting = set_by(rule)?;
+    // `full` goes with the numbering where Quoin writes it.
+    let known = |arg| match arg {
+        Arg::Named(named) => match named.name().as_str() {
+            "numbering" => true,
+            "full" => match named.expr() {
+                Expr::Bool(full) => full.get() == (counting == Counting::Clauses),
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    };
+    let alone = rule.args().items().all(known) && rule.condition().is_none();
+    Some((counting, alone))
 }
 
 /// How lists count where a document starts: what the functions it is set in,
@@ -119,12 +138,19 @@ pub fn counting_at_start(main: &str, modules: &[String]) -> Counting {
     set.unwrap_or_default().from_outside()
 }
 
-fn rule(pattern: &str) -> String {
-    rule_of(&string_literal(pattern))
-}
-
-fn rule_of(value: &str) -> String {
-    format!("#set enum(numbering: {value})")
+/// The rule for lists to count as `to`, where they counted as `from`.
+fn rule(to: &Counting, from: &Counting) -> Result<String, EditError> {
+    let value = match to {
+        Counting::Pattern(pattern) => string_literal(pattern),
+        Counting::Clauses => return Ok(format!("#set enum(full: true, numbering: {CLAUSES})")),
+        Counting::Source(source) => source.clone(),
+        Counting::Unknown => return Err(EditError::CountingElsewhere),
+    };
+    let full = match from {
+        Counting::Clauses => "full: false, ",
+        _ => "",
+    };
+    Ok(format!("#set enum({full}numbering: {value})"))
 }
 
 /// The sign a pattern has for lists `level` deep: the last goes for every
@@ -175,7 +201,7 @@ impl Document {
 
     /// The number written at the start of numbered item `i`, and the length
     /// of its marker without the space: `5.` or `+`.
-    fn marker(&self, i: usize) -> (Option<usize>, usize) {
+    pub(crate) fn marker(&self, i: usize) -> (Option<usize>, usize) {
         let text = &self.source()[self.blocks[i].range.clone()];
         let digits = text.bytes().take_while(u8::is_ascii_digit).count();
         match text[..digits].parse() {
@@ -297,8 +323,85 @@ impl Document {
         }
         let signs: Vec<String> = signs.iter().map(char::to_string).collect();
         let new = format!("{before}{}{after}", signs.join("."));
-        let sets_new = |c: &Counting| matches!(c, Counting::Pattern(p) if *p == new);
+        let new = Counting::Pattern(new);
+        match self.without_clauses(&list, &new) {
+            Some(made) => Ok(made),
+            None => self.count_as(list, &old, &new),
+        }
+    }
 
+    /// Patch to have the numbered list that block `block` is in count under
+    /// the number of its heading, 2.1 and then (a), and with it those after
+    /// it, up to one that counts in a way of its own: an agreement has its
+    /// clauses under every heading. The second answer is how far the list
+    /// moves.
+    pub fn set_clauses(&self, block: usize) -> Result<(Patch, isize), EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if b.kind != BlockKind::EnumItem {
+            return Err(EditError::WrongKind);
+        }
+        let list = self.list_around(block);
+        let old = self.counting_at(list.start);
+        let ruled = (0..list.start).any(|i| self.counting_rule(i).is_some());
+        if ruled || old == Counting::Clauses || !self.is_first(&list) {
+            return self.count_as(list, &old, &Counting::Clauses);
+        }
+        // With the settings it stays above every list, whichever section
+        // moves to the top.
+        let line = rule(&Counting::Clauses, &old)? + "\n";
+        let mut patch = self.settings_patch(line);
+        let moved = patch.text.len() as isize;
+        let below =
+            (list.end + 1..self.blocks.len()).find_map(|i| Some((i, self.counting_rule(i)?)));
+        if let Some((i, (counting, true))) = below
+            && counting != Counting::Clauses
+        {
+            let b = &self.blocks[i].range;
+            patch.text += &self.source()[patch.range.start..b.start];
+            patch.text += &rule(&counting, &Counting::Clauses)?;
+            patch.range.end = b.end;
+        }
+        Ok((patch, moved))
+    }
+
+    /// Whether no numbered list comes before `list`, in a table or a
+    /// quotation either.
+    fn is_first(&self, list: &Range<usize>) -> bool {
+        fn counts(node: LinkedNode, to: usize) -> bool {
+            node.range().start < to
+                && (node.kind() == SyntaxKind::EnumItem || node.children().any(|n| counts(n, to)))
+        }
+        let start = self.blocks[list.start].range.start;
+        !counts(LinkedNode::new(self.src.root()), start)
+    }
+
+    /// Patch to take away the rule for clauses that is with the settings, to
+    /// have all lists count as `new` again.
+    fn without_clauses(&self, list: &Range<usize>, new: &Counting) -> Option<(Patch, isize)> {
+        let at = (0..list.start)
+            .rev()
+            .find(|i| self.counting_rule(*i).is_some())?;
+        let clauses = self.counting_rule(at) == Some((Counting::Clauses, true));
+        if !clauses || self.counting_at(at) != *new || !self.is_first(list) {
+            return None;
+        }
+        let mut range = self.blocks[at].range.clone();
+        if self.source()[range.end..].starts_with('\n') {
+            range.end += 1;
+        }
+        let moved = -(range.len() as isize);
+        let text = String::new();
+        Some((Patch { range, text }, moved))
+    }
+
+    /// Patch to have the items of `list` count as `new`, and what comes
+    /// after them as before, which was `old`, unless they are to be clauses.
+    fn count_as(
+        &self,
+        list: Range<usize>,
+        old: &Counting,
+        new: &Counting,
+    ) -> Result<(Patch, isize), EditError> {
         let s = self.source();
         let words = |i: &usize| self.blocks[*i].kind != BlockKind::Break;
         let start = self.blocks[list.start].range.start;
@@ -312,11 +415,11 @@ impl Document {
         let from = own.map_or(start, |i| self.blocks[i].range.start);
         let above = own.map_or_else(|| old.clone(), |i| self.counting_at(i));
         let mut head = String::new();
-        if !sets_new(&above) {
+        if above != *new {
             if !ends_blank(&s[..from]) {
                 head.push('\n');
             }
-            head.push_str(&rule(&new));
+            head.push_str(&rule(new, &above)?);
             head.push_str("\n\n");
         }
 
@@ -327,17 +430,25 @@ impl Document {
         let mut to = end;
         let mut tail = String::new();
         if let Some(i) = next {
-            match self.counting_rule(i) {
-                Some((counting, true)) if sets_new(&counting) => to = self.blocks[i].range.end,
+            // Clauses go on to the next rule, wherever that is.
+            let next = (i..self.blocks.len()).find(|i| self.counting_rule(*i).is_some());
+            let far = next.filter(|n| *new == Counting::Clauses && *n > i);
+            match self.counting_rule(far.unwrap_or(i)) {
+                Some((counting, true)) if counting == *new && far.is_some() => {}
+                Some((counting, true)) if counting == *new => to = self.blocks[i].range.end,
+                // It has to say that the numbers are not in full.
+                Some((counting, true)) if *new == Counting::Clauses => {
+                    let i = far.unwrap_or(i);
+                    to = self.blocks[i].range.end;
+                    let gap = &s[end..self.blocks[i].range.start];
+                    tail = format!("{gap}{}", rule(&counting, new)?);
+                }
                 Some(_) => {}
-                None if sets_new(&old) => {}
+                None if old == new || *new == Counting::Clauses => {}
+                // The list that clauses begin at takes them all back.
+                None if *old == Counting::Clauses && own.is_some() && above == *new => {}
                 None => {
-                    let back = match &old {
-                        Counting::Pattern(pattern) => rule(pattern),
-                        Counting::Source(source) => rule_of(source),
-                        Counting::Unknown => return Err(EditError::CountingElsewhere),
-                    };
-                    tail = format!("\n\n{back}");
+                    tail = format!("\n\n{}", rule(old, new)?);
                     let rest = &s[end..];
                     let gap = &rest[..rest.len() - rest.trim_start().len()];
                     if gap.matches('\n').count() < 2 {

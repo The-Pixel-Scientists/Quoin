@@ -1558,7 +1558,7 @@ pub fn editor_edit<R: Runtime>(
     {
         return crate::chapters::add(open, &path, *at, chapter, *new, *appendix);
     }
-    if matches!(edit, Edit::SetCounting { .. }) {
+    if matches!(edit, Edit::SetCounting { .. } | Edit::SetClauses { .. }) {
         let counting = crate::chapters::counting(open, &path);
         if let Some(doc) = open.editors.get_mut(&path) {
             doc.starts_counting(counting);

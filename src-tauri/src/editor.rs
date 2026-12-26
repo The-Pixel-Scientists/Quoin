@@ -206,6 +206,12 @@ pub enum Edit {
         after: String,
         at: usize,
     },
+    /// The numbered list block `block` is in counts under the number of its
+    /// heading, 2.1 and then (a) (#414). `at` is the cursor.
+    SetClauses {
+        block: usize,
+        at: usize,
+    },
     /// Has numbered item `block` count as `number`, and those after it on
     /// from there (#348). `at` is the cursor.
     SetNumber {
@@ -1220,7 +1226,10 @@ impl EditorDoc {
             entries: self.doc.entries(),
             counting: Some(self.doc.counting_start())
                 .filter(|c| **c != Counting::default())
-                .map(|c| c.pattern().to_owned()),
+                .map(|c| match c {
+                    Counting::Clauses => "clauses".to_owned(),
+                    other => other.pattern().to_owned(),
+                }),
             slots: self.doc.slots(),
             caret,
             assistant: false,
@@ -1601,6 +1610,10 @@ impl EditorDoc {
                 after,
                 at,
             } => d.set_counting(*block, *sign, before, after).map(|(patch, moved)| {
+                set_caret = Some(at.saturating_add_signed(moved));
+                patch
+            }),
+            Edit::SetClauses { block, at } => d.set_clauses(*block).map(|(patch, moved)| {
                 set_caret = Some(at.saturating_add_signed(moved));
                 patch
             }),
@@ -2156,7 +2169,9 @@ impl EditorDoc {
                 Some(patch.range.start + patch.text.len())
             }
             // A link goes with the last of its words.
-            Edit::DeleteRange { from, .. } => Some(patch.range.start.min(*from)),
+            Edit::DeleteRange { from, .. } => {
+                Some(patch.range.start.min(self.doc.words_after(*from)))
+            }
             Edit::InsertData { .. } | Edit::InsertTable { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
@@ -3891,6 +3906,67 @@ mod tests {
         let once = edit(&mut doc, ready("heading")).source;
         assert_eq!(edit(&mut doc, ready("heading")).source, once);
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
+    fn a_reference_to_an_item_names_it_and_adds_its_rule_in_one_step() {
+        let source = "+ One\n+ Two\n\nSee.\n";
+        let mut doc = EditorDoc::open(source, None);
+        let item = doc.document().nameless()[1].block;
+        let see = Edit::InsertReference {
+            at: source.find('.').unwrap(),
+            label: "item:two".into(),
+            words: String::new(),
+            file: None,
+            ready: Some("item".into()),
+            names: Some(item),
+            names_at: None,
+        };
+        let v = edit(&mut doc, see);
+        let words = "\n+ One\n+ Two <item:two>\n\nSee @item:two.\n";
+        assert_eq!(v.source, format!("{}{words}", quoin_source::ITEMS));
+        assert_eq!(v.caret, Some(v.source.len() - 2));
+        assert_eq!(v.targets[0].number.as_deref(), Some("2"));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
+    fn a_list_counts_as_clauses_and_the_cursor_stays() {
+        let source = "+ One\n+ Two\n";
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(&mut doc, Edit::SetClauses { block: 0, at: 3 });
+        let list = v.source.find("+ One").unwrap();
+        assert_eq!(v.caret, Some(list + 3));
+        // Enter goes on with the list, as in any other.
+        let end = v.source.len() - 1;
+        let v = edit(&mut doc, Edit::SplitBlock { at: end });
+        assert!(v.source.ends_with("+ One\n+ Two\n+ \n"), "{}", v.source);
+    }
+
+    /// Select all starts at the bracket of a title or of centred words, where
+    /// the settings are above it.
+    #[test]
+    fn words_typed_over_everything_stay_in_the_title() {
+        for (source, left) in [
+            ("#title[Untitled]\n", "#title[S]\n"),
+            ("#title[Untitled]\n\n= Tides\n\nHigh.\n", "#title[S]\n"),
+            ("#align(center)[Mid]\n\nMore.\n", "#align(center)[S]\n"),
+            ("#quote(block: true)[Mid]\n", "#quote(block: true)[S]\n"),
+        ] {
+            let mut doc = EditorDoc::open(source, None);
+            let all = Edit::DeleteRange {
+                from: source.find('[').unwrap(),
+                to: source.trim_end().len(),
+                then: true,
+                pressed: false,
+            };
+            let at = edit(&mut doc, all).caret.unwrap();
+            let typed = Edit::InsertText {
+                at,
+                text: "S".into(),
+            };
+            assert_eq!(edit(&mut doc, typed).source, left);
+        }
     }
 
     #[test]

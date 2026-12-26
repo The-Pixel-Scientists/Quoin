@@ -34,7 +34,7 @@ import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { dayIn, isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
-import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
@@ -468,7 +468,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       }
     }
     const to = e.op === 'insertReference' || e.op === 'pointReference' ? (names?.kind ?? targets.find((t) => t.name === e.label)?.kind) : undefined;
-    if (to !== 'heading' && to !== 'equation') return applyHere(e);
+    if (to !== 'heading' && to !== 'equation' && to !== 'item') return applyHere(e);
     if (!rest?.main || !doc) return applyHere({ ...e, ready: to } as Edit);
     return (await editIn(doc.main, { op: 'readyReferences', kind: to })) ?? applyHere(e);
   };
@@ -479,6 +479,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // References to headings that lose their numbers go on as words.
     const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
+  };
+  /** Has the list at the cursor count another way. Under the headings' numbers, they need some (#414). */
+  const countAs = (form: string) => {
+    pane.current?.setCounting(form);
+    const numbered = Object.values(printed.beside).some((b) => b.headings?.some(Boolean));
+    if (form === CLAUSES && !numbered) void applySetting({ op: 'setDocSetting', rule: 'heading', name: 'numbering', value: '"1.1"' }).then((why) => say(why ?? 'The headings have numbers now, for the clauses to count under.'));
   };
   /** Takes the number off a heading, or gives it back (#387). A reference to it from another file needs its rule in the main one. */
   const setNumbered = async (h: Listed, on: boolean) => {
@@ -542,7 +548,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [entryAt, setEntryAt] = useState<{ use: EntryUse | null; at: number; words: string } | null>(null);
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
   const numberedAt = block?.type === 'enum_item' ? place!.index : -1;
-  const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt) : null), [shown, numberedAt]);
+  const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt, numbers.headings) : null), [shown, numberedAt, numbers]);
   /** Where the cursor is, or nothing when it is on something that takes no writing, which is said. */
   const cursor = useCallback(() => {
     const sel = pane.current?.selection() ?? null;
@@ -1669,7 +1675,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           Snippet
         </Button>
       ) },
-    counting !== null && { id: 'counting', node: <ListTools form={counting.form} choose={(form) => pane.current?.setCounting(form)} startFrom={() => ask('number')} /> },
+    counting !== null && { id: 'counting', node: <ListTools form={counting.form} choose={countAs} startFrom={() => ask('number')} /> },
     onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', group: 'Words', fold: 8, node: (
         <>
           <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
@@ -1770,6 +1776,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
       ['Add a link…', 'hyperlink web address url insert', () => ask('link'), 'link'],
+      counting !== null && counting.form !== CLAUSES && ['Count the clauses under their heading', 'legal contract agreement policy rules multilevel 1.1 1.2 numbered paragraphs section', () => countAs(CLAUSES)],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
       ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
