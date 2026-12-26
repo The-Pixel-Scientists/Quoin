@@ -79,6 +79,7 @@ fn a_picture_goes_to_a_side_and_back() {
     assert_eq!(set(middle, &stands(Stands::Left)), alone);
     // Everything at once, and a size that leaves the side alone.
     let all = PictureLook {
+        path: None,
         alt: Some("A \"good\" dog".into()),
         width: Some("25%".into()),
         stands: Some(Stands::Right),
@@ -91,5 +92,19 @@ fn a_picture_goes_to_a_side_and_back() {
     assert_eq!(
         set(middle, &wide("50%")),
         "Words.\n\n#align(center, image(\"a.png\", width: 50%)) <a>\n"
+    );
+}
+
+#[test]
+fn another_file_takes_the_place_of_the_one_before() {
+    let crop = PictureLook {
+        path: Some("/assets/a \"b\"-cropped.jpg".into()),
+        width: Some("25%".into()),
+        ..PictureLook::default()
+    };
+    let source = "#figure(image(\"a.gif\", format: \"gif\", width: 50%, alt: \"Boats\"), caption: [Boats]) <fig:a>\n";
+    assert_eq!(
+        set(source, &crop),
+        "#figure(image(\"/assets/a \\\"b\\\"-cropped.jpg\", alt: \"Boats\", width: 25%), caption: [Boats]) <fig:a>\n"
     );
 }

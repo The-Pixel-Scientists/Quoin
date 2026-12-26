@@ -51,7 +51,8 @@ import { TallyDialog } from '../tally/TallyDialog.tsx';
 import { hasNewer, tallyUse } from '../tally/tally.ts';
 import type { TallyChange } from '../tally/tally.ts';
 import { useTally } from '../tally/useTally.ts';
-import { usePictures } from '../editor/visual/pictures.ts';
+import { CropDialog } from '../editor/visual/CropDialog.tsx';
+import { canCrop, usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
@@ -272,9 +273,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const kind = place?.role === 'block' && place.title ? 'title' : kindId(place?.promptLevel ? { type: 'heading', level: place.promptLevel } : block);
   // A template puts the title where it goes, and a chapter has a heading.
   const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
-  /** The picture whose alt text is being asked for. */
-  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' } | null>(null);
-  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' = 'alt') => {
+  /** The picture that is being changed, and what of it. */
+  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' | 'crop' } | null>(null);
+  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' | 'crop' = 'alt') => {
     // The dialog gives the focus back to the writing: the picture's own buttons are new ones once it has changed.
     pane.current?.reveal(picture.call.start);
     setAlt({ picture, at });
@@ -446,6 +447,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const equations = useEquations(visual ? backend : null, file, shown?.view, diskChanges);
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
+  const cropped = altFor ? pictures.get(altFor.picture.path) : undefined;
+  const changePicture = async (e: Edit) => (pane.current ? pane.current.apply(e, true) : null);
   /** The form reads the settings as it opens, and from a chapter they are in another file. */
   const openSettings = async () => {
     if (file !== doc?.main) await askRest();
@@ -1694,6 +1697,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     /** Its name, the words it answers to, what it does, its keys, and a line beside its name. */
     type Entry = [title: string, words: string, run: () => unknown, keys?: ShortcutCommand | string[], detail?: string];
     const cell = place?.role === 'cell' ? place.cell : undefined;
+    const onPicture = thing === 'Picture' || (place?.picture !== undefined && thing === 'Caption');
+    /** Does `run` with the picture that is selected, or whose caption the cursor is in. */
+    const withPicture = (run: (picture: Picture) => void) => () => {
+      const picture = pane.current?.picture();
+      if (picture) run(picture);
+      else say('Click a picture first.');
+    };
     const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
     const list: (Entry | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
@@ -1732,7 +1742,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
-      !place?.picture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
+      onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
+      onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
+      onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
+      !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
@@ -2148,7 +2161,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           apply={applySetting}
         />
       )}
-      <ChangePictureDialog picture={altFor?.picture ?? null} at={altFor?.at} apply={async (e) => (pane.current ? pane.current.apply(e, true) : null)} onClose={() => setAlt(null)} />
+      <ChangePictureDialog picture={altFor && altFor.at !== 'crop' ? altFor.picture : null} at={altFor?.at === 'size' ? 'size' : 'alt'} apply={changePicture} onClose={() => setAlt(null)} />
+      <CropDialog picture={altFor?.at === 'crop' ? altFor.picture : null} url={cropped && 'url' in cropped ? cropped.url : undefined} file={file} backend={backend} apply={changePicture} onClose={() => setAlt(null)} />
       <LockedDrawer
         source={lockedText}
         colourise={backend.highlight}

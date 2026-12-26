@@ -1035,9 +1035,26 @@ pub fn page_paths(path: &Path, count: usize) -> Vec<PathBuf> {
         .collect()
 }
 
+/// How much the pictures weigh that could go in an export with fewer dots,
+/// in bytes (#411).
+#[tauri::command]
+pub async fn heavy_pictures<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<usize, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let open = open.lock().map_err(|e| e.to_string())?;
+        Ok(open.compiler.heavy_pictures())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Writes the open document to `path`, a path the person chose, as
 /// `format`. Answers the files written: one for a PDF, one per page for
 /// pictures. A Word file and a PDF take `remarks` as their comments (#278, #287).
+/// With `smaller`, the pictures have only the dots they need (#411).
 #[tauri::command]
 pub async fn export_document<R: Runtime>(
     window: WebviewWindow<R>,
@@ -1046,6 +1063,7 @@ pub async fn export_document<R: Runtime>(
     path: PathBuf,
     format: ExportFormat,
     remarks: Option<Vec<Remark>>,
+    smaller: Option<bool>,
 ) -> Result<Vec<PathBuf>, ExportError> {
     let failed = |message: String| ExportError {
         message,
@@ -1055,9 +1073,11 @@ pub async fn export_document<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let files = {
             let mut open = open.lock().map_err(|e| failed(e.to_string()))?;
-            let made = open
-                .compiler
-                .export_remarked(&format, remarks.as_deref().unwrap_or_default());
+            let remarks = remarks.as_deref().unwrap_or_default();
+            let made = match smaller {
+                Some(true) => open.compiler.export_smaller(&format, remarks),
+                _ => open.compiler.export_remarked(&format, remarks),
+            };
             made.map_err(|diagnostics| ExportError {
                 message: match format {
                     ExportFormat::Pdf { standard: Some(_) } => {

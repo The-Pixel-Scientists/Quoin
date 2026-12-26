@@ -18,6 +18,7 @@ mod caret;
 pub mod check;
 mod colours;
 pub mod copies;
+pub mod crop;
 pub mod data;
 mod docx;
 mod docx_cites;
@@ -33,6 +34,7 @@ mod dress;
 mod epub;
 mod equation_numbers;
 pub mod equations;
+mod fewer;
 pub mod frames;
 mod front;
 mod gaps;
@@ -45,6 +47,7 @@ mod latex_maths;
 mod latex_numbers;
 mod latex_scripts;
 mod letterhead;
+mod lighter;
 mod links;
 mod look;
 mod lost;
@@ -66,6 +69,7 @@ pub use references::{Beside, Numbered, Printed};
 pub use remarks::{Remark, Said};
 mod rules;
 mod sizes;
+mod smaller;
 pub mod sources;
 mod stories;
 mod turns;
@@ -630,6 +634,8 @@ impl Compiler {
                 overlay: HashMap::new(),
                 kept: HashMap::new(),
                 nowhere: nowhere::Nowhere::default(),
+                smaller: smaller::Smaller::default(),
+                lighter: lighter::Lighter::default(),
                 time: Arc::new(Time::system()),
             },
             last: None,
@@ -900,6 +906,12 @@ impl Compiler {
         Some(self.world.files.file(id).ok()?.to_vec())
     }
 
+    /// The same to show on screen: a large photo has fewer dots.
+    pub fn picture_beside(&self, from: &str, path: &str) -> Option<Bytes> {
+        let id = beside(project_file(from).ok()?, path)?;
+        self.world.file(id).ok()
+    }
+
     /// Where that file is, from the document's folder.
     pub fn path_beside(&self, from: &str, path: &str) -> Option<String> {
         Some(file_name(beside(project_file(from).ok()?, path)?))
@@ -1139,6 +1151,33 @@ impl Compiler {
                 return self.written_as(format, remarks);
             }
         }
+        made
+    }
+
+    /// How much the pictures weigh, in bytes, that [`Compiler::export_smaller`]
+    /// would make smaller.
+    pub fn heavy_pictures(&self) -> usize {
+        let weight = |last| smaller::weight(last, &self.world.lighter);
+        self.last.as_ref().map_or(0, weight)
+    }
+
+    /// Like [`Compiler::export_remarked`], with no more dots in a picture
+    /// than it needs at the size it is drawn, for a file small enough to
+    /// send (issue #411).
+    pub fn export_smaller(
+        &mut self,
+        format: &ExportFormat,
+        remarks: &[Remark],
+    ) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        // The pages on screen are not to be set with these.
+        if self.last.is_none() || self.set != Some(self.changes) {
+            self.compile(&HashSet::new());
+        }
+        if let Some(drawn) = &self.last {
+            self.world.smaller = smaller::Smaller::new(drawn, &self.world.lighter);
+        }
+        let made = self.export_remarked(format, remarks);
+        self.world.smaller = smaller::Smaller::default();
         made
     }
 
@@ -1482,6 +1521,10 @@ struct QuoinWorld {
     kept: HashMap<FileId, Source>,
     /// What is pointed at and is not there.
     nowhere: nowhere::Nowhere,
+    /// Pictures with fewer dots, while a file for an email is made.
+    smaller: smaller::Smaller,
+    /// Pictures with fewer dots, for the pages on screen.
+    lighter: lighter::Lighter,
     time: Arc<Time>,
 }
 
@@ -1543,6 +1586,7 @@ fn inputs(preview: bool, row: Option<usize>) -> Dict {
 impl QuoinWorld {
     /// Has every file read from disk again.
     fn reread(&mut self) {
+        self.lighter.reread();
         match Arc::get_mut(&mut self.files) {
             Some(files) => files.reset(),
             // The pages are being set from those it has.
@@ -1561,7 +1605,17 @@ impl QuoinWorld {
     /// use goes. Pages set `again` with nothing changed use only the whole of
     /// it, not the parts, so they do not count: the next letter needs those.
     fn typeset(&mut self, again: bool) -> Warned<SourceResult<PagedDocument>> {
-        let made = self.settled();
+        if self.lighter.is_new() {
+            self.ready_pictures();
+        }
+        let mut made = self.settled();
+        let widest = made.output.as_ref().map_or(0.0, |document| {
+            let pages = document.pages().iter();
+            pages.map(|p| p.frame.width().to_pt()).fold(0.0, f64::max)
+        });
+        if self.lighter.for_page(widest) {
+            made = self.settled();
+        }
         if !again {
             typst::comemo::evict(KEPT);
         }
@@ -1595,6 +1649,39 @@ impl QuoinWorld {
             Some(source) => Ok(source.clone()),
             None => self.files.source(id),
         }
+    }
+
+    /// A file as an export has it.
+    fn whole(&self, id: FileId) -> FileResult<Bytes> {
+        match self.overlay.get(&id) {
+            Some(_) => self.file(id),
+            None => self.files.file(id).map(|file| self.smaller.of(file)),
+        }
+    }
+
+    /// Makes the pictures ready that the document has when it is opened, all
+    /// at once. One that comes later is made when Typst asks for it.
+    fn ready_pictures(&self) {
+        let mut seen = HashSet::from([self.main]);
+        let mut texts = vec![self.main];
+        let mut pictures = Vec::new();
+        while let Some(id) = texts.pop() {
+            let Ok(text) = self.written(id) else {
+                continue;
+            };
+            let named = quoin_source::strings_in(text.text());
+            for id in named.iter().filter_map(|name| beside(id, name)) {
+                let kind = id.vpath().extension().map(str::to_lowercase);
+                match kind.as_deref() {
+                    Some("typ") if seen.insert(id) => texts.push(id),
+                    Some("jpg" | "jpeg" | "png") if seen.insert(id) => {
+                        pictures.extend(self.files.file(id));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.lighter.make(&pictures);
     }
 
     /// Typst's warnings, with each font that is missing said once. Typst says
@@ -1673,7 +1760,7 @@ impl World for QuoinWorld {
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         match self.overlay.get(&id) {
             Some(source) => Ok(Bytes::from_string(source.text().to_owned())),
-            None => self.files.file(id),
+            None => Ok(self.lighter.of(self.files.file(id)?)),
         }
     }
 
@@ -1737,7 +1824,7 @@ impl World for ExportWorld<'_> {
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        let file = self.document.file(id)?;
+        let file = self.document.whole(id)?;
         self.note(id);
         Ok(file)
     }

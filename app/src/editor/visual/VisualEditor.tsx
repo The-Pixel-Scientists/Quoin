@@ -136,6 +136,8 @@ function pictureAt(doc: PMNode, at: number): NodeSelection | null {
 export interface VisualEditorHandle {
   /** The page's paragraphs, for the grammar check. */
   paragraphs: () => string[];
+  /** The picture that is selected, or whose caption the cursor is in. */
+  picture: () => Picture | null;
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
   /** Puts the cursor at a source byte offset. */
@@ -288,8 +290,8 @@ interface Props {
   onPlace?: (place: Place | null) => void;
   /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
   onThing?: (what: string) => void;
-  /** The person asked to change a picture: its alt text, or its size and side. */
-  onAlt?: (picture: Picture, what?: 'size') => void;
+  /** The person asked to change a picture: its alt text, its size and side, or what of it shows. */
+  onAlt?: (picture: Picture, what?: 'size' | 'crop') => void;
   /** A picture is to be chosen for where the cursor is. */
   onAddPicture?: () => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
@@ -1681,7 +1683,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
-          if (p && button.dataset['action'] === 'size') latest.current.onAlt?.(p, 'size');
+          if (p && (does === 'size' || does === 'crop')) latest.current.onAlt?.(p, does);
           else if (p) latest.current.onAlt?.(p);
           return true;
         },
@@ -2084,6 +2086,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     ref,
     () => ({
       setKind,
+      picture: () => {
+        const { selection } = pm.current?.state ?? {};
+        const node = selection instanceof NodeSelection ? selection.node : null;
+        const block = selection && blockAt(built.current, selection.from);
+        const at = node?.type.name === 'picture' ? (node.attrs['from'] as number) : block?.picture?.call.start;
+        return built.current.pictures.find((p) => p.call.start === at && p.look) ?? null;
+      },
       reveal: (offset, how) => {
         const v = pm.current;
         if (!v) return;

@@ -106,6 +106,11 @@ const FIRST = ['pdf', 'docx', 'pptx', 'html'];
 const COMMON = FIRST.map((id) => EXPORT_CHOICES.find((c) => c.id === id)!);
 const REST = EXPORT_CHOICES.filter((c) => !FIRST.includes(c.id));
 
+/** What people send each other. An archive or a print shop wants the pictures whole. */
+const SENT = ['pdf', 'ua-1', 'docx', 'pptx', 'html', 'epub'];
+/** From how many bytes of pictures it is worth asking. */
+const HEAVY = 5e6;
+
 const COPIES = [
   { id: 'each', label: (count: number, file: string) => (count === 1 ? `A PDF for the one row in ${file}` : `A PDF for each of the ${count} rows in ${file}`) },
   { id: 'all', label: (count: number) => `All ${count} in one PDF, to print` },
@@ -113,7 +118,7 @@ const COPIES = [
 ] as const;
 
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks, copies }: { /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks, copies, heavy }: { /** How many bytes the pictures weigh that could have fewer dots. */ heavy?: (() => Promise<number>) | undefined; /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
@@ -139,6 +144,19 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
       live = false;
     };
   }, [open, remarks]);
+  /** Off each time too: a copy for a printer has the pictures whole. */
+  const [smaller, setSmaller] = useState(false);
+  const [weight, setWeight] = useState(0);
+  useEffect(() => {
+    setSmaller(false);
+    setWeight(0);
+    if (!open || !heavy) return;
+    let live = true;
+    heavy().then((bytes) => live && setWeight(bytes), () => {});
+    return () => {
+      live = false;
+    };
+  }, [open, heavy]);
   const [table, setTable] = useState<Copies | null>(null);
   /** A PDF for each row, one with them all, or only the copy on the pages. */
   const [which, setWhich] = useState<'each' | 'all' | 'one'>('each');
@@ -164,9 +182,12 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
   /** Not in the PDFs that are held to a standard: a comment is not part of what they are kept or checked for. */
   const carries = id === 'docx' || (id === 'pdf' && !many);
+  const shrinks = weight >= HEAVY && SENT.includes(id) && !many;
   const go = () => {
     localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
-    onChoose(many ? { ...choice, format: { kind: 'pdf', copies: { by: which === 'each' ? by : null } } } : choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : carries && comments ? { ...choice, format: { kind: id, comments } } : choice);
+    if (many) return onChoose({ ...choice, format: { kind: 'pdf', copies: { by: which === 'each' ? by : null } } });
+    if (choice.format.kind === 'png') return onChoose({ ...choice, format: { kind: 'png', ppi } });
+    onChoose({ ...choice, format: { ...choice.format, ...(carries && comments ? { comments } : {}), ...(shrinks && smaller ? { smaller } : {}) } });
   };
   const row = (c: ExportChoice) => (
     <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
@@ -248,12 +269,23 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
           </p>
         )}
         {carries && found.length > 0 && (
-          <label className="flex items-start gap-2.5 text-sm">
+          <label className="flex items-start gap-2.5 pt-3 text-sm">
             <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
             <span>
               <span className="font-semibold">{found.length === 1 ? 'With the comment' : `With the ${found.length} comments`}</span>
               <span className="block text-muted">
                 Names, dates and answers go too{found.some((r) => r.resolved) ? ', and the settled ones are marked as settled' : ''}. Leave this off when the copy is for somebody who should not see them.
+              </span>
+            </span>
+          </label>
+        )}
+        {shrinks && (
+          <label className="flex items-start gap-2.5 pt-3 text-sm">
+            <input type="checkbox" checked={smaller} onChange={(e) => setSmaller(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+            <span>
+              <span className="font-semibold">Smaller file, to send by email</span>
+              <span className="block text-muted">
+                The pictures weigh {Math.round(weight / 1e6)} MB as they are. With this they keep 200 dots to the inch, which is sharp on a screen and on most printers.
               </span>
             </span>
           </label>

@@ -4091,6 +4091,8 @@ dependencies = [
  "dirs 6.0.0",
  "hayagriva",
  "hayro-syntax",
+ "image",
+ "kamadak-exif",
  "quoin-source",
  "roxmltree",
  "serde",

@@ -24,6 +24,9 @@ const KINDS: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpe
 
 export const kindOf = (path: string): string | undefined => KINDS[/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''];
 
+/** The kinds that are made of dots, which can be cropped (issue #410). */
+export const canCrop = (path: string) => !['image/svg+xml', undefined].includes(kindOf(path));
+
 const release = (look: Look | undefined) => {
   if (look && 'url' in look) URL.revokeObjectURL(look.url);
 };
@@ -93,6 +96,7 @@ export class PictureView implements NodeView {
   private readonly alt = document.createElement('span');
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
+  private readonly crop = document.createElement('button');
   /** What else there is to do with it and the pictures next to it. */
   private row: HTMLButtonElement[] = [];
   private image: HTMLImageElement | null = null;
@@ -110,6 +114,7 @@ export class PictureView implements NodeView {
     for (const [button, does] of [
       [this.action, 'alt'],
       [this.size, 'size'],
+      [this.crop, 'crop'],
     ] as const) {
       button.type = 'button';
       button.className = 'q-picture-action';
@@ -117,13 +122,14 @@ export class PictureView implements NodeView {
     }
     this.place();
     this.size.textContent = 'Size';
-    this.dom.append(this.shown, this.name, this.alt, this.action, this.size);
+    this.crop.textContent = 'Crop';
+    this.dom.append(this.shown, this.name, this.alt, this.action, this.size, this.crop);
     this.draw();
   }
 
   /** Tells the buttons where in the source the picture is. */
   private place() {
-    for (const button of [this.action, this.size, ...this.row]) {
+    for (const button of [this.action, this.size, this.crop, ...this.row]) {
       button.dataset['from'] = String(this.node.attrs['from']);
       button.dataset['to'] = String(this.node.attrs['to']);
     }
@@ -186,6 +192,7 @@ export class PictureView implements NodeView {
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
     // One beside others is as wide as they leave it.
     this.size.hidden = (this.node.attrs['of'] as number) > 1;
+    this.crop.hidden = this.image === null || !canCrop(path);
     for (const button of this.row) button.remove();
     this.row = cardActions(this.node).map(([does, words]) => {
       const button = document.createElement('button');
@@ -198,7 +205,7 @@ export class PictureView implements NodeView {
     this.dom.append(...this.row);
     this.place();
     // Someone going from button to button hears which picture each is for.
-    for (const button of [this.action, this.size, ...this.row]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
+    for (const button of [this.action, this.size, this.crop, ...this.row]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
   }
 
   /** The picture as it is shown, to go on the clipboard. */

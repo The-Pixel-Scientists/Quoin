@@ -193,6 +193,11 @@ they will in the finished document.
 - **Size** beside that makes the picture a share of the width of the text, or an
   exact width. A picture with no caption can also go to the left or right. Word
   files, web pages and the rest keep the size.
+- **Crop** beside that cuts off what you do not want. Drag the edges, or type how much
+  to take off each side. What is left stays as large as it was, and is a file of its
+  own: the whole picture stays in the document's folder, and **Crop** can show it again.
+  If there is something in it that nobody should see, take the whole one out of the
+  folder before you send that. Drawings in SVG and PDF cannot be cropped.
 - Two to four pictures or charts can stand side by side, each with its own caption
   and number. Add them one under the other, then choose **Put beside the one above**
   on the lower one. **Move left** changes the order and **Take out of the row** puts
