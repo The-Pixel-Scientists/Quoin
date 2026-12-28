@@ -19,6 +19,7 @@ describe('document settings as a form (#124)', () => {
     // What works something out is shown as it is.
     expect(inWords('(x: 2cm + 1pt, y: 3cm)')).toBe('(x: 2cm + 1pt, y: 3cm)');
     expect(inWords('auto')).toBe('auto');
+    expect(inWords('(70mm, 2.5in)')).toBe('70 mm × 2.5 in');
   });
 
   it('changes only what changed, one argument each', () => {

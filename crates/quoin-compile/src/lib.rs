@@ -42,6 +42,7 @@ pub mod frames;
 mod front;
 mod gaps;
 mod index;
+mod labels;
 mod laid_out;
 mod latex;
 mod latex_cites;
@@ -367,6 +368,9 @@ pub enum ExportFormat {
     Print,
     /// A PDF to print on both sides and fold down the middle.
     Booklet,
+    /// A PDF of labels or cards, several on a sheet, that starts at the label
+    /// `first` of the first one, counted from 1.
+    Labels { first: usize },
     /// One PNG picture per page, at `ppi` pixels per inch.
     Png { ppi: u32 },
     /// One SVG picture per page.
@@ -1020,6 +1024,7 @@ impl Compiler {
             ExportFormat::Pdf { .. }
             | ExportFormat::Print
             | ExportFormat::Booklet
+            | ExportFormat::Labels { .. }
             | ExportFormat::Png { .. }
             | ExportFormat::Svg => return None,
         };
@@ -1304,6 +1309,11 @@ impl Compiler {
                         .collect::<Vec<_>>()
                 })?;
                 Ok(vec![booklet::both_sides(file)])
+            }
+            ExportFormat::Labels { first } => {
+                let info = typst::model::Document::info(&document).clone();
+                let file = self.labels(document.pages(), info, *first, true)?;
+                Ok(vec![file])
             }
             ExportFormat::Png { ppi } => document
                 .pages()

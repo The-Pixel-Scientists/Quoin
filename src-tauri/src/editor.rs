@@ -1278,6 +1278,10 @@ impl EditorDoc {
                 need => doc.import_data(need == Needs::Each),
             };
             add(&mut doc, patch);
+            if need == Needs::Each {
+                let patch = doc.close_empty_lines();
+                add(&mut doc, patch);
+            }
         }
         for (file, names) in held {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();

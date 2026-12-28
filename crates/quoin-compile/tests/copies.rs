@@ -63,6 +63,45 @@ fn a_document_from_before_copies_takes_the_function_and_keeps_its_own() {
     assert_eq!(with_each(&now), None);
     let (_dir, mut c) = letter(&now);
     assert!(page(&mut c).contains("Dear Ann Jones"));
+
+    // One with copies takes only what came after them.
+    let from = DATA_LIBRARY.find("// Empty lines ---").unwrap();
+    let mine = DATA_LIBRARY[..from].replace("has no row ", "is short of ");
+    let now = with_each(&mine).unwrap();
+    assert!(now.contains("is short of ") && now.contains("#let data-lines("));
+    assert_eq!(now.matches("#let data-each(").count(), 1);
+    assert_eq!(with_each(DATA_LIBRARY), None);
+}
+
+#[test]
+fn a_line_with_only_empty_cells_on_it_leaves_no_gap() {
+    // #451.
+    let (dir, _) = letter(DATA_LIBRARY);
+    let words = |body: &str| {
+        let text = format!(
+            "#import \"/quoin-data.typ\": data-each, data-lines\n#show par: data-lines\n\
+             #let name = data-each(\"/people.csv\", \"name\")\n\
+             #let street = data-each(\"/people.csv\", \"street\")\n{body}\n"
+        );
+        fs::write(dir.path().join("main.typ"), text).unwrap();
+        let mut c = Compiler::open(&Location::find(dir.path()).unwrap()).unwrap();
+        c.show_row(2);
+        let page = c.export(&ExportFormat::Html).unwrap().remove(0);
+        let page = String::from_utf8(page).unwrap();
+        let (_, main) = page.split_once("<main>").unwrap();
+        let main = main.split_once("</main>").unwrap().0;
+        main.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(words("#name \\ #street \\ York"), "<p>Bo Li<br>York</p>");
+    assert_eq!(words("#name \\ *#street* \\ York"), "<p>Bo Li<br>York</p>");
+    assert_eq!(words("#name \\ York \\ #street"), "<p>Bo Li<br>York</p>");
+    // On lines or in paragraphs, and what somebody left empty stays so.
+    assert_eq!(
+        words("#name\n\n#street\n\nYork"),
+        "<p>Bo Li</p> <p>York</p>"
+    );
+    assert_eq!(words("#name \\ \\ York"), "<p>Bo Li<br><br>York</p>");
+    assert_eq!(words("#name \\ #street, York"), "<p>Bo Li<br>, York</p>");
 }
 
 #[test]
@@ -81,10 +120,10 @@ fn copies_are_a_pdf_each_or_one_to_print() {
     );
     assert_ne!(one, alone[0]);
 
-    let all = c.copies_pdf(2).unwrap();
+    let all = c.copies_pdf(2, None).unwrap();
     assert_eq!(has(&all, "/Type /Page\n") + has(&all, "/Type/Page/"), 4);
     assert_eq!(has(&all, "/StructTreeRoot"), 0);
-    let (row, why) = c.copies_pdf(3).unwrap_err();
+    let (row, why) = c.copies_pdf(3, None).unwrap_err();
     assert_eq!(row, 3);
     assert!(why[0].message.contains("no row 3"), "{why:?}");
 }

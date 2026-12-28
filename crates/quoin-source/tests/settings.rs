@@ -324,3 +324,50 @@ fn the_headings_of_a_level_stand_together() {
     assert!(set("align 7", Some("center")).is_err());
     assert!(set("align 1", Some("top")).is_err());
 }
+
+#[test]
+fn a_label_is_a_width_and_a_height() {
+    // #450.
+    let set = |doc: &mut Document, value: Option<&str>| {
+        let patch = doc.set_doc_setting("page", "paper", value).unwrap();
+        doc.apply_locked(&patch).unwrap();
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        doc.source().to_string()
+    };
+    let mut doc = open("#set page(paper: \"a4\", margin: 1cm)\n\nAnn Jones\n");
+    assert_eq!(
+        set(&mut doc, Some("(63.5mm, 38.1mm)")),
+        "#set page(margin: 1cm, width: 63.5mm, height: 38.1mm)\n\nAnn Jones\n"
+    );
+    assert_eq!(
+        doc.doc_settings().paper.as_deref(),
+        Some("(63.5mm, 38.1mm)")
+    );
+    assert_eq!(
+        set(&mut doc, Some("(4in, 2in)")),
+        "#set page(margin: 1cm, width: 4in, height: 2in)\n\nAnn Jones\n"
+    );
+    assert_eq!(
+        set(&mut doc, Some("\"a5\"")),
+        "#set page(margin: 1cm, paper: \"a5\")\n\nAnn Jones\n"
+    );
+    assert_eq!(doc.doc_settings().paper.as_deref(), Some("a5"));
+
+    // With nothing set yet, and back to nothing.
+    let mut doc = open("Ann Jones\n");
+    let made = set(&mut doc, Some("(85mm, 55mm)"));
+    assert_eq!(made, "#set page(width: 85mm, height: 55mm)\n\nAnn Jones\n");
+    assert!(!set(&mut doc, None).contains("mm"));
+    assert_eq!(doc.doc_settings().paper, None);
+
+    // What is no size is not written.
+    for wrong in [
+        "(1mm)",
+        "(1mm, 0mm)",
+        "(1mm, 2)",
+        "(1mm, 2mm) + 1",
+        "(a, b)",
+    ] {
+        assert!(doc.set_doc_setting("page", "paper", Some(wrong)).is_err());
+    }
+}

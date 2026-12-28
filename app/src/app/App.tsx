@@ -53,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, unsaved, findings, pages, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -308,7 +308,7 @@ function Window() {
   }, [usualStarter, chooseStarter, changeTemplate, importFile, bringBack, send, openAt]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   /** Open, perhaps on a choice that was asked for by name. */
-  const [exporting, setExporting] = useState<boolean | 'booklet'>(false);
+  const [exporting, setExporting] = useState<boolean | 'booklet' | 'labels'>(false);
   /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
   const [printing, setPrinting] = useState<Page[] | null>(null);
   const asksToPrint = useRef(false);
@@ -326,12 +326,15 @@ function Window() {
   const exportBooklet = useCallback(() => {
     if (doc) setExporting('booklet');
   }, [doc]);
+  const exportLabels = useCallback(() => {
+    if (doc) setExporting('labels');
+  }, [doc]);
   const exportChosen = useCallback(
     (choice: ExportChoice) => {
       setExporting(false);
       if (!doc) return;
       const kind = choice.ext.toUpperCase();
-      void pickSavePath(choice.format.kind === 'pdf' && choice.format.copies?.by ? 'Where to save the copies' : `Export ${choice.label}`, `${doc.name}${choice.format.kind === 'booklet' ? ' booklet' : ''}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
+      void pickSavePath(choice.format.kind === 'pdf' && choice.format.copies?.by ? 'Where to save the copies' : `Export ${choice.label}`, `${doc.name}${choice.format.kind === 'booklet' ? ' booklet' : choice.format.kind === 'labels' ? ' on sheets' : ''}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
     },
     [doc, exportAs, failed],
   );
@@ -593,6 +596,7 @@ function Window() {
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides', run: () => void print() },
           { id: 'booklet', group: 'Actions', title: 'Print as a booklet to fold…', icon: 'page', words: 'leaflet brochure pamphlet programme order of service zine two pages per sheet half fold imposition a5', run: exportBooklet },
+          { id: 'labels', group: 'Actions', title: 'Print labels or cards on sheets…', icon: 'page', words: 'address label sticker name badge business card place card several copies on one page sheet', run: exportLabels },
         );
       }
       const comments = workspace.layout.comments !== 'hidden' && !leavePages;
@@ -646,7 +650,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample]);
 
   return (
     <>
@@ -700,7 +704,7 @@ function Window() {
       />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting !== false} start={exporting === 'booklet' ? 'booklet' : undefined} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
+      <ExportDialog open={exporting !== false} start={typeof exporting === 'string' ? exporting : undefined} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} page={pages[0]} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
         setExporting(false);
         if (!checkShown) toggle('check');
       }} />

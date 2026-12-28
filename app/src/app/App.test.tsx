@@ -692,9 +692,11 @@ describe('the visual editor (issue #12)', () => {
   it('says so when a table has nowhere to go, and does not just sit there (#318)', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend } = visualBackend();
-    // Only settings, so the cursor has to be on one of them.
-    const view = fresh as EditorView;
-    backend.editorView = async () => ({ ...view, blocks: view.blocks.filter((b) => b.kind.type === 'locked') });
+    // Only what Typst writes by itself, so the cursor has to be on that.
+    const source = '#lorem(20)\n';
+    const range = { start: 0, end: source.length - 1 };
+    const view: EditorView = { ...(fresh as EditorView), source, blocks: [{ index: 0, depth: 0, range, kind: { type: 'locked' }, inlines: [{ type: 'chip', label: 'lorem', range }] }] };
+    backend.editorView = async () => view;
     render(<App backend={backend} />);
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });

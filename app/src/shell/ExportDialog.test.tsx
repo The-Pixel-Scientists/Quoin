@@ -13,7 +13,7 @@ describe('the export dialog (issue #23)', () => {
   it('offers PDF standards and pictures, PDF first', () => {
     render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
     const radios = screen.getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PDF for a print shop', 'Booklet to print and fold', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
+    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PDF for a print shop', 'Booklet to print and fold', 'Labels or cards on sheets', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
     expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
   });
 
@@ -25,7 +25,7 @@ describe('the export dialog (issue #23)', () => {
     expect(labels()).toEqual(common);
     const more = screen.getByRole('button', { name: /^More formats/ });
     await user.click(more);
-    expect(labels()).toHaveLength(14);
+    expect(labels()).toHaveLength(15);
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
     await user.click(more);
@@ -45,6 +45,37 @@ describe('the export dialog (issue #23)', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Choose where to save' }));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ ext: 'pdf', format: { kind: 'booklet' } }));
     expect(readExportChoice()).toEqual({ id: 'pdf', ppi: 150 });
+
+    // It is all there is to look at, with the others a step away.
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export as something else' }));
+    expect(screen.getAllByRole('radio')).toHaveLength(15);
+    expect(screen.getByRole('radio', { name: /^Booklet/ })).toHaveProperty('checked', true);
+  });
+
+  it('puts labels on sheets, from where the last ones came off (issue #450)', async () => {
+    const onChoose = vi.fn();
+    const label = { width: 180, height: 108 };
+    const { rerender } = render(<ExportDialog open start="labels" page={label} onClose={() => {}} onChoose={onChoose} />);
+    const user = userEvent.setup();
+    const at = screen.getByRole('spinbutton', { name: /^Start at label number/ });
+    await user.clear(at);
+    await user.type(at, '8');
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ ext: 'pdf', format: { kind: 'labels', first: 8 } }));
+    await user.clear(at);
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ format: { kind: 'labels', first: 1 } }));
+
+    // A4 pages fill a sheet each.
+    onChoose.mockClear();
+    rerender(<ExportDialog open start="labels" page={{ width: 595.28, height: 841.89 }} onClose={() => {}} onChoose={onChoose} />);
+    expect(screen.getByRole('status').textContent).toMatch(/too large.*under Paper in Settings/);
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).not.toHaveBeenCalled();
+    rerender(<ExportDialog open start="labels" page={{ width: 419.53, height: 595.28 }} onClose={() => {}} onChoose={onChoose} />);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('asks for a resolution for pictures and remembers the choice', async () => {

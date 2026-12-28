@@ -20,23 +20,33 @@ use typst::utils::LazyHash;
 use typst::{Library, World};
 use typst_layout::PagedDocument;
 
-use quoin_source::EACH_FUNCTION;
+use quoin_source::{EACH_FUNCTION, LINES_FUNCTION};
 
 use crate::{Compiler, QuoinWorld, project_file};
 
 /// The live data functions, as put in a document's folder.
 pub const DATA_LIBRARY: &str = include_str!("../typst/quoin-data.typ");
 
-/// Where in it the function for a copy of each row starts, which documents
-/// written before it do not have.
-const COPIES: &str = "// Copies ---";
+/// Where in it the functions for a copy of each row start, which documents
+/// written before them do not have.
+const LATER: [(&str, &str); 2] = [
+    ("// Copies ---", EACH_FUNCTION),
+    ("// Empty lines ---", LINES_FUNCTION),
+];
 
-/// `library`, a document's own, with the function for a copy of each row
-/// after it, or nothing when it has one.
+/// `library`, a document's own, with the functions for a copy of each row
+/// after it, or nothing when it has them.
 pub fn with_each(library: &str) -> Option<String> {
-    let from = DATA_LIBRARY.find(COPIES)?;
-    let has = library.contains(&format!("#let {EACH_FUNCTION}("));
-    (!has).then(|| format!("{}\n\n{}", library.trim_end(), &DATA_LIBRARY[from..]))
+    let mut out = library.trim_end().to_string();
+    let starts = LATER.map(|(start, _)| DATA_LIBRARY.find(start));
+    for (n, (_, function)) in LATER.iter().enumerate() {
+        if !library.contains(&format!("#let {function}(")) {
+            let end = starts.get(n + 1).copied().flatten();
+            let part = &DATA_LIBRARY[starts[n]?..end.unwrap_or(DATA_LIBRARY.len())];
+            out = format!("{out}\n\n{}", part.trim_end());
+        }
+    }
+    (out != library.trim_end()).then(|| out + "\n")
 }
 
 /// The file they go in, at the top of the folder.

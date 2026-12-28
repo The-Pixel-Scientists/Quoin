@@ -119,8 +119,13 @@ impl Compiler {
 
     /// The copies for rows 1 to `count`, one after another in one PDF, to
     /// print. It has no tags: those of two copies would be taken for one
-    /// another's. An error comes with the row it is in.
-    pub fn copies_pdf(&self, count: usize) -> Result<Vec<u8>, (usize, Vec<Diagnostic>)> {
+    /// another's. An error comes with the row it is in. With `labels` they go
+    /// several on a sheet, from that label of the first one, counted from 1.
+    pub fn copies_pdf(
+        &self,
+        count: usize,
+        labels: Option<usize>,
+    ) -> Result<Vec<u8>, (usize, Vec<Diagnostic>)> {
         let mut pages = EcoVec::new();
         let mut info = None;
         for row in 1..=count {
@@ -133,7 +138,11 @@ impl Compiler {
             }
             info.get_or_insert_with(|| document.info_mut().clone());
         }
-        let document = PagedDocument::new(pages, info.unwrap_or_default());
+        let info = info.unwrap_or_default();
+        if let Some(first) = labels {
+            return (self.labels(&pages, info, first, false)).map_err(|e| (1, e));
+        }
+        let document = PagedDocument::new(pages, info);
         let options = typst_pdf::PdfOptions {
             tagged: false,
             ..pdf_options()
