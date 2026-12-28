@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Edit } from './model';
+import type { Edit, Running } from './model';
 import { SettingsDialog } from './SettingsDialog';
 
 describe('Settings of a document made from a template', () => {
@@ -15,6 +15,34 @@ describe('Settings of a document made from a template', () => {
     await user.click(screen.getByLabelText('Number the lines, for reviewers'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(apply.mock.calls.map(([edit]) => edit)).toEqual([expect.objectContaining({ rule: 'par.line', value: '"1"' }), expect.objectContaining({ mark: 'DRAFT' })]);
+  });
+});
+
+describe('A picture behind the page (issue #471)', () => {
+  it('is on every page or the first, and one that is not used after all goes again', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);
+    const paths = ['assets/old.png', 'assets/letterhead.png', null];
+    const takeBack = vi.fn();
+    const show = (running?: Running) => <SettingsDialog open templated settings={{}} {...(running ? { running } : {})} pickPicture={async () => paths.shift() ?? null} takeBack={takeBack} onClose={() => {}} apply={apply} />;
+    const { unmount } = render(show());
+    await user.click(screen.getByRole('button', { name: /^Picture behind the page Choose/ }));
+    await screen.findByText('old.png');
+    await user.click(screen.getByRole('button', { name: /^Picture behind the page Choose/ }));
+    await screen.findByText('letterhead.png');
+    // Thinking better of it in the system's own dialog changes nothing.
+    await user.click(screen.getByRole('button', { name: /^Picture behind the page Choose/ }));
+    await user.click(screen.getByLabelText('Only on the first page'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const behind = { path: 'assets/letterhead.png', first: true };
+    expect(apply.mock.calls.map(([edit]) => edit)).toEqual([expect.objectContaining({ op: 'setRunning', behind })]);
+    expect(takeBack.mock.calls).toEqual([['assets/old.png']]);
+    unmount();
+
+    render(show({ top: false, side: 'center', header: 'Quay', footer: '', headerByHand: false, footerByHand: false, later: false, behind }));
+    await user.click(screen.getByRole('button', { name: 'Take it off' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(apply.mock.calls.at(-1)![0]).toMatchObject({ op: 'setRunning', header: 'Quay', behind: null });
   });
 });
 

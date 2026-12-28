@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -822,6 +822,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     },
     [backend, say, takeBack],
   );
+  /** Asks for a picture and copies it into the folder. */
+  const pickPicture = useCallback(async () => {
+    choosing.current = true;
+    try {
+      return (await backend.addPicture?.()) ?? null;
+    } catch (e) {
+      say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      return null;
+    } finally {
+      choosing.current = false;
+    }
+  }, [backend, say]);
   /** What waits for the open dialog to close: the next of several dropped files. */
   const afterDialog = useRef<(() => void) | null>(null);
   const dialogClosed = useCallback(() => {
@@ -1910,6 +1922,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
+      cell && !place?.cells && [TURN, 'table transpose flip turn round the other way switch exchange rotate wide', () => rowEdit({ op: 'turnTable', from: cell.table.start, to: cell.table.end, row: cell.row, column: cell.column })],
       cell && !place?.cells && [TO_LINES, 'convert table to text remove the table keep its words tabs paragraphs', () => rowEdit({ op: 'tableToLines', from: cell.table.start, to: cell.table.end })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       inLines ? ['Turn the lines into a table', 'convert text to table make tabs columns rows selected', () => pane.current?.arrange('table')] : !cell && ['Turn lines into a table', 'convert text to table make tabs columns rows', () => say('Select the lines first, with a Tab between the words that go in different columns.'), undefined, 'With the lines selected'],
@@ -1968,6 +1981,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
       counted !== undefined && ['How many words', 'word count number reading time minutes speech talk length', () => say(`${counted}. ${reading}. The foot of the window keeps count.`), undefined, counted],
       ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
+      ['Put a picture behind the page…', 'letterhead background image photo stationery certificate invitation wallpaper full page cover watermark logo', () => openSettings('Picture behind the page')],
       ['Colour of the page…', 'paper background colour color cream yellow tint shade dyslexia', () => openSettings('Colour of the page')],
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings('Words across the page')],
       // Under the names people look for, each at its own place in the settings. A template has most of them itself.
@@ -2368,6 +2382,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           families={backend.fontFamilies}
           expert={expert}
           templated={hasLook}
+          pickPicture={backend.addPicture && pickPicture}
+          takeBack={takeBack}
           onClose={() => setSettingsOpen(false)}
           // From a chapter, they are still the whole document's.
           apply={applySetting}

@@ -288,7 +288,7 @@ describe('a table of contents and page breaks (issue #199)', () => {
       render(<PieceDialog piece={null} first="pages" at={7} running={r} refused={null} send={async (...all) => void sent.push(...all)} onClose={() => {}} />);
       return userEvent.setup();
     };
-    const all = { op: 'setRunning', top: false, side: 'center', header: 'Tides', footer: '', mark: '', frame: null, bareFirst: false, chapter: false };
+    const all = { op: 'setRunning', top: false, side: 'center', header: 'Tides', footer: '', mark: '', frame: null, behind: null, bareFirst: false, chapter: false };
     let user = add({ ...running, numbers: '"1"' });
     await user.click(screen.getByRole('checkbox', { name: /Number the pages before it/ }));
     await user.click(screen.getByRole('radio', { name: 'The next right-hand page' }));

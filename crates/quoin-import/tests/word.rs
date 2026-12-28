@@ -768,6 +768,31 @@ fn table_cells_merge() {
 }
 
 #[test]
+fn a_column_at_the_right_says_so_once() {
+    let right = |words: &str| {
+        let words = if words.is_empty() { words } else { &t(words) };
+        format!(r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr>{words}</w:p>"#)
+    };
+    let left = |words: &str| p("Normal", &t(words));
+    let heading = format!(
+        "<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>{}</w:tc><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr>",
+        left("Item"),
+        left("Quantity"),
+        right("Amount")
+    );
+    let (text, _) = body(&format!(
+        "<w:tbl>{heading}{}{}</w:tbl>",
+        row(&[&left("Rope"), &right("3"), &right("£6")]),
+        // The empty cell in it is no reason for each to say it.
+        row(&[&left("Total"), &p("Normal", ""), &right("£6")]),
+    ));
+    assert_eq!(
+        text,
+        "#table(\n  columns: 3,\n  align: (auto, right, right),\n  table.header[Item][Quantity][Amount],\n  [Rope], [3], [£6],\n  [Total], [], [£6],\n)"
+    );
+}
+
+#[test]
 fn tables_keep_their_lines_and_colours() {
     let line = |side: &str, val: &str| format!(r#"<w:{side} w:val="{val}" w:sz="4"/>"#);
     let whole = |sides: &[&str]| {

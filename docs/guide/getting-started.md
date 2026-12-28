@@ -169,6 +169,8 @@ they will in the finished document.
   the lines and choose **Bulleted item** or **Numbered item** in the menu beside
   **Pages**. Enter starts the next item, and Enter on an empty one ends the list.
   Backspace at the start of an item takes it out.
+- When a table has grown too wide, **Swap rows and columns** under **More** in its tools
+  turns it the other way round. The first column becomes the header row.
 - **Lines and shading** in the table's tools gives it all its lines, only those across,
   one under the top row or none, and shades the top row, every other row or both.
   **Colour behind** is for the cell you are in, or for all that you have selected.
@@ -339,7 +341,14 @@ Find anything (Ctrl+K) knows each setting by name: type `margins`, `page numbers
 on every page and go into a Word document. **Words across the page** puts a word
 such as DRAFT over every page, in large pale letters, in PDF, Word and LaTeX
 files and on paper. Empty the box to take it off again. **Line round the page** draws a
-thin, thick or double line a centimetre in from the edge, as on a certificate. A cover looks better
+thin, thick or double line a centimetre in from the edge, as on a certificate.
+
+**Picture behind the page** fills every page, or the first alone, with a picture under
+the words, such as a letterhead or the border of a certificate. One of another shape than
+the paper is cut at its sides, or at the top and bottom. The pages show it, and so do
+PDF, Word and LaTeX files. Web pages have no pages, so they go without.
+
+A cover looks better
 with the header, footer and number left off the first page, and there is a box
 to tick for that.
 

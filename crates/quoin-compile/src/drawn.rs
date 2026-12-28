@@ -100,7 +100,7 @@ pub(crate) fn drawing(frame: &Frame) -> Option<Picture> {
     draw(around)
 }
 
-fn draw(frame: Frame) -> Option<Picture> {
+pub(crate) fn draw(frame: Frame) -> Option<Picture> {
     let (width, height) = (frame.width().to_pt(), frame.height().to_pt());
     if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
         return None;

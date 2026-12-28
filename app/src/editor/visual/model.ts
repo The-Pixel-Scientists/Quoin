@@ -312,6 +312,12 @@ export type HeadingSides = Partial<Record<number, Side>>;
 export const isIndented = (indent: string | undefined) => /[1-9]/.test(indent ?? '');
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
+/** A picture that fills the page, on all of them or on the first. */
+export interface Behind {
+  path: string;
+  first?: boolean;
+}
+
 export interface Running {
   /** How pages are numbered, as Typst: `"1"`. */
   numbers?: string;
@@ -332,6 +338,8 @@ export interface Running {
   markByHand?: boolean;
   /** A line round every page (issue #428). */
   frame?: 'thin' | 'thick' | 'double';
+  /** The picture behind their words, such as a letterhead (issue #471). */
+  behind?: Behind;
   /** Something else is behind the words of the pages. */
   frameByHand?: boolean;
   /** The first page has no header, footer or number. */
@@ -410,7 +418,7 @@ export type Edit =
   | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; bareFirst: boolean; chapter: boolean }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; behind: Behind | null; bareFirst: boolean; chapter: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
@@ -505,6 +513,7 @@ export type Edit =
   | { op: 'putInOrder'; first: number; last: number; /** From Z to A. */ down: boolean; at: number }
   | { op: 'linesToTable'; first: number; last: number }
   | { op: 'tableToLines'; from: number; to: number }
+  | { op: 'turnTable'; from: number; to: number; row: number; column: number }
   | { op: 'moveSection'; block: number; place: SectionPlace }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }

@@ -444,6 +444,12 @@ impl Paper {
         if side == self.side { (w, h) } else { (h, w) }
     }
 
+    /// How large a page is, in points.
+    pub(crate) fn points(&self, side: bool) -> [f64; 2] {
+        let (w, h) = self.turned(side);
+        [w, h].map(|n| f64::from(n) / 20.0)
+    }
+
     /// The space over the words, in points.
     pub(crate) fn top(&self) -> f64 {
         f64::from(self.margins[0]) / 20.0

@@ -198,6 +198,7 @@ fn no_words_are_lost_between_any_two_templates() {
         "report",
         "article",
         "letter",
+        "invoice",
         "cv",
         "minutes",
         "thesis",

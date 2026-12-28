@@ -5,9 +5,10 @@
 use quoin_source::Side;
 use roxmltree::{Document, Node};
 
+use super::behind;
 use super::runs::{instruction, outermost};
 use super::styles::Styles;
-use crate::edges::{Edge, HEADING, PAGE, PAGES};
+use crate::edges::{Edge, HEADING, PAGE, PAGES, Under};
 use crate::model::Align;
 use crate::xml::{attr, child, elements, is_on};
 
@@ -32,11 +33,13 @@ impl Edge {
             stops: Vec::new(),
             pictures: false,
             watermark: None,
+            behind: None,
         };
         reader.story(tree.root_element(), None, 0);
         Self {
             pictures: reader.pictures,
             watermark: reader.watermark,
+            behind: reader.behind,
             ..Self::of(reader.parts)
         }
     }
@@ -66,6 +69,7 @@ struct Reader<'a> {
     stops: Vec<Side>,
     pictures: bool,
     watermark: Option<String>,
+    behind: Option<Under>,
 }
 
 impl Reader<'_> {
@@ -253,7 +257,10 @@ impl Reader<'_> {
         if boxes.is_empty() {
             match letters(node) {
                 Some(words) => self.watermark = Some(words.trim().to_string()),
-                None => self.pictures = true,
+                None => match behind::under(node).filter(|_| self.behind.is_none()) {
+                    Some(under) => self.behind = Some(under),
+                    None => self.pictures = true,
+                },
             }
             return;
         }

@@ -251,6 +251,8 @@ pub(super) fn designed(table: Node) -> bool {
         .is_some_and(|s| !matches!(s, "TableGrid" | "TableNormal" | "TableGridLight"))
 }
 
+/// Has a column whose cells are all at one side say so once, for all of them.
+/// An empty cell has no say, such as those beside the word Total.
 pub(super) fn lift_alignment(table: &mut Table, columns: usize) {
     let simple = table
         .rows
@@ -262,7 +264,8 @@ pub(super) fn lift_alignment(table: &mut Table, columns: usize) {
     }
     let sides: Vec<Align> = (0..columns)
         .map(|i| {
-            let mut column = table.rows.iter().filter_map(|r| r.get(i));
+            let column = table.rows.iter().filter_map(|r| r.get(i));
+            let mut column = column.filter(|c| !c.blocks.is_empty());
             let first = column.next().map_or(Align::Auto, |c| c.align);
             if column.all(|c| c.align == first) {
                 first

@@ -1,0 +1,51 @@
+[package]
+name = "quoin-invoice"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "An invoice, a quote or a receipt, with a table of items, a total and how to pay."
+
+[tool.quoin]
+title = "Invoice"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "Invoice, Quote or Receipt"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "sender"
+label = "From"
+hint = "your name or business, and its address"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "recipient"
+label = "To"
+hint = "who pays, and their address"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "details"
+label = "Details"
+hint = "the invoice number, its date and when to pay by"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Items"
+hint = "what it is for, with a total"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "payment"
+label = "Payment"
+hint = "how to pay, such as the bank account and what to quote"
+kind = "text"

@@ -105,6 +105,14 @@ pub const SHIPPED: &[Shipped] = &[
         template: package!("letter"),
     },
     Shipped {
+        id: "invoice",
+        name: "Invoice",
+        description: "A table of items with a total, and how to pay. It does for a quote or a receipt too.",
+        main: include_str!("../starters/invoice/main.typ"),
+        example: include_str!("../starters/invoice/example.typ"),
+        template: package!("invoice"),
+    },
+    Shipped {
         id: "cv",
         name: "CV",
         description: "Your work, study and skills in one column, easy to read and to sort.",

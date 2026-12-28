@@ -58,6 +58,57 @@ impl Frame {
     }
 }
 
+/// A picture behind the words of the pages, such as a letterhead (issue
+/// #471). It fills the page, and is cut where the page has another shape.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Behind {
+    /// As the document has it.
+    pub path: String,
+    /// Only on the first page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first: bool,
+}
+
+impl Behind {
+    fn code(&self) -> String {
+        let image = format!(
+            "image({}, width: 100%, height: 100%, fit: \"cover\")",
+            string_literal(&self.path)
+        );
+        match self.first {
+            true => format!("(context if here().page() == 1 {{ {image} }})"),
+            false => image,
+        }
+    }
+
+    /// The picture, and the line round the page over it, that `value` is of.
+    fn read(value: &str) -> Option<(Self, Option<Frame>)> {
+        let node = typst_syntax::parse_code(&value[value.find("image(")? + 6..]);
+        let path = node
+            .children()
+            .next()?
+            .cast::<ast::Str>()?
+            .get()
+            .to_string();
+        let frames = std::iter::once(None).chain(Frame::ALL.map(Some));
+        frames
+            .flat_map(|frame| [(false, frame), (true, frame)])
+            .map(|(first, frame)| {
+                let path = path.clone();
+                (Self { path, first }, frame)
+            })
+            .find(|(picture, frame)| background(Some(picture), *frame).as_deref() == Some(value))
+    }
+}
+
+/// The page's `background`: the picture, and the line round the page over it.
+fn background(picture: Option<&Behind>, frame: Option<Frame>) -> Option<String> {
+    match (picture.map(Behind::code), frame.map(Frame::code)) {
+        (Some(picture), Some(line)) => Some(format!("{picture} + place(center + horizon, {line})")),
+        (picture, line) => picture.or(line),
+    }
+}
+
 /// The header, the footer and the page number.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +143,8 @@ pub struct Running {
     /// The line round every page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub behind: Option<Behind>,
     /// Something else is behind the words of the pages.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub frame_by_hand: bool,
@@ -355,7 +408,10 @@ impl Document {
         }
         if let Some(behind) = page("background").filter(|v| *v != "none") {
             out.frame = Frame::ALL.into_iter().find(|f| f.code() == behind);
-            out.frame_by_hand = out.frame.is_none();
+            if let Some((picture, frame)) = Behind::read(behind) {
+                (out.behind, out.frame) = (Some(picture), frame);
+            }
+            out.frame_by_hand = out.frame.is_none() && out.behind.is_none();
         }
         out
     }
@@ -449,8 +505,9 @@ impl Document {
             let words = Some(&want.mark).filter(|w| !w.is_empty());
             changes.push(("foreground", words.map(|w| mark(w))));
         }
-        if want.frame != now.frame && !now.frame_by_hand {
-            changes.push(("background", want.frame.map(Frame::code)));
+        if (want.frame, &want.behind) != (now.frame, &now.behind) && !now.frame_by_hand {
+            let behind = background(want.behind.as_ref(), want.frame);
+            changes.push(("background", behind));
         }
 
         // One argument at a time, each read afresh, as a single patch: the

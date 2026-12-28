@@ -261,11 +261,40 @@ fn a_line_round_the_page_comes_and_goes() {
     });
     assert_eq!(without, plain);
     // What else is behind the words stays.
-    let own = open("#set page(background: image(\"a.png\"))\n\nWords.\n");
+    let own = open("#set page(background: image(\"a.png\", width: 3cm))\n\nWords.\n");
     let mut want = own.running();
     assert!(want.frame_by_hand && want.frame.is_none());
     want.frame = Some(Frame::Thin);
     assert_eq!(own.set_running(&want).unwrap().text, "");
+}
+
+/// Issue #471.
+#[test]
+fn a_picture_goes_behind_the_words_with_the_line_or_without() {
+    use quoin_source::{Behind, Frame};
+
+    let plain = "#set page(paper: \"a4\")\n\nWords.\n";
+    let picture = |first: bool| Behind {
+        path: "assets/our \"best\" paper.png".into(),
+        first,
+    };
+    for first in [false, true] {
+        for frame in [None, Some(Frame::Double)] {
+            let now = set(plain, |r| {
+                (r.behind, r.frame) = (Some(picture(first)), frame);
+            });
+            assert_eq!(open(&now).error_count(), 0, "{now}");
+            let read = open(&now).running();
+            assert_eq!((read.behind, read.frame), (Some(picture(first)), frame));
+            assert!(!read.frame_by_hand);
+            // Each comes off without the other.
+            let line = set(&now, |r| r.behind = None);
+            assert_eq!(open(&line).running().frame, frame);
+            let alone = set(&now, |r| r.frame = None);
+            assert_eq!(open(&alone).running().behind, Some(picture(first)));
+            assert_eq!(set(&alone, |r| r.behind = None), plain);
+        }
+    }
 }
 
 /// Issue #445.
