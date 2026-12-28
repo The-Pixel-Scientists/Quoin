@@ -52,6 +52,7 @@ pub use labels::{Counted, Nameless, Target};
 mod insert;
 mod many;
 mod marks;
+mod middle;
 mod moves;
 mod notes;
 pub use notes::Note;

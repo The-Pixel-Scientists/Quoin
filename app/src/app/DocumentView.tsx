@@ -233,7 +233,8 @@ const DEEP = 3;
 
 /** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
 const SETTINGS = [
-  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal landscape on its side portrait margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
+  ['Turn the pages on their side, or upright…', 'landscape portrait sideways orientation rotate wide horizontal which way up', 'Which way up'],
+  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
   ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
   ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
@@ -767,6 +768,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const sel = cursor();
     // Selected words are the ones to line up.
     if (sel) void pane.current?.apply({ op: 'insertTab', at: sel.from });
+    pane.current?.focus();
+  }, [cursor]);
+  const putInMiddle = useCallback(() => {
+    const sel = cursor();
+    if (sel) void pane.current?.apply({ op: 'pageMiddle', at: sel.from });
     pane.current?.focus();
   }, [cursor]);
   const putAtFoot = useCallback(() => {
@@ -1495,6 +1501,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** What Find anything offers in the writing now, for a right-click (issue #460). */
+  const commandsNow = useRef<() => Command[]>(() => []);
+
   // The view that had the keyboard goes when they swap, so the one that
   // takes its place gets it, the writing with its cursor where it was (#168).
   const swapped = useRef(pagesOnly);
@@ -1519,6 +1528,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       else editor.current?.focus();
     }
   }, [pagesOnly, file, visual, select, text]);
+
+  /** What was chosen in Find anything over the pages. It is for the writing, which comes back first with its cursor (issue #481). */
+  const awaited = useRef<string | null>(null);
+  useEffect(() => {
+    const title = awaited.current;
+    if (pagesOnly || !title || !pane.current) return;
+    awaited.current = null;
+    commandsNow.current().find((c) => c.title === title)?.run();
+  }, [pagesOnly, shown]);
 
   // A document opens ready to be typed in, unless someone is already busy
   // with something else in the window.
@@ -1594,8 +1612,6 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     };
   }, []);
 
-  /** What Find anything offers in the writing now, for a right-click (issue #460). */
-  const commandsNow = useRef<() => Command[]>(() => []);
   /** What was pressed last. On Linux the event itself says the same of the Menu key as of the mouse. */
   const lastPressed = useRef({ byKey: false });
 
@@ -1956,13 +1972,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
-      ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
+      ['Add a page break', 'insert page start new blank page', addPageBreak],
+      ['Put this page in the middle, top to bottom', 'vertical align alignment vertically middle centre center of the page certificate title page half title dedication cover notice', putInMiddle],
       ['Add a column break', 'insert start go to the next column newsletter', Number(shown?.view.settings?.columns ?? rest?.main?.settings?.columns ?? 1) > 1 ? addColumnBreak : () => say('The writing is in one column, so there is no next one to go to.', 'neutral', false, { label: 'Put it in columns', run: () => openSettings('Columns') })],
       ['Start counting the pages again…', 'restart start page numbers again numbering from 1 first page number roman numerals i ii iii front matter preface contents section different insert', () => addList('pages')],
       ['Make a copy of a page', 'duplicate a page repeat again', () => say('Select what is on it and copy it. Then add a page break where the copy is to go, and paste.')],
       ['Curly or straight quotation marks', 'smart quotes speech marks apostrophe inverted commas quote marks', () => say('Type them straight: the pages have them curly, as the document’s language does. Each kind is among the special characters too.')],
       ['Delete a page', 'remove empty blank page take out page break', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
-      ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert vertical align alignment half title dedication cover', () => addList('space')],
+      ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical push down lower insert', () => addList('space')],
       ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       ['Add a scene break', 'three stars asterisks ornament section break novel story fiction insert', addStars],
@@ -2007,6 +2024,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings('Words across the page')],
       // Under the names people look for, each at its own place in the settings. A template has most of them itself.
       ...(hasLook ? [] : SETTINGS).map(([title, words, at]): Entry => [title, words, () => openSettings(at)]),
+      ['Turn only some of the pages on their side', 'landscape sideways rotate one page wide table wide picture', () => say('Add a page break before them and click it. It can turn the pages after it on their side, and the next page break can turn them back.')],
       ['Change the document’s language…', 'english welsh french german spelling spelling dictionary proofing', () => openSettings('Language')],
       ['Document settings…', `page setup properties number lines line numbers first page cover title author authors name date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
     ];
@@ -2050,7 +2068,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       }),
     );
   };
-  if (toolsFor) toolsFor.current = [...(writing && shown?.file === file ? asCommands() : []), ...asPlaces()];
+  const fromPages = (c: Command): Command => ({
+    ...c,
+    run: () => {
+      awaited.current = c.title;
+      toWriting();
+    },
+  });
+  if (toolsFor) toolsFor.current = [...(visual && shown?.file === file ? (pagesOnly ? asCommands().map(fromPages) : asCommands()) : []), ...asPlaces()];
 
   const goTo = (d: Diagnostic) => {
     if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);

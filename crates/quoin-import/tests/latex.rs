@@ -718,13 +718,30 @@ fn empty_space_down_the_page_stays() {
         "#align(center)[Sam Lowe]",
         "#v(1fr)",
         "#align(center)[May 2026]",
+        // Both share what the page has left, so the last has a say too.
+        "#v(1fr)",
         "#pagebreak()",
         "Words.",
         "- One",
         "#v(2fr)",
         "Foot.",
+        "#v(1fr)",
     ];
     assert_eq!(words, expected.join("\n\n"));
+
+    // With none further up it holds nothing apart.
+    let (words, _) = body("", "Words.\n\n\\vfill\n\\newpage\nMore.\\vfill");
+    assert_eq!(words, "Words.\n\n#pagebreak()\n\nMore.");
+}
+
+#[test]
+fn a_line_that_ends_with_linebreak_ends_there() {
+    // #480. With less than 4 it is only a hint.
+    let (words, _) = body(
+        "",
+        "One\\linebreak two\\linebreak[4] three\\linebreak[2] four",
+    );
+    assert_eq!(words, "One \\ two \\ three four");
 }
 
 #[test]

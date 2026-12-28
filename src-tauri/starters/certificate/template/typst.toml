@@ -1,0 +1,51 @@
+[package]
+name = "quoin-certificate"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A certificate on its side, with a name in large letters and places to sign."
+
+[tool.quoin]
+title = "Certificate"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "Certificate of attendance"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "opening"
+label = "Opening"
+hint = "the words before the name, such as This is to certify that"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "name"
+label = "Name"
+hint = "who it is for, or a name from a list for a copy each"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "What for"
+hint = "what they did, where and when"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "signed"
+label = "Signed"
+hint = "the name and the position of who signs, under a line to sign on"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "date"
+label = "Date"
+hint = "the date, under a line to write on"
+kind = "line"

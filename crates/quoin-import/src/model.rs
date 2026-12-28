@@ -119,24 +119,35 @@ impl Doc {
 
     /// Takes out empty space that holds nothing apart: at the end, before a
     /// new page, and between the title and the first words, where the
-    /// template has its own.
+    /// template has its own. What a page has left stays at its end where
+    /// there is some further up too: they share it, and the words between
+    /// them are in the middle.
     pub fn settle_spaces(&mut self) {
         let mut out: Vec<Block> = Vec::with_capacity(self.blocks.len());
         let is_space = |b: &Block| matches!(b, Block::Space(_));
+        let starts_page =
+            |b: &Block| matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_));
+        let is_rest = |b: &Block| matches!(b, Block::Space(Space::Rest(_)));
+        let ends = |out: &mut Vec<Block>| {
+            let before = out.iter().rposition(|b| !is_space(b)).map_or(0, |n| n + 1);
+            let page = out[..before].iter().rposition(starts_page).unwrap_or(0);
+            let shared = out[page..before].iter().any(is_rest);
+            let mut n = 0;
+            out.retain(|b| {
+                n += 1;
+                n <= before || shared && is_rest(b)
+            });
+        };
         for b in self.blocks.drain(..) {
             if is_space(&b) && out.is_empty() && self.title.is_some() {
                 continue;
             }
-            if matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_)) {
-                while out.last().is_some_and(is_space) {
-                    out.pop();
-                }
+            if starts_page(&b) {
+                ends(&mut out);
             }
             out.push(b);
         }
-        while out.last().is_some_and(is_space) {
-            out.pop();
-        }
+        ends(&mut out);
         self.blocks = out;
     }
 

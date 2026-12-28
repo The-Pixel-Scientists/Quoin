@@ -450,6 +450,17 @@ fn empty_space_is_as_high_as_it_was() {
 }
 
 #[test]
+fn a_page_in_the_middle_comes_back_with_its_title() {
+    // #478.
+    let rule = "#show title: set align(center)\n";
+    let words =
+        "#v(1fr)\n\n#title[Award]\n\n#align(center)[Sam Lowe, \\ of Eastmouth]\n\n#v(1fr)\n";
+    let main = by_way_of(&ExportFormat::Latex, &format!("{rule}\n{words}")).main;
+    assert!(main.contains(rule), "{main}");
+    assert!(main.ends_with(&format!("\n\n{words}")), "{main}");
+}
+
+#[test]
 fn a_line_round_the_page_is_still_there() {
     use quoin_source::{Config, Document, Frame};
 

@@ -497,6 +497,8 @@ export type Edit =
   | { op: 'insertToRight'; at: number }
   /** What follows starts at the next stop (issue #437). */
   | { op: 'insertTab'; at: number }
+  /** What is on the page goes in the middle of it, top to bottom, or back (issue #478). */
+  | { op: 'pageMiddle'; at: number }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }

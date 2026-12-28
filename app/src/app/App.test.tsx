@@ -717,24 +717,32 @@ describe('the visual editor (issue #12)', () => {
     // A moment later it says what Enter would choose.
     await waitFor(() => expect(document.getElementById(find().getAttribute('aria-activedescendant')!)).toBe(screen.getAllByRole('option')[0]));
     await user.keyboard('landscape');
-    expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Add a page break');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Change the paper size or the margins…']);
+    expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Turn the pages on their side, or upright…');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Turn the pages on their side, or upright…', 'Turn only some of the pages on their side']);
+    await user.keyboard('{Control>}a{/Control}');
+    await user.paste('middle of the page');
+    expect(screen.getAllByRole('option')[0]!.textContent).toBe('Put this page in the middle, top to bottom');
     await user.keyboard('{Control>}a{/Control}reference{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Add a cross-reference' })).toBeTruthy();
-    // On the pages there is no writing to do it to.
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Pages' }));
-    await user.keyboard('{Control>}k{/Control}footnote');
+    await user.keyboard('{Control>}k{/Control}qwertz');
     expect(screen.queryAllByRole('option')).toEqual([]);
     // Said beside the list, which holds only what can be chosen.
-    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Nothing matches “footnote”.');
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Nothing matches “qwertz”.');
     expect(within(screen.getByRole('listbox')).queryByText(/Nothing matches/)).toBeNull();
     // Closed by the keys that opened it, it starts afresh as well.
     await user.keyboard('{Control>}k{/Control}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.keyboard('{Control>}k{/Control}');
     expect((find() as HTMLInputElement).value).toBe('');
+    // What is for the writing goes back to it from the pages (#481).
+    expect(screen.queryByRole('textbox', { name: 'Visual editor for main.typ' })).toBeNull();
+    await user.paste('reference');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Add a cross-reference' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Visual editor for main.typ', hidden: true })).toBeTruthy();
   });
 
   it('is not opened over a dialog, where what it does would be done behind that', async () => {
