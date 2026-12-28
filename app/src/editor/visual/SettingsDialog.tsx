@@ -5,7 +5,7 @@
 // numbers (#197). Each change rewrites one argument of
 // the document's own #set rules, so the Typst stays the person's to read.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
@@ -197,6 +197,9 @@ interface Form {
   mark: string;
   /** The line round every page. */
   frame: string;
+  /** The path of the picture behind them, and whether only the first has it. */
+  behind: string;
+  behindFirst: string;
   bareFirst: string;
   /** The header has the main heading that a page is under. */
   chapter: string;
@@ -206,7 +209,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -254,9 +257,10 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
   /** Nothing on the pages is nothing to leave off the first. */
   const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
-  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
+  const behind = (f: Form) => (f.behind ? { path: f.behind, ...(f.behindFirst ? { first: true } : {}) } : null);
+  if (JSON.stringify(behind(was)) !== JSON.stringify(behind(now)) || bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, bareFirst: bare(now), chapter: now.chapter !== '' });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, behind: behind(now), bareFirst: bare(now), chapter: now.chapter !== '' });
   }
   return out;
 }
@@ -338,13 +342,40 @@ function RoundPages({ form, put, running }: { form: Form; put: (k: keyof Form) =
   return <Choice label="Line round the page" value={form.frame} onChange={put('frame')} options={FRAMES} none="None" />;
 }
 
+/** A picture that fills the page under the words, such as a letterhead (issue #471). */
+function BehindPages({ form, put, running, pick }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; pick: () => Promise<string | null> }) {
+  const id = useId();
+  // What the document has there of its own is said beside the line.
+  if (running.frameByHand) return null;
+  const name = form.behind.split('/').at(-1);
+  return (
+    <div className="flex flex-col items-start gap-1 text-sm sm:col-span-2">
+      <label id={`${id}-label`} htmlFor={id} className="font-semibold">
+        Picture behind the page
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        {name && <span className="break-all">{name}</span>}
+        <Button id={id} aria-labelledby={`${id}-label ${id}-does`} onClick={() => void pick().then((path) => path && put('behind')(path))}>
+          <span id={`${id}-does`}>{name ? 'Choose another…' : 'Choose a picture…'}</span>
+        </Button>
+        {name && (
+          <Button variant="quiet" onClick={() => put('behind')('')}>
+            Take it off
+          </Button>
+        )}
+      </div>
+      {name ? <Tick label="Only on the first page" on={form.behindFirst !== ''} onChange={(on) => put('behindFirst')(on ? 'true' : '')} /> : <span className="text-muted">It fills the page, as a letterhead or a border for a certificate does.</span>}
+    </div>
+  );
+}
+
 const PageColour = ({ form, put }: { form: Form; put: (k: keyof Form) => (v: string) => void }) => <Choice label="Colour of the page" value={form.fill} onChange={put('fill')} options={PAGE_COLOURS} none="White" />;
 
 /** Whether long words are broken at the ends of lines. Typst does it where both edges line up, if nothing else is said. */
 const breaksWords = (f: Form) => (f.hyphenate === '' ? f.justify !== '' : f.hyphenate === 'true');
 
 /** The header, footer and page numbers. */
-function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean }) {
+function EveryPage({ form, put, running, design, expert, pick }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean; pick?: (() => Promise<string | null>) | undefined }) {
   /** What a thing nobody has chosen here comes to. */
   const unset = (byDesign: boolean | undefined) => (running.look && byDesign ? 'Set by the design' : 'None');
   const byHand = (place: string) => (place.startsWith('top') ? running.headerByHand : running.footerByHand);
@@ -385,6 +416,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         <AcrossPages form={form} put={put} running={running} />
         <RoundPages form={form} put={put} running={running} />
         <PageColour form={form} put={put} />
+        {pick && <BehindPages form={form} put={put} running={running} pick={pick} />}
       </div>
       {!running.headerByHand && <Tick label="Put the main heading that each page is under in the header" on={form.chapter !== ''} onChange={(on) => put('chapter')(on ? 'true' : '')} />}
       {(anyRuns(form, running) || running.bareFirst) && (
@@ -411,7 +443,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
   );
 }
 
-export function SettingsDialog({ open, at = null, settings, running = NOTHING_RUNS, design = null, families, expert = true, templated = false, onClose, apply }: { open: boolean; /** The label of the setting that was asked for. */ at?: string | null; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** The fonts there are to choose from. */ families?: (() => Promise<FontFamily[]>) | undefined; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, at = null, settings, running = NOTHING_RUNS, design = null, families, expert = true, templated = false, pickPicture, takeBack, onClose, apply }: { open: boolean; /** The label of the setting that was asked for. */ at?: string | null; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** The fonts there are to choose from. */ families?: (() => Promise<FontFamily[]>) | undefined; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; /** Asks for a picture and puts it with the document. Answers its path. */ pickPicture?: (() => Promise<string | null>) | undefined; /** Takes out one that is not used after all. */ takeBack?: (path: string) => void; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings, running));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -447,6 +479,20 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
   const usual = (what: string) => (expert ? `Typst’s default (${what})` : `${what} (the usual)`);
   const put = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
+  /** Those that were chosen since the dialog opened. */
+  const picked = useRef<string[]>([]);
+  const pick = async () => {
+    const path = (await pickPicture?.()) ?? null;
+    if (path) picked.current.push(path);
+    return path;
+  };
+  /** Closes it, and leaves no picture behind that the document does not use. */
+  const close = (used: string) => {
+    for (const path of picked.current.splice(0)) if (path !== used) takeBack?.(path);
+    onClose();
+  };
+  const leave = () => close(running.behind?.path ?? '');
+
   const save = async () => {
     if (saving) return;
     setSaving(true);
@@ -459,7 +505,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
       }
     }
     setSaving(false);
-    onClose();
+    close(form.behind);
   };
 
   const counted = <Tick label="Number the lines, for reviewers" on={form.lines !== ''} onChange={(on) => put('lines')(on ? '"1"' : '')} />;
@@ -467,13 +513,13 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && leave()}
       title="Document settings"
       description={`These change the whole document.${expert ? ' Each one is a line of Typst at the top.' : ''}`}
       wide
       actions={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={leave}>Cancel</Button>
           <Button variant="primary" onClick={() => void save()} aria-disabled={saving || undefined}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
@@ -520,9 +566,10 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
               <RoundPages form={form} put={put} running={running} />
               <PageColour form={form} put={put} />
               <div className="flex flex-col self-end">{counted}</div>
+              {pickPicture && <BehindPages form={form} put={put} running={running} pick={pick} />}
             </div>
           ) : (
-            <EveryPage form={form} put={put} running={running} design={design} expert={expert} />
+            <EveryPage form={form} put={put} running={running} design={design} expert={expert} pick={pickPicture && pick} />
           )}
         </div>
       </DialogBody>

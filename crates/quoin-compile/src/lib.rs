@@ -12,6 +12,7 @@
 //! reported as an error in the document, like any other.
 
 mod across;
+mod behind;
 pub mod bibliography;
 mod booklet;
 mod boxes;
@@ -993,7 +994,9 @@ impl Compiler {
             let marked = (pages, indexes);
             let template = look.is_dressed();
             let letterhead = letterhead::of(&self.on_paper(), drawn, &running, template);
-            let running = (&running, letterhead.as_ref());
+            // A template's letterhead has the picture in it.
+            let behind = letterhead.is_none().then(|| behind::of(drawn, &running));
+            let running = (&running, letterhead.as_ref(), behind.flatten());
             docx::docx(&document, world, running, marked, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
@@ -1019,6 +1022,13 @@ impl Compiler {
                 let text = (paper.sides(), look.points(), paper.top());
                 let mut edges = latex_edges::edges(&running, letterhead.as_ref(), text);
                 edges.preamble.insert_str(0, &paper.in_latex());
+                let behind = letterhead.is_none().then(|| behind::of(drawn, &running));
+                if let Some(behind) = behind.flatten() {
+                    let file = format!("behind.{}", behind.picture.ext);
+                    let size = paper.points(paper.side);
+                    edges.preamble.push_str(&behind.in_latex(&file, size));
+                    edges.pictures.push((file, behind.picture.bytes));
+                }
                 edges.preamble.push_str(&latex_edges::frame(running.frame));
                 latex::latex(document, (&look, &running.mark, edges), world)
             }),

@@ -11,11 +11,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour, Config,
-    Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse,
-    Frame, FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note,
-    Patch, PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades, Side,
-    Slot, Stands, Styles, TableChange, Take, Target,
+    Across, Behind, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour,
+    Config, Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry,
+    EntryUse, Frame, FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage,
+    Note, Patch, PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades,
+    Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +87,9 @@ pub enum Edit {
         /// The line round every page (#428).
         #[serde(default)]
         frame: Option<Frame>,
+        /// The picture behind their words (#471).
+        #[serde(default)]
+        behind: Option<Behind>,
         #[serde(default)]
         bare_first: bool,
         /// The header has the main heading that a page is under (#445).
@@ -741,6 +744,14 @@ pub enum Edit {
     TableToLines {
         from: usize,
         to: usize,
+    },
+    /// Makes the rows of the table whose call is at `from` its columns
+    /// (issue #468). The cursor stays in the cell it is in.
+    TurnTable {
+        from: usize,
+        to: usize,
+        row: usize,
+        column: usize,
     },
     /// Moves the blocks `first` to `last` past the one above or below them
     /// (issue #224). What was selected in them, `from..to`, still is.
@@ -1691,6 +1702,7 @@ impl EditorDoc {
                 footer,
                 mark,
                 frame,
+                behind,
                 bare_first,
                 chapter,
             } => d.set_running(&Running {
@@ -1701,6 +1713,7 @@ impl EditorDoc {
                 footer: footer.clone(),
                 mark: mark.clone(),
                 frame: *frame,
+                behind: behind.clone(),
                 bare_first: *bare_first,
                 chapter: *chapter,
                 ..Running::default()
@@ -1907,6 +1920,17 @@ impl EditorDoc {
                 }
                 Err(EditError::MultiLine) => {
                     return Err("A cell has more in it than fits on a line, such as a list or a picture.".into());
+                }
+                made => with_caret(made, &mut set_caret),
+            },
+            Edit::TurnTable {
+                from,
+                to,
+                row,
+                column,
+            } => match d.turn_table(range(*from, *to), *row, *column) {
+                Err(EditError::TooLong) => {
+                    return Err("The table has more than 40 rows, which is more columns than fit on a page.".into());
                 }
                 made => with_caret(made, &mut set_caret),
             },
@@ -2551,6 +2575,7 @@ impl EditorDoc {
                 | Edit::PutInOrder { .. }
                 | Edit::LinesToTable { .. }
                 | Edit::TableToLines { .. }
+                | Edit::TurnTable { .. }
                 | Edit::MoveSection { .. }
                 | Edit::ChangeTable { .. }
                 | Edit::SetTableLook { .. }

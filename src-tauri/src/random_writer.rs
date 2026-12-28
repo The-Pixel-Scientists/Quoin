@@ -547,7 +547,19 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
         }
         if !tables.is_empty() && dice.upto(12) == 0 {
             let (from, to) = **dice.of(&tables);
-            (edits, keeps) = (vec![Edit::TableToLines { from, to }], true);
+            (edits, keeps) = match dice.upto(2) {
+                0 => (vec![Edit::TableToLines { from, to }], true),
+                _ => {
+                    let (row, column) = (dice.upto(3), dice.upto(3));
+                    let turn = || Edit::TurnTable {
+                        from,
+                        to,
+                        row,
+                        column,
+                    };
+                    (vec![turn()], true)
+                }
+            };
         }
         if dice.upto(12) == 0 {
             let first = block.map_or(0, |b| b.index);
@@ -658,6 +670,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
                                 | Edit::MoveBlocks { .. }
                                 | Edit::PutInOrder { .. }
                                 | Edit::TableToLines { .. }
+                                | Edit::TurnTable { .. }
                                 | Edit::ChangeRow { .. }
                                 | Edit::ChangeTable { .. }
                                 | Edit::ChangeCells { .. }

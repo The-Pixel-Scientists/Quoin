@@ -18,7 +18,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
+use quoin_source::{BLANK, Behind, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -252,6 +252,9 @@ struct Edges {
     /// It is turned off, or is on the first page alone.
     mark_off: bool,
     mark_first: bool,
+    /// The picture that fills the pages behind the words, and whether only
+    /// the first has it.
+    behind: Option<(String, bool)>,
 }
 
 impl Edges {
@@ -266,6 +269,19 @@ impl Edges {
         }
         self.places.retain(|p| (p.0, p.1) != (top, side));
         self.places.push((top, side, tex.to_string()));
+    }
+
+    /// What is drawn before the words of each page, or of the `first`. A
+    /// picture as large as the paper is a letterhead or the like.
+    fn drawn_behind(&mut self, tex: &str, first: bool) {
+        let picture = tex.split("\\includegraphics").nth(1);
+        let parts = picture.and_then(|p| p.split_once(']')?.1.split_once('}'));
+        let fills = |p: &str| p.contains("\\paperwidth") || p.contains("\\paperheight");
+        let options = picture.and_then(|p| p.split(']').next());
+        if let (Some((name, _)), true) = (parts, options.is_some_and(fills)) {
+            let name = name.trim_start().trim_start_matches('{');
+            self.behind = Some((name.to_string(), first));
+        }
     }
 
     /// The options of the `draftwatermark` package.
@@ -1350,6 +1366,16 @@ impl Reader<'_> {
                 if place == "cmd/section/before" && what.contains("\\cleardoublepage") {
                     self.doc.right_hand = true;
                 }
+                if place == "shipout/background" {
+                    let first = what.contains("\\ifletterhead");
+                    self.running.drawn_behind(&what, first);
+                }
+            }
+            // Of the `eso-pic` package.
+            "AddToShipoutPictureBG" | "AddToShipoutPicture" => {
+                let first = self.input.take('*');
+                let what = self.input.group();
+                self.running.drawn_behind(&what, first);
             }
             "geometry" => {
                 let options = settings(&self.input.group());
@@ -2720,6 +2746,16 @@ impl Reader<'_> {
             self.link(url.clone(), vec![Inline::Text(url)]);
             return;
         }
+        let shown = match self.find_picture(name) {
+            Some(path) => Inline::Picture(Picture { path, alt, width }),
+            None => Inline::Text(format!("[{name}]")),
+        };
+        self.push(shown);
+    }
+
+    /// Where the picture `name` is in the document now. One that is not
+    /// there, or is of no kind Quoin knows, is noted.
+    fn find_picture(&mut self, name: &str) -> Option<String> {
         let mut found = false;
         for folder in &self.picture_folders {
             let slash = if folder.is_empty() { "" } else { "/" };
@@ -2730,8 +2766,7 @@ impl Reader<'_> {
                 };
                 found = true;
                 if let Some(path) = self.pictures.add(&path, bytes) {
-                    self.push(Inline::Picture(Picture { path, alt, width }));
-                    return;
+                    return Some(path);
                 }
             }
         }
@@ -2741,7 +2776,7 @@ impl Reader<'_> {
             Kind::PictureMissing
         };
         self.notes.add(kind, name);
-        self.push(Inline::Text(format!("[{name}]")));
+        None
     }
 
     /// The words of one place in a header or footer.
@@ -2775,9 +2810,15 @@ impl Reader<'_> {
             self.notes.add(Kind::Watermark, format!("“{mark}”"));
             mark.clear();
         }
+        let behind = self.running.behind.take();
+        let behind = behind.and_then(|(name, first)| {
+            let path = self.find_picture(&name)?;
+            Some(Behind { path, first })
+        });
         Running {
             mark,
             bare_first,
+            behind,
             ..self.edges()
         }
     }

@@ -22,6 +22,7 @@ use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::across;
+use crate::behind::Behind;
 use crate::boxes;
 use crate::colours;
 use crate::docx_cites::{self, Cites};
@@ -56,11 +57,12 @@ use crate::turns::{self, Count, Paper, Turn};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way, `running` is what the document's
-/// settings have along the pages, and `letterhead` what a template has.
+/// settings have along the pages, `letterhead` what a template has and
+/// `behind` the picture under the words.
 pub(crate) fn docx(
     document: &HtmlDocument,
     world: &dyn World,
-    (running, letterhead): (&Running, Option<&Letterhead>),
+    (running, letterhead, behind): (&Running, Option<&Letterhead>, Option<Behind>),
     (pages, indexes): (Pages, Vec<Vec<index::Line>>),
     look: &Look,
     mut paper: Paper,
@@ -77,17 +79,31 @@ pub(crate) fn docx(
     });
     let numbers = Numbers::of(document);
     let counted = docx_edges::counted(running, found.counts);
+    let mut edges = docx_edges::edges(
+        running,
+        paper.text_width(paper.side),
+        paper.shorter(),
+        counted,
+    );
+    let alone = behind.as_ref().is_some_and(|b| b.first);
+    let mut first = docx_edges::first(running, &edges, paper.shorter(), alone);
+    if let Some(behind) = &behind {
+        let placed = |n: usize| behind.in_word(n, BEHIND, paper.points(paper.side));
+        if !behind.first {
+            docx_edges::put_behind(&mut edges[0], &placed(1));
+        }
+        if behind.first || running.bare_first {
+            docx_edges::put_behind(&mut first[0], &placed(2));
+        }
+    }
     let mut w = Writer {
         world,
         drawn: drawn.unwrap_or_default(),
         letters: letterhead.map(Letterhead::fonts).unwrap_or_default(),
         running,
-        edges: docx_edges::edges(
-            running,
-            paper.text_width(paper.side),
-            paper.shorter(),
-            counted,
-        ),
+        edges,
+        first,
+        behind,
         sideways: [paper.usual; 2],
         counted,
         figures: [running.numbers.clone(), running.numbers.clone()],
@@ -409,6 +425,9 @@ pub(crate) struct Writer<'a> {
     running: &'a Running,
     /// The insides of the header and the footer, on the pages as most are.
     edges: [Option<String>; 2],
+    /// Those of the first page, where it has its own.
+    first: [Option<String>; 2],
+    behind: Option<Behind>,
     paper: Paper,
     /// Whether the pages lie on their side here, and in the main file.
     sideways: [bool; 2],
@@ -764,10 +783,15 @@ impl Writer<'_> {
                 );
             }
         }
-        // What is across the pages is across the first one too.
-        let own = self.drawn.is_empty() && self.running.bare_first;
-        if self.section == 0 && own && !self.running.mark.is_empty() {
-            out.push_str("<w:headerReference w:type=\"first\" r:id=\"rheader3\"/>");
+        let first = self.first.iter().any(Option::is_some);
+        let own = self.drawn.is_empty() && (self.running.bare_first || first);
+        for (inside, name) in self.first.iter().zip(["header", "footer"]) {
+            if self.section == 0 && self.drawn.is_empty() && inside.is_some() {
+                let _ = write!(
+                    out,
+                    "<w:{name}Reference w:type=\"first\" r:id=\"r{name}3\"/>"
+                );
+            }
         }
         if !self.notes.is_empty() {
             let _ = write!(
@@ -1821,7 +1845,7 @@ impl Writer<'_> {
         let alt = escape(alt);
         let xml = format!(
             "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{}</wp:inline></w:drawing></w:r>",
-            graphic(n, &id, &alt, [cx, cy])
+            graphic(n, &id, &alt, "", [cx, cy])
         );
         let p = self.paragraph();
         p.xml.push_str(&xml);
@@ -2171,6 +2195,7 @@ impl Writer<'_> {
         let mut types = String::from(CONTENT_TYPES_HEAD);
         for ext in ["png", "jpeg", "gif"] {
             let along = self.drawn.iter().flat_map(|e| &e.pictures);
+            let along = along.chain(self.behind.as_ref().map(|b| &b.picture));
             let along = along.map(|p| p.ext);
             let media = self.media.iter().map(|(n, _)| n.as_str());
             if media.chain(along).any(|n| n.ends_with(ext)) {
@@ -2191,8 +2216,9 @@ impl Writer<'_> {
             ("header", "2", "2", "hdr"),
             ("footer", "2", "2", "ftr"),
             ("header", "3", "3", "hdr"),
+            ("footer", "3", "3", "ftr"),
         ];
-        let turned = match self.turned {
+        let mut turned = match self.turned {
             true => docx_edges::edges(
                 self.running,
                 self.paper.text_width(!self.paper.side),
@@ -2201,8 +2227,17 @@ impl Writer<'_> {
             ),
             false => [None, None],
         };
-        let first = Some(&self.running.mark).filter(|m| self.running.bare_first && !m.is_empty());
-        let first = first.map(|mark| docx_edges::only(mark, self.paper.shorter()));
+        let mut pictures: Vec<Rel> = Vec::new();
+        if let Some(behind) = self.behind.as_ref().filter(|_| self.drawn.is_empty()) {
+            if self.turned && !behind.first {
+                let placed = behind.in_word(3, BEHIND, self.paper.points(!self.paper.side));
+                docx_edges::put_behind(&mut turned[0], &placed);
+            }
+            let media = format!("media/behind.{}", behind.picture.ext);
+            put(&format!("word/{media}"), &behind.picture.bytes)?;
+            pictures.push((BEHIND.to_string(), REL_IMAGE, media, false));
+        }
+        let pictures = relationships(&pictures);
         for edge in &self.drawn {
             let (name, tag) = match edge.top {
                 true => ("header", "hdr"),
@@ -2233,8 +2268,12 @@ impl Writer<'_> {
                 put(&format!("word/_rels/{file}.rels"), inside.as_bytes())?;
             }
         }
-        for (inside, (name, n, id, tag)) in
-            self.edges.iter().chain(&turned).chain([&first]).zip(names)
+        for (inside, (name, n, id, tag)) in self
+            .edges
+            .iter()
+            .chain(&turned)
+            .chain(&self.first)
+            .zip(names)
         {
             let Some(inside) = inside.as_ref().filter(|_| self.drawn.is_empty()) else {
                 continue;
@@ -2249,6 +2288,10 @@ impl Writer<'_> {
             );
             let part = format!("{XML_HEAD}<w:{tag} {NAMESPACES}>{inside}</w:{tag}>");
             put(&format!("word/{name}{n}.xml"), part.as_bytes())?;
+            if inside.contains(BEHIND) {
+                let inside = format!("{RELS_HEAD}{pictures}</Relationships>");
+                put(&format!("word/_rels/{name}{n}.xml.rels"), inside.as_bytes())?;
+            }
         }
         if let Some(marks) = self.remarks.lost() {
             // On the first words there are, or on a line of their own.
@@ -2422,12 +2465,13 @@ impl Writer<'_> {
 
 /// The picture `id` as Word draws it, `cx` by `cy` of its units. Its number
 /// is `n`, and `alt` is escaped already.
-fn graphic(n: usize, id: &str, alt: &str, [cx, cy]: [u64; 2]) -> String {
+/// The picture `id`, less what `cut` says is over at its sides.
+fn graphic(n: usize, id: &str, alt: &str, cut: &str, [cx, cy]: [u64; 2]) -> String {
     format!(
         "<wp:docPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/>\
 <a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
 <pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr>\
-<pic:blipFill><a:blip r:embed=\"{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+<pic:blipFill><a:blip r:embed=\"{id}\"/>{cut}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
 <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
 </a:graphicData></a:graphic>"
     )
@@ -2435,11 +2479,28 @@ fn graphic(n: usize, id: &str, alt: &str, [cx, cy]: [u64; 2]) -> String {
 
 /// The picture with the number `n` of those along the pages, behind the
 /// words, `x` and `y` points from the top left of the page.
-pub(crate) fn placed(picture: &Picture, n: usize, [x, y]: [f64; 2]) -> String {
+pub(crate) fn placed(picture: &Picture, n: usize, at: [f64; 2]) -> String {
+    let size = [picture.width, picture.height];
+    anchored((n, &format!("rEdge{n}")), size, at, [0.0; 2])
+}
+
+/// The picture `id` behind the words, `size` in points and `x` and `y` from
+/// the top left of the page. `cut` is how much of it is over at both sides,
+/// and at the top and the foot, in thousandths of a percent.
+pub(crate) fn anchored(
+    (n, id): (usize, &str),
+    size: [f64; 2],
+    [x, y]: [f64; 2],
+    cut: [f64; 2],
+) -> String {
     let emu = |points: f64| (points * 12_700.0).round() as i64;
-    let size = [picture.width, picture.height].map(|p| emu(p).max(0) as u64);
+    let size = size.map(|p| emu(p).max(0) as u64);
+    let cut = match cut {
+        [0.0, 0.0] => String::new(),
+        [a, d] => format!("<a:srcRect l=\"{a}\" t=\"{d}\" r=\"{a}\" b=\"{d}\"/>"),
+    };
     // Far from the numbers of the pictures in the text.
-    let graphic = graphic(100_000 + n, &format!("rEdge{n}"), "", size);
+    let graphic = graphic(100_000 + n, id, "", &cut, size);
     let at = |way: &str, points: f64| {
         format!(
             "<wp:position{way} relativeFrom=\"page\"><wp:posOffset>{}</wp:posOffset></wp:position{way}>",
@@ -2485,6 +2546,8 @@ fn relationships(rels: &[Rel]) -> String {
 
 const REL_LINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+/// What a header calls the picture behind the pages.
+const BEHIND: &str = "rBehind";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
 const CONTENT_TYPES_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

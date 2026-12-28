@@ -107,6 +107,9 @@ it('keeps the tools used most in sight and the rest under More', async () => {
   await user.click(within(bar).getByRole('button', { name: 'More' }));
   await user.click(screen.getByRole('button', { name: 'Delete table' }));
   expect(apply).toHaveBeenLastCalledWith({ op: 'removePiece', block: 0 });
+  await user.click(within(bar).getByRole('button', { name: 'More' }));
+  await user.click(screen.getByRole('button', { name: 'Swap rows and columns' }));
+  expect(apply).toHaveBeenLastCalledWith({ op: 'turnTable', from, to, row: 2, column: 0 });
   // Only in columns is there anything to run across (#354).
   expect(within(bar).queryByRole('button', { name: 'Across all columns' })).toBeNull();
   rerender(<TableTools cell={{ ...cellOf('North').cell!, across: false }} apply={apply} addUp={vi.fn()} multiply={vi.fn()} ask={vi.fn()} />);

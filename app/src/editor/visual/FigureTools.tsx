@@ -230,6 +230,8 @@ export const ADD_UP = 'Add up the numbers above';
 export const MULTIPLY = 'Multiply the two columns before it';
 /** Makes a paragraph of each row, with tabs between its cells (issue #440). */
 export const TO_LINES = 'Turn the table into lines';
+/** The other way round (issue #468). */
+export const TURN = 'Swap rows and columns';
 
 /** What can be done to the table the cursor is in, by name, and what cannot just there. */
 export function tableChanges({ row, column, span, deep, part, rows, columns, widths, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
@@ -434,6 +436,16 @@ export function TableTools({ cell, fromRight = false, apply, addUp, multiply, as
             ),
           },
         ]),
+    {
+      id: 'turn',
+      group: 'Table',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={() => apply({ op: 'turnTable', ...t, row: cell.row, column: cell.column })} title="Each row becomes a column, and each column a row">
+          {TURN}
+        </Button>
+      ),
+    },
     {
       id: 'toLines',
       group: 'Table',

@@ -8,6 +8,7 @@
 //! over: first each paragraph into a [`Piece`] that says what it is, then
 //! the pieces into blocks, where neighbours make lists, code and figures.
 
+mod behind;
 mod blocks;
 mod cite;
 mod clauses;
@@ -726,14 +727,36 @@ impl Word<'_> {
         others.retain(|o| !chosen.contains(&Some(o.clone())));
         let mut read = |part: &String| {
             let text = self.package.part(part);
-            text.map_or_else(Edge::default, |t| Edge::read(&t, &self.styles))
+            let mut edge = text.map_or_else(Edge::default, |t| Edge::read(&t, &self.styles));
+            if let Some(under) = &mut edge.behind {
+                // Each part of the file has names of its own for pictures.
+                let named = self.package.relations(part).remove(&under.picture);
+                let own = named.filter(|r| !r.external).map(|r| r.target);
+                under.picture = own.unwrap_or_default();
+            }
+            edge
         };
-        let [header, footer] = chosen.map(|c| c.as_ref().map(&mut read).unwrap_or_default());
-        let others: Vec<Edge> = others.iter().map(&mut read).collect();
+        let mut most = chosen.map(|c| c.as_ref().map(&mut read).unwrap_or_default());
+        let mut others: Vec<Edge> = others.iter().map(&mut read).collect();
+        let mut opening: Option<Vec<Edge>> = opening.map(|own| own.iter().map(&mut read).collect());
+        let size = child(sections[at], "pgSz");
+        let size = ["w", "h"].map(|n| size.and_then(|s| twips(s, n)).unwrap_or(f64::MAX));
+        let own = opening.as_deref_mut().unwrap_or_default();
+        let behind = self.behind(&mut most, own, &mut others, size);
+        let [header, footer] = most;
 
         let blank = |e: &Edge| e.words.is_empty() && e.number.is_none() && !e.pictures;
-        let bare_first = opening.is_some_and(|own| own.iter().map(&mut read).all(|e| blank(&e)));
+        let bare_first = opening.as_ref().is_some_and(|own| own.iter().all(blank));
+        // Often it has its own only for the letterhead behind it.
+        let says = |all: &[&Edge]| -> Vec<_> {
+            let words = all.iter().filter(|e| !blank(e));
+            words.map(|e| (e.words.clone(), e.number)).collect()
+        };
+        let same = opening
+            .as_ref()
+            .is_some_and(|own| says(&own.iter().collect::<Vec<_>>()) == says(&[&header, &footer]));
         let first = !bare_first
+            && !same
             && is_set(sections[at], "titlePg")
             && !(header.words.is_empty() && footer.words.is_empty());
         if first {
@@ -756,6 +779,7 @@ impl Word<'_> {
         Running {
             bare_first,
             frame: all,
+            behind,
             ..settle(header, footer, &others, sign, self.notes)
         }
     }

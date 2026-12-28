@@ -59,6 +59,8 @@ These come across:
   whether the first page is without them
 - words across the pages, such as DRAFT, and a line round the page, where they are the
   same on every page
+- a picture as large as the page behind the words, such as a letterhead, on every page or
+  the first alone
 - comments, with their answers, on the words they were on
 
 These do not:

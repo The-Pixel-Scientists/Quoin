@@ -31,6 +31,7 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
         mark: out.mark.clone(),
         mark_by_hand: out.mark_by_hand,
         frame: out.frame,
+        behind: out.behind.clone(),
         frame_by_hand: out.frame_by_hand,
         bare_first: out.bare_first,
         ..Running::default()
@@ -97,11 +98,40 @@ pub(crate) fn borders(frame: Option<Frame>) -> String {
 }
 
 /// The inside of a header with nothing in it but the words across the page.
-pub(crate) fn only(words: &str, side: usize) -> String {
-    format!(
-        "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr>{}</w:p>",
-        mark(words, side)
-    )
+fn only(words: &str, side: usize) -> String {
+    empty(&mark(words, side))
+}
+
+/// The inside of a header with no words, only what stands at a place on the
+/// page.
+fn empty(placed: &str) -> String {
+    format!("<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr>{placed}</w:p>")
+}
+
+/// The header and the footer of the first page, where they are not as the
+/// `rest`, on paper whose shorter side is `side`.
+pub(crate) fn first(
+    running: &Running,
+    rest: &[Option<String>; 2],
+    side: usize,
+    behind: bool,
+) -> [Option<String>; 2] {
+    // What is across the pages is across the first one too.
+    let mark = Some(&running.mark).filter(|m| !m.is_empty());
+    match running.bare_first {
+        true => [mark.map(|m| only(m, side)), None],
+        // With a picture of its own it still has the words of the rest.
+        false if behind => rest.clone(),
+        false => [None, None],
+    }
+}
+
+/// Puts the picture `placed` behind the words of `header`.
+pub(crate) fn put_behind(header: &mut Option<String>, placed: &str) {
+    match header {
+        Some(header) => header.insert_str(header.len() - "</w:p>".len(), placed),
+        None => *header = Some(empty(placed)),
+    }
 }
 
 /// `words` across the page, as Word makes a watermark itself, so that

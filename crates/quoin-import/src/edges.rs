@@ -35,6 +35,16 @@ pub struct Edge {
     pub pictures: bool,
     /// What is printed large behind the words of each page.
     pub watermark: Option<String>,
+    /// The picture that lies behind them.
+    pub behind: Option<Under>,
+}
+
+/// A picture behind the words, by what the file calls it, and how large it
+/// is in centimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Under {
+    pub picture: String,
+    pub size: [f64; 2],
 }
 
 impl Edge {

@@ -92,7 +92,8 @@ pub(crate) fn of(
     template: bool,
 ) -> Option<Letterhead> {
     let drawn = drawn?;
-    if !(template || running.header_by_hand || running.footer_by_hand) {
+    let by_hand = running.header_by_hand || running.footer_by_hand || running.frame_by_hand;
+    if !(template || by_hand) {
         return None;
     }
     let own = |page: &Page| {

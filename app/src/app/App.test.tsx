@@ -801,7 +801,9 @@ describe('the visual editor (issue #12)', () => {
       harvard: 'Add a citation…',
       'behind words': 'Highlight',
     })) {
-      await user.keyboard(`{Control>}a{/Control}${words}`);
+      // All at once: a key at a time, so many words take seconds.
+      await user.keyboard('{Control>}a{/Control}');
+      await user.paste(words);
       expect(choices()[0], words).toBe(title);
     }
     // A setting is where the keyboard goes.
