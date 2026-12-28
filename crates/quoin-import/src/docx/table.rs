@@ -241,7 +241,8 @@ pub(super) fn looks_like_header<'a>(
     fn strong(run: &Inline) -> bool {
         match run {
             Inline::Marked(Mark::Strong, _) => true,
-            Inline::Coloured(_, inner) | Inline::Marked(Mark::Size(_), inner) => {
+            Inline::Coloured(_, inner)
+            | Inline::Marked(Mark::Size(_) | Mark::Language(_), inner) => {
                 matches!(inner.as_slice(), [one] if strong(one))
             }
             Inline::Text(t) => t.trim().is_empty(),

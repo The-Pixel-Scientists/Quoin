@@ -67,7 +67,7 @@ describe('the visual editor', () => {
     act(() => ref.current!.reveal(31));
     fireEvent.keyDown(box, { key: '2', code: 'Digit2', ctrlKey: true, altKey: true });
     fireEvent.keyDown(box, { key: '0', code: 'Digit0', ctrlKey: true, altKey: true });
-    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 2, kind: { type: 'heading', level: 2 } }, { op: 'setBlockKind', block: 2, kind: { type: 'paragraph' } }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 2, kind: { type: 'heading', level: 2 }, at: 31 }, { op: 'setBlockKind', block: 2, kind: { type: 'paragraph' }, at: 31 }]));
   });
 
   it('sends Shift+Enter as a new line in the same paragraph (issue #232)', async () => {
@@ -225,7 +225,7 @@ describe('the visual editor', () => {
     const { ref, edits } = setup();
     act(() => ref.current!.reveal(5));
     act(() => ref.current!.setKind({ type: 'heading', level: 2 }));
-    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 0, kind: { type: 'heading', level: 2 } }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 0, kind: { type: 'heading', level: 2 }, at: 5 }]));
   });
 
   it('passes on why the shell refused an edit and keeps what was shown', async () => {

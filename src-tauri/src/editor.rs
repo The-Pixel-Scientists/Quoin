@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, Behind, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour,
     Config, Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry,
-    EntryUse, Frame, FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage,
-    Note, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange, Running, Section,
-    Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
+    EntryUse, Frame, FramePicture, Geometry, Language, Layer, Lines, Listed, Listing, Look, MARKS,
+    NextPage, Note, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange, Running,
+    Section, Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -157,7 +157,7 @@ pub enum Edit {
     SetBlockKind {
         block: usize,
         kind: Kind,
-        /// Where the cursor is, in words that come out of the middle.
+        /// Where the cursor is, which stays where it is in the words.
         #[serde(default)]
         at: Option<usize>,
     },
@@ -239,6 +239,13 @@ pub enum Edit {
         from: usize,
         to: usize,
         size: Option<u16>,
+    },
+    /// Says which language the text is in, by its code, or that it is in the
+    /// document's (#497).
+    SayLanguage {
+        from: usize,
+        to: usize,
+        language: Option<String>,
     },
     /// Sets the paragraphs from block `first` to `last` apart as a
     /// quotation, or takes that away (#198). `at` is the cursor.
@@ -1172,13 +1179,20 @@ impl From<MarkKind> for Dressing {
     }
 }
 
+/// The language that `code` stands for, to give to words.
+fn spoken(code: Option<&str>) -> Result<Dressing, String> {
+    let known = |c| Language::new(c).ok_or_else(|| format!("Quoin knows no language called {c}."));
+    Ok(Dressing::Language(code.map(known).transpose()?))
+}
+
 /// What the words in a block of cells are to look like.
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum CellsLook {
     Mark { mark: MarkKind },
     Colour { colour: Option<[u8; 3]> },
     Size { size: Option<u16> },
+    Language { language: Option<String> },
     Plain,
 }
 
@@ -1336,7 +1350,14 @@ impl EditorDoc {
         };
         let stray = self.doc.stray_labels();
         let kept = self.doc.together() > kept;
-        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs && !kept {
+        let speaks = match edit {
+            Edit::SayLanguage { .. }
+            | Edit::MarkCells { .. }
+            | Edit::PasteRich { .. }
+            | Edit::PasteHeld { .. } => self.doc.says_language().is_some(),
+            _ => false,
+        };
+        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs && !kept && !speaks {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
         let mut doc = self.doc.clone();
@@ -1356,6 +1377,10 @@ impl EditorDoc {
         }
         if kept {
             let patch = doc.together_fits();
+            add(&mut doc, patch);
+        }
+        if speaks {
+            let patch = doc.says_language();
             add(&mut doc, patch);
         }
         for need in needs {
@@ -1796,13 +1821,19 @@ impl EditorDoc {
                 }
             },
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
-            Edit::SetBlockKind { block, kind, at } => match kind.of_block() {
-                Some(kind) => {
-                    set_caret = at.and_then(|at| d.caret_out_of_side(*block, &kind, at));
-                    d.set_block_kind(*block, kind)
+            Edit::SetBlockKind { block, kind, at } => {
+                let kind = kind.of_block();
+                match &kind {
+                    Some(kind) => d.set_block_kind(*block, kind.clone()),
+                    None => d.set_title(*block),
                 }
-                None => d.set_title(*block),
-            },
+                .inspect(|patch| {
+                    let Some(at) = *at else { return };
+                    set_caret = d.caret_in_kind(*block, kind.as_ref(), patch, at);
+                    // Undo goes back to where it was.
+                    moved = set_caret.map(|now| (at, now));
+                })
+            }
             Edit::SetBlockKinds {
                 first,
                 last,
@@ -1829,6 +1860,7 @@ impl EditorDoc {
             },
             Edit::Colour { from, to, colour } => selecting(d.make_marked(range(*from, *to), Dressing::Colour(*colour)), &mut marked),
             Edit::Resize { from, to, size } => selecting(d.make_marked(range(*from, *to), Dressing::Size(*size)), &mut marked),
+            Edit::SayLanguage { from, to, language } => selecting(d.make_marked(range(*from, *to), spoken(language.as_deref())?), &mut marked),
             Edit::ChangeCase { from, to, case, word } => {
                 match d.change_case(range(*from, *to), *case).map_err(describe)? {
                     Some((patch, now)) => {
@@ -2255,6 +2287,7 @@ impl EditorDoc {
                     CellsLook::Mark { mark } => Some((*mark).into()),
                     CellsLook::Colour { colour } => Some(Dressing::Colour(*colour)),
                     CellsLook::Size { size } => Some(Dressing::Size(*size)),
+                    CellsLook::Language { language } => Some(spoken(language.as_deref())?),
                     CellsLook::Plain => None,
                 };
                 d.mark_cells(range(*from, *to), *block, mark)
@@ -3413,6 +3446,50 @@ mod tests {
         );
         assert_eq!(v.source, "#quote(block: true)[by.]\n");
         assert_eq!(v.caret, v.source.find("by"));
+    }
+
+    #[test]
+    fn what_is_typed_after_a_change_of_kind_goes_where_the_cursor_was() {
+        // #499.
+        let mut doc = EditorDoc::open("#title[Lemon cake]\n", []);
+        let at = "#title[Lemon cake".len();
+        let v = edit(
+            &mut doc,
+            Edit::SetBlockKind {
+                block: 0,
+                kind: Kind::Heading { level: 1 },
+                at: Some(at),
+            },
+        );
+        assert_eq!(v.source, "= Lemon cake\n");
+        assert_eq!(v.caret, Some("= Lemon cake".len()));
+        assert_eq!(edit(&mut doc, Edit::Undo).caret, Some(at));
+    }
+
+    #[test]
+    fn words_in_another_language_leave_the_document_in_its_own() {
+        let say = |from, to, language: &str| Edit::SayLanguage {
+            from,
+            to,
+            language: Some(language.into()),
+        };
+        // Typst would take the first one said for the whole document's.
+        let mut doc = EditorDoc::open("One tref two.\n", []);
+        let v = edit(&mut doc, say(4, 8, "cy"));
+        let made = "#set text(lang: \"en\")\n\nOne #text(lang: \"cy\")[tref] two.\n";
+        assert_eq!(v.source, made);
+        let at = made.find("two").unwrap();
+        let v = edit(&mut doc, say(at, at + 3, "fr"));
+        assert_eq!(v.source.matches("#set text").count(), 1);
+        for _ in 0..2 {
+            edit(&mut doc, Edit::Undo);
+        }
+        assert_eq!(doc.source(), "One tref two.\n");
+        let said = "#set text(lang: \"de\")\nOne tref two.\n";
+        let mut doc = EditorDoc::open(said, []);
+        let at = said.find("tref").unwrap();
+        let v = edit(&mut doc, say(at, at + 4, "cy"));
+        assert!(v.source.starts_with("#set text(lang: \"de\")\nOne #text"));
     }
 
     #[test]

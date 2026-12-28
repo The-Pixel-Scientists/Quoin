@@ -40,6 +40,7 @@ These come across:
   numbers go on
 - words that are clearly larger or smaller than those round them, and a large first letter,
   which goes back to its word
+- words in another language than the rest, where the file says which
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - the clauses of an agreement, which count under their headings, and references to them
   by number

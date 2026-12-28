@@ -3,7 +3,7 @@
 // What was copied from a web page, an email, a word processor or Quoin
 // itself, read into the few kinds of block and mark the writing has (issue
 // #206). Fonts, colours and sizes stay behind: the document has its own.
-// Only a colour or a size given to words in Quoin comes along (issues #281 and #475).
+// Only a colour, a size or a language given to words in Quoin comes along (issues #281, #475 and #497).
 // The shell writes these as Typst (src-tauri/src/clip.rs).
 
 import type { Entry, Side } from './model.ts';
@@ -12,7 +12,7 @@ import { shareOf } from './sizes.ts';
 export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' | 'super' | 'sub' | 'code';
 
 export type RichRun =
-  | { text: string; marks?: RichMark[]; link?: string; colour?: string; /** In hundredths of that around it. */ size?: number }
+  | { text: string; marks?: RichMark[]; link?: string; colour?: string; /** In hundredths of that around it. */ size?: number; /** The code of the language they say they are in (issue #497). */ language?: string }
   /** `shown` is how it read, for a document that does not have what it points at. */
   | { reference: string; words?: string; /** How a citation reads, when not as its style has it. */ form?: 'year' | 'prose'; shown: string }
   | { math: string }
@@ -60,6 +60,8 @@ interface Around {
   colour?: string;
   /** The size they were given there, in hundredths of that around them. */
   size?: number;
+  /** The language they were said to be in there. */
+  language?: string;
   /** In a heading, whose words are bold already. */
   heading?: boolean;
   /** The side its paragraphs are set to, where they can keep it. */
@@ -89,6 +91,11 @@ function colourOf(el: HTMLElement): string | undefined {
 function sizeOf(el: HTMLElement): number | undefined {
   const share = el.classList.contains('q-dress-text') ? shareOf(el.style.fontSize) : 100;
   return share === 100 ? undefined : share;
+}
+
+/** The language said in Quoin of what is in `el`. Word says one of all it copies. */
+function languageOf(el: HTMLElement): string | undefined {
+  return (el.classList.contains('q-dress-text') && el.lang) || undefined;
 }
 
 /** The marks on what is in `el`, its own style before its tag. */
@@ -149,12 +156,12 @@ class Reader {
     else this.blocks.push({ type: 'aligned', side, blocks: [block as Rich] });
   }
 
-  text(words: string, { marks, link, colour, size }: Around) {
+  text(words: string, { marks, link, colour, size, language }: Around) {
     if (!words) return;
     const last = this.runs.at(-1);
     const all = [...marks];
-    if (last && 'text' in last && last.link === link && last.colour === colour && last.size === size && all.length === (last.marks?.length ?? 0) && all.every((m) => last.marks!.includes(m))) last.text += words;
-    else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}), ...(colour ? { colour } : {}), ...(size ? { size } : {}) });
+    if (last && 'text' in last && last.link === link && last.colour === colour && last.size === size && last.language === language && all.length === (last.marks?.length ?? 0) && all.every((m) => last.marks!.includes(m))) last.text += words;
+    else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}), ...(colour ? { colour } : {}), ...(size ? { size } : {}), ...(language ? { language } : {}) });
   }
 
   /** One of Quoin's own chips, which stand in a line for what is not plain words. */
@@ -200,6 +207,8 @@ class Reader {
     if (colour) inner.colour = colour;
     const size = sizeOf(el);
     if (size) inner.size = size;
+    const language = languageOf(el);
+    if (language) inner.language = language;
     const url = tag === 'A' ? el.getAttribute('href') : el.dataset['url'];
     if (url && /^(https?:\/\/|mailto:)./i.test(url)) inner.link = url;
     const own = (more: Partial<Around> = {}) => {
@@ -241,7 +250,7 @@ class Reader {
         if (box !== undefined && words?.type === 'paragraph') {
           const sign = box ? '☑ ' : '☐ ';
           const first = words.runs[0];
-          if (first && 'text' in first && !first.marks && !first.link && !first.colour && !first.size) first.text = sign + first.text;
+          if (first && 'text' in first && !first.marks && !first.link && !first.colour && !first.size && !first.language) first.text = sign + first.text;
           else words.runs.unshift({ text: sign });
         }
         // A list straight inside a list belongs to the item before it.
@@ -453,7 +462,7 @@ function placeNotes(body: HTMLElement) {
 }
 
 /** Whether these are only paragraphs of plain words, which the shell pastes better from the plain text. */
-const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link && !r.colour && !r.size));
+const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link && !r.colour && !r.size && !r.language));
 
 /** `blocks` as paragraphs, lists and tables of plain words, for a paste as plain text. */
 function unmarked(blocks: Rich[]): Rich[] {

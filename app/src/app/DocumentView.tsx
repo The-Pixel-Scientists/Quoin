@@ -23,6 +23,7 @@ import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import { SizeDialog } from '../editor/visual/SizeDialog.tsx';
+import { WordsLanguageDialog } from '../editor/visual/WordsLanguageDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
 import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
@@ -424,7 +425,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // Wait for a pause in typing, so each keystroke does not ask.
     const timer = setTimeout(() => {
       // Each word once: a long report has tens of thousands, and most of them again and again.
-      const words = [...new Set(wordsInView(shown.view, wordReader.current))];
+      const words = [...new Set(wordsInView(shown.view, wordReader.current, written))];
       backend.spelling!.check(language, words).then(
         // The same words as before are the same set, so that nothing is drawn again for them.
         (bad) => live && setMisspelt((had) => (had.size === new Set(bad).size && bad.every((w) => had.has(w)) ? had : new Set(bad))),
@@ -435,7 +436,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       live = false;
       clearTimeout(timer);
     };
-  }, [spellingOn, shown, prefs.spelling, backend, wordsAdded]);
+  }, [spellingOn, shown, prefs.spelling, backend, wordsAdded, written]);
   const language = prefs.spelling === 'en-US' ? 'en-US' : 'en-GB';
   const suggest = useCallback((word: string) => backend.spelling?.suggest(language, word) ?? Promise.resolve([]), [backend, language]);
   const addWord = useCallback(
@@ -638,6 +639,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       if (what === 'size') {
         const on = sel.word ?? sel;
         if (on.to <= on.from) return say('Select the words to make larger or smaller first.', 'neutral');
+        setAskedAt({ from: on.from, to: on.to, block: null });
+        return setAsking(what);
+      }
+      if (what === 'language') {
+        const on = sel.word ?? sel;
+        if (on.to <= on.from) return say('Select the words that are in another language first.', 'neutral');
         setAskedAt({ from: on.from, to: on.to, block: null });
         return setAsking(what);
       }
@@ -1958,6 +1965,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Give these words the look you copied', 'format painter paste formatting style apply match same', () => pane.current?.giveLook(), 'give-look'],
       ['Text colour…', 'color font red color of the words', () => ask('colour')],
       ['Size of the words…', 'font size bigger larger smaller text size grow shrink big small', () => ask('size')],
+      ['Language of the words…', 'foreign other another language proofing spelling check ignore skip no welsh french latin german spanish italian greek', () => ask('language')],
       ['Make the words larger', 'font size bigger grow increase text size big', () => pane.current?.resize(true), 'larger'],
       ['Make the words smaller', 'font size shrink decrease text size small', () => pane.current?.resize(false), 'smaller'],
       backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning sidebar side bar aside', () => putReady(BOXED)],
@@ -2272,6 +2280,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         suggest={suggest}
         replace={(from, to, text) => pane.current?.apply({ op: 'replaceText', from, to, text }, true) ?? Promise.resolve('The visual editor is not open.')}
         addWord={addWord}
+        another={(from, to) => {
+          setSpellingAt(null);
+          setAskedAt({ from, to, block: null });
+          setAsking('language');
+        }}
         onClose={doneSpelling}
       />
       <GrammarDialog
@@ -2304,6 +2317,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         />
       )}
       <SizeDialog open={asking === 'size'} at={askedAt} now={place?.size ?? null} apply={applyReference} onClose={doneAsking} />
+      <WordsLanguageDialog open={asking === 'language'} at={askedAt} now={place?.language ?? null} apply={applyReference} onClose={doneAsking} />
       <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <ColumnWidthsDialog cell={asking === 'widths' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <TableLookDialog height={asking === 'heights'} cell={asking === 'lines' || asking === 'heights' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />

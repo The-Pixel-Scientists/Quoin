@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use quoin_source::{NextPage, Running, StyleLook};
+use quoin_source::{Language, NextPage, Running, StyleLook};
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -348,6 +348,8 @@ pub(crate) struct RunStyle {
     small_caps: bool,
     colour: Option<[u8; 6]>,
     size: Option<colours::Size>,
+    /// The one its words are in, where it is not the document's.
+    language: Option<Language>,
     /// The document's own style they are in, if any.
     own: Option<usize>,
 }
@@ -995,6 +997,9 @@ impl Writer<'_> {
         } else if style.sub {
             props.push_str("<w:vertAlign w:val=\"subscript\"/>");
         }
+        if let Some(tag) = style.language.and_then(|l| docx_language::tag(l.code())) {
+            props.push_str(&docx_language::set(&tag));
+        }
         let pre = self.pre;
         let p = self.paragraph();
         let text = if pre {
@@ -1599,6 +1604,7 @@ impl Writer<'_> {
                         s.small_caps |= css.contains("small-caps");
                         s.colour = colours::of(el).or(s.colour);
                         s.size = colours::size_of(el).or(s.size);
+                        s.language = colours::language_of(el).or(s.language);
                         s.own = own_styles::of(el, &self.look.own).or(s.own);
                     }
                     "br" => {

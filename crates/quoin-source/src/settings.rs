@@ -652,6 +652,17 @@ impl Document {
         (!there).then(|| self.settings_patch(LONG_TABLES.to_string()))
     }
 
+    /// Patch that says the document is in English, as Typst has it when
+    /// nothing is said. Without it Typst takes the language of the first
+    /// words that say one for the whole document's (issue #497), so it is
+    /// needed only where some do.
+    pub fn says_language(&self) -> Option<Patch> {
+        let words = self.source().contains("#text(lang: ");
+        let said = !words || self.argument("text", "lang").is_some();
+        let english = || self.set_doc_setting("text", "lang", Some("\"en\""));
+        (!said).then(english)?.ok()
+    }
+
     /// Patch that adds the rule `line` to the others.
     pub(crate) fn settings_patch(&self, line: String) -> Patch {
         self.rule_patch(&self.top_rules(), line)

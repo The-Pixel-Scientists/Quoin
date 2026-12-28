@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use quoin_source::{Arg, Config, Document, Dressing, Inline, Mark};
+use quoin_source::{Arg, Config, Document, Dressing, Inline, Language, Mark};
 
 /// `source` once `mark` is pressed for `words`, which stay selected.
 fn press(source: &str, words: &str, mark: Dressing) -> String {
@@ -233,21 +233,26 @@ fn letters(doc: &Document) -> Vec<(char, usize, BTreeSet<String>)> {
                     let mut has = with(marks);
                     let colour = args.iter().find_map(|a| match a {
                         Arg::Call { args, .. } if name == "text" => match &args[..] {
-                            [Arg::Value { source, .. }] => Some(source.trim_matches('"')),
+                            [Arg::Value { source, .. }] => {
+                                Some(source.trim_matches('"').to_owned())
+                            }
                             _ => None,
                         },
                         Arg::Value {
-                            name: Some(_),
+                            name: Some(what),
                             source,
                             ..
-                        } if name == "text" => Some(source),
+                        } if name == "text" => Some(match what.as_str() {
+                            "lang" => format!("lang {}", source.trim_matches('"')),
+                            _ => source.clone(),
+                        }),
                         _ => None,
                     });
                     match colour {
-                        // The colour or size nearest the words is the one they have.
+                        // The colour, size or language nearest the words is the one they have.
                         Some(colour) => {
-                            has.retain(|m| is_colour(m) != is_colour(colour) || !is_given(m));
-                            has.insert(colour.to_owned());
+                            has.retain(|m| kind(m) != kind(&colour) || kind(m).is_none());
+                            has.insert(colour);
                         }
                         None => {
                             has.insert(name.clone());
@@ -369,6 +374,8 @@ fn a_colour_or_a_size_goes_on_the_selected_letters_and_nothing_else() {
         (Dressing::Colour(None), None),
         (Dressing::Size(Some(125)), Some("1.25em")),
         (Dressing::Size(None), None),
+        (Dressing::Language(Language::new("cy")), Some("lang cy")),
+        (Dressing::Language(None), None),
     ];
     for source in [
         "ab (c)",
@@ -380,6 +387,7 @@ fn a_colour_or_a_size_goes_on_the_selected_letters_and_nothing_else() {
         "#highlight[a #strike[b]] c",
         "a #text(size: 2em)[b #text(fill: rgb(\"#aa0000\"))[c] d];(e)",
         "*a #text(size: 0.8em)[b]*(c) #text(fill: rgb(\"#aa0000\"))[d #text(size: 3em)[e]]",
+        "a #text(lang: \"fr\")[b #text(size: 2em)[c] _d_];(e)",
     ] {
         let doc = Document::open(source, Config::default());
         let was = letters(&doc);
@@ -402,8 +410,12 @@ fn a_colour_or_a_size_goes_on_the_selected_letters_and_nothing_else() {
                 for (i, (old, new)) in was.iter().zip(&now).enumerate() {
                     let mut has = old.2.clone();
                     if (first..=last).contains(&i) {
-                        let colour = matches!(mark, Dressing::Colour(_));
-                        has.retain(|m| !is_given(m) || is_colour(m) != colour);
+                        let what = match mark {
+                            Dressing::Colour(_) => "fill",
+                            Dressing::Size(_) => "size",
+                            _ => "lang",
+                        };
+                        has.retain(|m| kind(m) != Some(what));
                         has.extend(gives.map(str::to_owned));
                     }
                     assert_eq!((new.0, &new.2), (old.0, &has), "{what}, letter {i}");
@@ -415,13 +427,33 @@ fn a_colour_or_a_size_goes_on_the_selected_letters_and_nothing_else() {
     }
 }
 
-fn is_colour(mark: &str) -> bool {
-    mark.starts_with('#')
+/// Which of the things that words can be given `mark` is.
+fn kind(mark: &str) -> Option<&'static str> {
+    let is = [
+        ("fill", mark.starts_with('#')),
+        ("size", mark.ends_with("em")),
+        ("lang", mark.starts_with("lang ")),
+    ];
+    is.into_iter().find(|(_, is)| *is).map(|(name, _)| name)
 }
 
-/// Whether `mark` is a colour or a size.
-fn is_given(mark: &str) -> bool {
-    is_colour(mark) || mark.ends_with("em")
+#[test]
+fn words_are_said_to_be_of_another_language() {
+    let welsh = Dressing::Language(Language::new("cy"));
+    assert_eq!(
+        pressed("The «hiraeth» of it.\n", welsh),
+        "The #text(lang: \"cy\")[«hiraeth»] of it.\n"
+    );
+    assert_eq!(
+        pressed(
+            "A #text(lang: \"fr\")[«plat»] here.\n",
+            Dressing::Language(None)
+        ),
+        "A «plat» here.\n"
+    );
+    for (code, known) in [("cy", true), ("cym", true), ("en-gb", false), ("Cy", false)] {
+        assert_eq!(Language::new(code).is_some(), known, "{code}");
+    }
 }
 
 #[test]

@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use quoin_source::{
-    BLANK, DOTS, Entry, Lines, NextPage, Restart, Room, Running, Shades, StyleLook, TO_RIGHT,
+    BLANK, DOTS, Entry, Language, Lines, NextPage, Restart, Room, Running, Shades, StyleLook,
+    TO_RIGHT,
 };
 
 pub use crate::headings::Pattern;
@@ -552,6 +553,8 @@ pub enum Mark {
     Colour([u8; 3]),
     /// Words larger or smaller than those around them, in hundredths (#475).
     Size(u16),
+    /// Words of another language than the document's (#497).
+    Language(Language),
 }
 
 /// The mark that puts a word in the index (#307), from the word and what goes

@@ -11,6 +11,7 @@ use super::layout::*;
 use super::theme::Theme;
 use super::{Kind, Look, Para, Table, say};
 use crate::colours;
+use crate::docx_language;
 use crate::dom::escape;
 use crate::drawn::Picture;
 use crate::table_look::Line;
@@ -150,7 +151,9 @@ impl Deck {
                 continue;
             }
             let look = run.look;
-            let mut props = format!(" lang=\"{}\"", escape(&self.lang));
+            let own = look.language.and_then(|l| docx_language::tag(l.code()));
+            let lang = own.as_deref().unwrap_or(&self.lang);
+            let mut props = format!(" lang=\"{}\"", escape(lang));
             let size = if para.kind == Kind::Code {
                 size.or(Some(14))
             } else {

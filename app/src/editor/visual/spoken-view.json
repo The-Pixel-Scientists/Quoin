@@ -1,0 +1,260 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 7,
+            "start": 0
+          },
+          "text": "Hello, ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "lang",
+              "range": {
+                "end": 23,
+                "start": 19
+              },
+              "source": "\"cy\"",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 32,
+                    "start": 25
+                  },
+                  "text": "croeso ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "emph"
+                  ],
+                  "range": {
+                    "end": 39,
+                    "start": 33
+                  },
+                  "text": "cynnes",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 41,
+                "start": 24
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 41,
+            "start": 7
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 58,
+            "start": 41
+          },
+          "text": " to the towne of ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "size",
+              "range": {
+                "end": 75,
+                "start": 70
+              },
+              "source": "1.5em",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "args": [
+                    {
+                      "name": "lang",
+                      "range": {
+                        "end": 93,
+                        "start": 89
+                      },
+                      "source": "\"fr\"",
+                      "type": "value"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 100,
+                            "start": 95
+                          },
+                          "text": "Paris",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 101,
+                        "start": 94
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "marks": [],
+                  "name": "text",
+                  "range": {
+                    "end": 101,
+                    "start": 77
+                  },
+                  "type": "call"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 102,
+                "start": 76
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 102,
+            "start": 58
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 104,
+            "start": 102
+          },
+          "text": ", ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "lang",
+              "range": {
+                "end": 120,
+                "start": 116
+              },
+              "source": "\"en\"",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 127,
+                    "start": 122
+                  },
+                  "text": "agian",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 128,
+                "start": 121
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 128,
+            "start": 104
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 129,
+            "start": 128
+          },
+          "text": ".",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 130,
+            "start": 129
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 130,
+        "start": 0
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 0
+    },
+    "blocks": 1,
+    "characters": 58,
+    "words": 9
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Hello, #text(lang: \"cy\")[croeso _cynnes_] to the towne of #text(size: 1.5em)[#text(lang: \"fr\")[Paris]], #text(lang: \"en\")[agian].\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

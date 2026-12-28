@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The colour and the size the writer gave words (issues #281 and #475), such
+//! The colour, the size and the language the writer gave words (issues #281,
+//! #475 and #497), such
 //! as `#text(fill: rgb("#b00020"))[late]`, for the exports that start from
 //! Typst's HTML, which leaves them out. What a template sets for all its words
 //! is not among them: a web page and a Word file have looks of their own.
@@ -8,10 +9,11 @@ use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
+use quoin_source::Language;
 use typst::World;
 use typst::syntax::{FileId, LinkedNode, Source, Span, ast};
 use typst::visualize::Color;
-use typst_html::{HtmlDocument, HtmlElement, HtmlNode, attr as names};
+use typst_html::{HtmlAttr, HtmlDocument, HtmlElement, HtmlNode, attr as names};
 
 use crate::dom::{attr, tag};
 
@@ -82,6 +84,11 @@ pub(crate) fn size_of(el: &HtmlElement) -> Option<Size> {
     Size::read(attr(el, "style")?.strip_prefix("font-size: ")?)
 }
 
+/// The language a `span` from [`settle`] says its words are in.
+pub(crate) fn language_of(el: &HtmlElement) -> Option<Language> {
+    Language::new(attr(el, "lang")?)
+}
+
 /// `colour` for a file that wants its letters large.
 pub(crate) fn digits(colour: [u8; 6]) -> String {
     String::from_utf8_lossy(&colour).to_uppercase()
@@ -93,11 +100,34 @@ struct Look {
     /// As `#rrggbb`.
     colour: Option<String>,
     size: Option<Size>,
+    language: Option<Language>,
+}
+
+impl Look {
+    /// How many elements say so, one in another.
+    fn deep(&self) -> usize {
+        let says = [
+            self.colour.is_some(),
+            self.size.is_some(),
+            self.language.is_some(),
+        ];
+        says.into_iter().filter(|s| *s).count()
+    }
+}
+
+/// Puts `node` at the end of what is `deep` elements down in `el`.
+fn join(el: &mut HtmlElement, deep: usize, node: HtmlNode) {
+    if deep > 0
+        && let Some(HtmlNode::Element(inner)) = el.children.make_mut().last_mut()
+    {
+        return join(inner, deep - 1, node);
+    }
+    el.children.push(node);
 }
 
 struct Colours<'a> {
     world: &'a dyn World,
-    /// The files that set a colour or a size somewhere.
+    /// The files that set a colour, a size or a language somewhere.
     sources: HashMap<FileId, Option<Source>>,
 }
 
@@ -126,19 +156,18 @@ impl Colours<'_> {
             if last == look
                 && let Some(HtmlNode::Element(before)) = out.last_mut()
             {
-                let both = look.colour.is_some() && look.size.is_some();
-                match before.children.make_mut().last_mut() {
-                    Some(HtmlNode::Element(inner)) if both => inner.children.push(node),
-                    _ => before.children.push(node),
-                }
+                join(before, look.deep() - 1, node);
                 continue;
             }
             // Each on its own, as every writer of an export reads one.
             if let Some(size) = look.size {
-                node = says(format!("font-size: {size}"), node);
+                node = says(names::style, &format!("font-size: {size}"), node);
             }
             if let Some(colour) = &look.colour {
-                node = says(format!("color: {colour}"), node);
+                node = says(names::style, &format!("color: {colour}"), node);
+            }
+            if let Some(language) = look.language {
+                node = says(names::lang, language.code(), node);
             }
             out.push(node);
             last = look;
@@ -160,13 +189,18 @@ impl Colours<'_> {
             .or_insert_with(|| {
                 let source = world.source(id).ok()?;
                 let text = source.text();
-                (text.contains("fill") || text.contains("size")).then_some(source)
+                // Every document says its own language in a rule.
+                let calls = text.match_indices("text(lang");
+                let spoken = calls.filter(|(at, _)| !text[..*at].ends_with("set "));
+                let said = text.contains("fill") || text.contains("size");
+                (said || spoken.count() > 0).then_some(source)
             })
             .as_ref()?;
         let leaf = source.find(span)?;
         let above = std::iter::successors(Some(leaf), |n: &LinkedNode| n.parent().cloned());
         let mut colour = None;
         let mut sizes = Vec::new();
+        let mut language = None;
         for node in above {
             let Some(call) = node.cast::<ast::FuncCall>() else {
                 continue;
@@ -184,6 +218,12 @@ impl Colours<'_> {
                         colour = Some(self::colour(named.expr(), world));
                     }
                     "size" => sizes.push(size(named.expr())),
+                    "lang" if language.is_none() => {
+                        language = Some(match named.expr() {
+                            ast::Expr::Str(code) => Language::new(&code.get()),
+                            _ => None,
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -191,14 +231,15 @@ impl Colours<'_> {
         Some(Look {
             colour: colour.flatten(),
             size: together(&sizes),
+            language: language.flatten(),
         })
     }
 }
 
-/// `node` in a `span` with the style `css`.
-fn says(css: String, node: HtmlNode) -> HtmlNode {
+/// `node` in a `span` that has `value` for `name`.
+fn says(name: HtmlAttr, value: &str, node: HtmlNode) -> HtmlNode {
     let mut words = HtmlElement::new(typst_html::tag::span);
-    words.attrs.push(names::style, css.as_str());
+    words.attrs.push(name, value);
     words.children.push(node);
     HtmlNode::Element(words)
 }

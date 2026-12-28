@@ -5,7 +5,7 @@ use crate::dom::escape;
 
 /// Where the languages are that Settings has without a country. Word has
 /// none without one.
-const COUNTRIES: [(&str, &str); 45] = [
+const COUNTRIES: [(&str, &str); 46] = [
     ("ar", "SA"),
     ("bg", "BG"),
     ("ca", "ES"),
@@ -32,6 +32,8 @@ const COUNTRIES: [(&str, &str); 45] = [
     ("it", "IT"),
     ("ja", "JP"),
     ("ko", "KR"),
+    // Of no country, and Word says so.
+    ("la", "Latn"),
     ("lt", "LT"),
     ("lv", "LV"),
     ("nb", "NO"),
@@ -52,6 +54,13 @@ const COUNTRIES: [(&str, &str); 45] = [
     ("vi", "VN"),
     ("zh", "CN"),
 ];
+
+/// The tag for some words in the language `code` in a document in another.
+pub(crate) fn tag(code: &str) -> Option<String> {
+    let countries = COUNTRIES.iter().chain(&[("en", "GB")]);
+    let (language, country) = countries.into_iter().find(|(l, _)| *l == code)?;
+    Some(format!("{language}-{country}"))
+}
 
 /// The run settings for text in `language`, such as `fr` or `en-GB`.
 pub(crate) fn set(language: &str) -> String {

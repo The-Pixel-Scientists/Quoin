@@ -993,7 +993,7 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(kind().value).toBe('title'));
     await user.selectOptions(kind(), 'Heading 1');
     const block = view.blocks.find((b) => b.style === 'title')!.index;
-    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block, kind: { type: 'heading', level: 1 } }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block, kind: { type: 'heading', level: 1 }, at: expect.any(Number) }]));
     await user.click(screen.getByRole('button', { name: /one/ }));
     await screen.findByRole('textbox', { name: 'Visual editor for chapters/one.typ' });
     expect([...kind().options].map((o) => o.text)).not.toContain('Title');

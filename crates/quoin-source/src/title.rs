@@ -12,7 +12,7 @@ use crate::settings::quote;
 use crate::{BlockKind, Document, EditError, Patch, joins_call, local_names, mark_at_start};
 
 pub(crate) const TITLE: &str = "title";
-const OPEN: &str = "#title[";
+pub(crate) const OPEN: &str = "#title[";
 
 /// Whether the arguments of a call are one content block and no more, as
 /// those of a title on the page are.

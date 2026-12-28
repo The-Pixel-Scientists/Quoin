@@ -189,6 +189,8 @@ struct Writer<'a> {
     /// Marks for the index in the heading being written, which go after it:
     /// LaTeX would index the contents list too.
     for_index: String,
+    /// Babel's names for the languages that some of the words are said to be in.
+    spoken: Vec<&'static str>,
     /// Where the document has its title, if not where lines start.
     title_side: Option<&'a str>,
     /// Inside the document's title, whose footnotes are LaTeX's thanks.
@@ -1252,6 +1254,16 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Writes the space that `el` starts with before its group, which opens
+    /// at `start`, as it would be lost in it.
+    fn space_before(&mut self, el: &HtmlElement, start: usize) {
+        let ends = |c: char| c.is_whitespace() || c == '{';
+        let before = &self.out[..start];
+        if starts_with_space(el) && !before.is_empty() && !before.ends_with(ends) {
+            self.out.insert(start, ' ');
+        }
+    }
+
     fn at_line_start(&self) -> bool {
         let line = self.out.rsplit('\n').next().unwrap_or("");
         line.trim().is_empty() || line.trim_end().ends_with("\\par") || starts_item(line)
@@ -1288,11 +1300,7 @@ impl<'a> Writer<'a> {
     }
 
     fn wrap(&mut self, command: &str, el: &HtmlElement) {
-        // A space at the start of a group would be lost.
-        let ends = |c: char| c.is_whitespace() || c == '{';
-        if starts_with_space(el) && !self.out.is_empty() && !self.out.ends_with(ends) {
-            self.out.push(' ');
-        }
+        self.space_before(el, self.out.len());
         let _ = write!(self.out, "\\{command}{{");
         self.line(el);
         self.out.push('}');
@@ -1498,11 +1506,18 @@ impl<'a> Writer<'a> {
                     }
                     "span" => {
                         let css = attr(el, "style").unwrap_or("");
+                        let start = self.out.len();
                         let mut close = 0;
                         let outer = self.floating;
                         if let Some(colour) = colours::of(el) {
                             let colour = colours::digits(colour);
                             let _ = write!(self.out, "\\textcolor[HTML]{{{colour}}}{{");
+                            close += 1;
+                        }
+                        if let Some(name) =
+                            colours::language_of(el).and_then(|l| self.speak(l.code()))
+                        {
+                            let _ = write!(self.out, "\\foreignlanguage{{{name}}}{{");
                             close += 1;
                         }
                         match colours::size_of(el) {
@@ -1535,6 +1550,9 @@ impl<'a> Writer<'a> {
                                 close += 1;
                                 self.floating |= !command.starts_with("\\text");
                             }
+                        }
+                        if close > 0 {
+                            self.space_before(el, start);
                         }
                         self.inlines(el);
                         for _ in 0..close {
@@ -1640,6 +1658,15 @@ impl<'a> Writer<'a> {
             "{apart}\\setcounter{{footnote}}{{{}}}",
             self.numbers.len()
         );
+    }
+
+    /// Babel's name for the language `code`, which it is then told of.
+    fn speak(&mut self, code: &str) -> Option<&'static str> {
+        let name = latex_scripts::named(code)?;
+        if !self.spoken.contains(&name) {
+            self.spoken.push(name);
+        }
+        Some(name)
     }
 
     fn picture(&mut self, el: &HtmlElement) {
@@ -1851,7 +1878,7 @@ impl<'a> Writer<'a> {
             .chain([&self.out, &self.mark, &self.edges.preamble])
             .chain(works);
         let mut words = words.map(String::as_str).chain(about);
-        let languages = latex_scripts::languages(lang, words.clone(), look.font());
+        let languages = latex_scripts::languages(lang, &self.spoken, words.clone(), look.font());
         let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
         let mut tex = look.in_latex(PREAMBLE);
         if languages.as_ref().is_some_and(|l| l.lua) {

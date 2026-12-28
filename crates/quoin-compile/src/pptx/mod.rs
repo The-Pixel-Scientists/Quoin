@@ -20,6 +20,7 @@ mod write;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use quoin_source::Language;
 use typst::World;
 use typst::model::Document;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -86,6 +87,7 @@ struct Look {
     highlight: bool,
     colour: Option<[u8; 6]>,
     size: Option<colours::Size>,
+    language: Option<Language>,
     sup: bool,
     sub: bool,
 }
@@ -719,6 +721,7 @@ impl Reader<'_> {
                         look.italic |= css.contains("font-style: italic");
                         look.colour = colours::of(el).or(look.colour);
                         look.size = colours::size_of(el).or(look.size);
+                        look.language = colours::language_of(el).or(look.language);
                     }
                     "br" => {
                         para.runs.push(Run {

@@ -682,6 +682,17 @@ fn a_column_break_comes_back() {
 }
 
 #[test]
+fn words_of_another_language_are_still_of_it() {
+    let text = "= The #text(lang: \"cy\")[bara brith] of the coast\n\nA #text(lang: \"cy\")[hiraeth _am_ adref], the #text(lang: \"fr\")[#text(fill: rgb(\"#b00020\"))[plat du jour]] and a #text(lang: \"la\")[Parus major] in a line that is longer than all of those together, as most are.\n\nThe Greek #text(lang: \"el\")[λόγος] is a word, and most of this is in English.";
+    // Typst takes the first language there is for the document's.
+    let own = format!("#set text(lang: \"en\", region: \"GB\")\n\n{text}");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let back = words(&by_way_of(&format, &own));
+        assert_eq!(back, text, "{format:?}");
+    }
+}
+
+#[test]
 fn larger_and_smaller_words_keep_their_size() {
     let text = "= Rain #text(size: 1.5em)[now]\n\nA #text(size: 2em)[large *and bold*,] #text(size: 0.65em)[small] word in a line that is as large as the others.\n\n#align(center)[#text(size: 3em)[Ada Lovelace]]\n\n#text(size: 1.25em)[All of a paragraph, which goes on for longer than the rest of them do.]\n\n- #text(fill: rgb(\"#b00020\"))[#text(size: 1.5em)[Red and large]]\n\n#table(\n  columns: (1fr, 1fr),\n  [#text(size: 0.8em)[Small]], [Usual],\n)";
     for format in [ExportFormat::Docx, ExportFormat::Latex] {

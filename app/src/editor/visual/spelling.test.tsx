@@ -86,9 +86,10 @@ describe('underlines and suggestions', () => {
   it('offers spellings, replaces the word, or adds it to the document', async () => {
     const replace = vi.fn(async () => null);
     const addWord = vi.fn(async () => {});
+    const another = vi.fn();
     const onClose = vi.fn();
     const word = { word: 'recieve', from: 2, to: 9 };
-    const { rerender } = render(<SpellingDialog word={word} known={false} suggest={async () => ['receive', 'relieve']} replace={replace} addWord={addWord} onClose={onClose} />);
+    const { rerender } = render(<SpellingDialog word={word} known={false} suggest={async () => ['receive', 'relieve']} replace={replace} another={another} addWord={addWord} onClose={onClose} />);
     const user = userEvent.setup();
     const list = await screen.findByRole('list', { name: 'Suggested spellings' });
     expect(list.textContent).toBe('receiverelieve');
@@ -98,14 +99,16 @@ describe('underlines and suggestions', () => {
     expect(replace).toHaveBeenCalledWith(2, 9, 'receive');
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    rerender(<SpellingDialog word={{ ...word }} known={false} suggest={async () => []} replace={replace} addWord={addWord} onClose={onClose} />);
+    rerender(<SpellingDialog word={{ ...word }} known={false} suggest={async () => []} replace={replace} another={another} addWord={addWord} onClose={onClose} />);
     expect(await screen.findByText('No suggestions.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add to this document’s words' }));
     expect(addWord).toHaveBeenCalledWith('recieve');
+    await user.click(screen.getByRole('button', { name: 'It is in another language…' }));
+    expect(another).toHaveBeenCalledWith(2, 9);
   });
 
   it('says why a replacement was refused', async () => {
-    render(<SpellingDialog word={{ word: 'x', from: 0, to: 1 }} known={false} suggest={async () => ['ex']} replace={async () => 'That part is Typst.'} addWord={async () => {}} onClose={() => {}} />);
+    render(<SpellingDialog word={{ word: 'x', from: 0, to: 1 }} known={false} suggest={async () => ['ex']} replace={async () => 'That part is Typst.'} another={() => {}} addWord={async () => {}} onClose={() => {}} />);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'ex' }));
     expect((await screen.findByRole('alert')).textContent).toBe('That part is Typst.');
   });

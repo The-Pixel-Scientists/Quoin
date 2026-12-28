@@ -143,8 +143,9 @@ fn words_in_the_middle_can_be_a_heading() {
     let kind = |source: &str, kind: BlockKind| {
         let at = source.find('|').unwrap();
         let made = |d: &Document, b| {
-            let caret = d.caret_out_of_side(b, &kind, at).unwrap();
-            Ok((d.set_block_kind(b, kind.clone())?, caret))
+            let patch = d.set_block_kind(b, kind.clone())?;
+            let caret = d.caret_in_kind(b, Some(&kind), &patch, at).unwrap();
+            Ok((patch, caret))
         };
         done(source, made)
     };

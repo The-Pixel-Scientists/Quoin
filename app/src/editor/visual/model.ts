@@ -13,12 +13,13 @@
 // picture shows its file and alt text, which changes through a dialog.
 
 import { Schema } from 'prosemirror-model';
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
 import { columnsStyle, widthsOf } from './columns.ts';
 import type { HeldCopy } from './copied.ts';
+import { isAnother, languageName } from './language.ts';
 import type { StyleLook } from './styleLook.ts';
 import { sizeOf } from './sizes.ts';
 
@@ -437,7 +438,7 @@ export type Edit =
   | { op: 'goOnSide'; block: number }
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
-  | { op: 'setBlockKind'; block: number; kind: ChosenKind; /** Where the cursor is, in words that come out of the middle. */ at?: number }
+  | { op: 'setBlockKind'; block: number; kind: ChosenKind; /** Where the cursor is, which stays there in the words. */ at?: number }
   /** The same for all the blocks from `first` to `last`, with `from` to `to` selected in them. */
   | { op: 'setBlockKinds'; first: number; last: number; kind: ChosenKind; from: number; to: number }
   | { op: 'setNumbered'; block: number; on: boolean }
@@ -457,6 +458,8 @@ export type Edit =
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
   /** Makes the words larger or smaller than those around them, in hundredths, or the same again (issue #475). */
   | { op: 'resize'; from: number; to: number; size: number | null }
+  /** Says which language the words are in, by its code, or that they are in the document's (issue #497). */
+  | { op: 'sayLanguage'; from: number; to: number; language: string | null }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'startQuotation'; at: number }
   | { op: 'setClauses'; block: number; /** Where the cursor is. */ at: number }
@@ -657,7 +660,7 @@ export interface CellBlock {
 export type CellsChange = 'clear' | 'merge' | 'rowsAbove' | 'rowsBelow' | 'columnsBefore' | 'columnsAfter' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
 
 /** What the words in a block of cells are to look like. */
-export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'size'; size: number | null } | { type: 'plain' };
+export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'size'; size: number | null } | { type: 'language'; language: string | null } | { type: 'plain' };
 
 /** Where a table cell sits, for the table controls. */
 export interface CellPlace {
@@ -1068,11 +1071,12 @@ export const schema = new Schema({
     },
     // Words Typst underlines, strikes out, raises and so on.
     dress: {
-      attrs: { name: { default: '' }, colour: { default: null }, /** As a style sheet has it. */ size: { default: null } },
+      attrs: { name: { default: '' }, colour: { default: null }, /** As a style sheet has it. */ size: { default: null }, /** The code of the language its words say they are in (issue #497). */ lang: { default: null } },
       excludes: '',
       toDOM: (m) => {
-        const { name, colour, size } = m.attrs as { name: string; colour: string | null; size: string | null };
-        return [DRESS[name] ?? 'span', { class: `q-dress-${name}`, ...(colour ? { style: `color: ${colour}` } : size ? { style: `font-size: ${size}` } : {}) }, 0];
+        const { name, colour, size, lang } = m.attrs as { name: string; colour: string | null; size: string | null; lang: string | null };
+        const given = colour ? { style: `color: ${colour}` } : size ? { style: `font-size: ${size}` } : lang ? { lang, title: `These words are in ${languageName(lang)}.` } : {};
+        return [DRESS[name] ?? 'span', { class: `q-dress-${name}`, ...given }, 0];
       },
     },
   },
@@ -1633,10 +1637,10 @@ function fillOf(fill: Arg): string | null {
   return parts.length === 3 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? `#${parts.map((n) => n.toString(16).padStart(2, '0')).join('')}` : null;
 }
 
-/** The colour or the size that a call to `text` gives its words, or null when it does more. */
+/** The colour, the size or the language that a call to `text` gives its words, or null when it does more. */
 function onlyGiven(call: Inline & { type: 'call' }): Arg | null {
   const named = call.name === 'text' ? (call.args ?? []).filter((a) => a.name !== null) : [];
-  return named.length === 1 && ['fill', 'size'].includes(named[0]!.name!) ? named[0]! : null;
+  return named.length === 1 && ['fill', 'size', 'lang'].includes(named[0]!.name!) ? named[0]! : null;
 }
 
 /** The words of a call that only dresses them, such as a link or `#strong[...]`, or null when it has none to show. */
@@ -1654,7 +1658,25 @@ function dressMark(call: Inline & { type: 'call' }) {
   if (call.name === 'strong' || call.name === 'emph') return schema.marks[call.name]!.create();
   const given = onlyGiven(call);
   const size = given?.name === 'size' && given.type === 'value' ? sizeOf(given.source) : null;
-  return schema.marks['dress']!.create({ name: call.name, colour: given?.name === 'fill' ? fillOf(given) : null, size });
+  return schema.marks['dress']!.create({ name: call.name, colour: given?.name === 'fill' ? fillOf(given) : null, size, lang: spokenIn(call) });
+}
+
+/** The language that a call to `text` says its words are in, as `cy`, or null. */
+function spokenIn(call: Inline & { type: 'call' }): string | null {
+  const given = onlyGiven(call);
+  return given?.name === 'lang' && given.type === 'value' ? (/^"([a-z]{2,3})"$/i.exec(given.source)?.[1]?.toLowerCase() ?? null) : null;
+}
+
+/** The language that words with these marks say they are in: the one nearest them. */
+export const languageAmong = (marks: readonly PMMark[]): string | null => (marks.findLast((m) => m.type.name === 'dress' && m.attrs['lang'])?.attrs['lang'] as string | undefined) ?? null;
+
+/** Whether any words between two places in a paragraph are in another language than the document. */
+export function inAnother(block: PMNode, from: number, to: number, document: string | null): boolean {
+  let found = false;
+  block.nodesBetween(from, to, (n) => {
+    if (n.isText && isAnother(languageAmong(n.marks), document)) found = true;
+  });
+  return found;
 }
 
 /** The text of a styled paragraph or a prompt: the content of its one call. */
@@ -2781,8 +2803,8 @@ export class WordReader {
   }
 }
 
-/** Every word the visual editor shows of a view, for the spelling check. */
-export function wordsInView(view: EditorView, words = new WordReader()): string[] {
+/** Every word the visual editor shows of a view that is in the document's language, for the spelling check. */
+export function wordsInView(view: EditorView, words = new WordReader(), document: string | null = null): string[] {
   const out: string[] = [];
   const styles = new Set((view.styles?.character ?? []).map((s) => s.name));
   /** The text as it is drawn: a word that is bold only in part is one word. */
@@ -2792,7 +2814,7 @@ export function wordsInView(view: EditorView, words = new WordReader()): string[
         if (i.type === 'text') return i.exact ? i.text : ' ';
         if (i.type !== 'call') return ' ';
         const body = styles.has(i.name) ? styledBody(i) : dressedBody(i);
-        if (body) return read(body.inlines);
+        if (body) return isAnother(spokenIn(i), document) ? ' ' : read(body.inlines);
         walkArgs(i.args ?? []);
         return ' ';
       })

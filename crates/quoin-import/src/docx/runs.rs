@@ -338,6 +338,7 @@ impl Word<'_> {
             .zip(self.among)
             .filter(|_| look.raised.is_none())
             .and_then(|(size, among)| sizes::share(size, among));
+        look.language = self.spoken.of(node);
         let mut runs = Vec::new();
         for n in elements(node) {
             self.run_part(n, line, &mut runs, &look, own.as_deref(), 0);
@@ -772,6 +773,9 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
     }
     if let Some(c) = &look.colour {
         body = vec![Inline::Coloured(c.clone(), body)];
+    }
+    if let Some(language) = look.language {
+        body = vec![Inline::Marked(Mark::Language(language), body)];
     }
     if let Some(name) = own {
         body = vec![Inline::Styled {
