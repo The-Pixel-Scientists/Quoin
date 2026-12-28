@@ -105,3 +105,19 @@ it('asks how many lines to write on, and not for too many', async () => {
   await user.type(lines, '4{Enter}');
   expect(send).toHaveBeenCalledWith({ op: 'insertBlanks', at: 12, lines: 4 });
 });
+
+it('offers one line after words such as “Name:”, and an empty box in place of lines (#483, #484)', async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  render(<BlanksDialog open few at={12} refused={null} send={send} onClose={() => {}} />);
+  expect((screen.getByRole('textbox', { name: 'How many lines' }) as HTMLInputElement).value).toBe('1');
+  await user.click(screen.getByRole('radio', { name: 'An empty box' }));
+  const high = screen.getByRole('textbox', { name: 'How high, in centimetres' });
+  await user.clear(high);
+  await user.type(high, '26{Enter}');
+  expect(screen.getByText('A number from 0.5 to 25.')).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+  await user.clear(high);
+  await user.type(high, '2,5{Enter}');
+  expect(send).toHaveBeenCalledWith({ op: 'insertEmptyBox', at: 12, high: 2.5 });
+});

@@ -18,7 +18,7 @@ mod cell_lists;
 pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
-pub use blanks::{BLANK, MOST_BLANKS, TO_RIGHT};
+pub use blanks::{BLANK, BOX_HIGH, DOTS, MOST_BLANKS, TO_RIGHT, empty_box, is_dots};
 mod clip;
 pub use clip::is_plain_equation;
 mod counting;
@@ -3524,6 +3524,9 @@ fn owned_expr(
     };
     if name == "math.equation" {
         return described_math(node, offset).is_some();
+    }
+    if name == "box" && is_dots(&node.full_text()) {
+        return true;
     }
     let house = match name.as_str() {
         // On its own it reads the title from the settings.

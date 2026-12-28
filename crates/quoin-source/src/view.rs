@@ -587,6 +587,20 @@ impl Walker<'_> {
             });
         }
         match expr.kind() {
+            // What `h(1fr)` does, with dots. The one it repeats is no word.
+            SyntaxKind::FuncCall if crate::is_dots(&expr.full_text()) => {
+                let value = |name: Option<&str>, source: &str| Arg::Value {
+                    name: name.map(str::to_owned),
+                    source: source.to_owned(),
+                    range: whole.clone(),
+                };
+                out.push(Inline::Call {
+                    name: "h".to_owned(),
+                    args: vec![value(None, "1fr"), value(Some("dots"), "true")],
+                    range: whole.clone(),
+                    marks: marks.to_vec(),
+                });
+            }
             SyntaxKind::FuncCall => {
                 let mut kids = expr.children();
                 let callee = kids.next().expect("a call has a callee");

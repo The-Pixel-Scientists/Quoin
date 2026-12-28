@@ -3,8 +3,9 @@
 //! HTML, which the exports to Word, LaTeX, EPUB and the web start from. One
 //! in a box among words is a blank to fill in, such as after "Name:". So is
 //! an empty box with a line under it, which may go on to the side of the page
-//! (issue #423). What follows `h(1fr)` is at the right of its line (#424). Who
-//! a quotation is from is on the right on the pages, and on the left there.
+//! (issue #423), or a line all round it (issue #483). What follows `h(1fr)` is
+//! at the right of its line (#424), perhaps with dots up to it (#485). Who a
+//! quotation is from is on the right on the pages, and on the left there.
 
 use std::sync::LazyLock;
 
@@ -15,7 +16,7 @@ use typst::foundations::{
 };
 use typst::layout::{
     Abs, AlignElem, Alignment, Angle, BlockBody, BlockElem, BoxElem, HAlignment, HElem, Rel,
-    Sizing, Spacing,
+    RepeatElem, Sizing, Spacing,
 };
 use typst::model::QuoteElem;
 use typst::syntax::Span;
@@ -28,8 +29,14 @@ use crate::dom::{attr, is_block, tag};
 const LONG: &str = "data-long";
 /// On a blank that goes on to the side of the page, how high it is in points.
 const FILL: &str = "data-fill-in";
+/// On an empty box as wide as the page's writing, how high it is in points.
+const DRAW: &str = "data-draw-in";
 /// On what pushes the words after it to the right.
 const GAP: &str = "data-gap";
+/// What it says where dots go up to them.
+const DOTS: &str = "dots";
+/// What stands for those where a format has nothing better.
+const SOME_DOTS: &str = " ..... ";
 /// On what has the words after it start at the next stop.
 const TAB: &str = "data-tab";
 /// How far apart the stops are, in centimetres. A tab in a document is a space
@@ -183,15 +190,33 @@ static BLANK: NativeFuncData = NativeFuncData {
             return Ok(it.into_value());
         };
         let html = styles.get(TargetElem::target).is_html();
+        let dots = |b: &Packed<BoxElem>| {
+            let repeated =
+                (b.body.get_ref(styles).as_ref()).and_then(|b| b.to_packed::<RepeatElem>());
+            matches!(b.width.get(styles), Sizing::Fr(_))
+                && repeated.is_some_and(|r| r.body.plain_text().trim() == ".")
+        };
+        if html && it.to_packed::<BoxElem>().is_some_and(dots) {
+            return Ok(HtmlElem::new(typst_html::tag::span)
+                .with_attr(HtmlAttr::constant(GAP), DOTS)
+                .pack()
+                .into_value());
+        }
         let empty = |b: &&Packed<BoxElem>| {
             let sides = b.stroke.get_cloned(styles);
             let other = [sides.left, sides.top, sides.right];
             let line = |side: Option<Option<_>>| side.flatten().is_some();
-            b.body.get_ref(styles).is_none() && line(sides.bottom) && !other.into_iter().any(line)
+            let mut other = other.into_iter().map(line);
+            // All of them, or none.
+            let first = other.next();
+            b.body.get_ref(styles).is_none()
+                && line(sides.bottom)
+                && other.all(|side| Some(side) == first)
         };
         let Some(blank) = it.to_packed::<BoxElem>().filter(|_| html).filter(empty) else {
             return Ok(it.into_value());
         };
+        let round = blank.stroke.get_cloned(styles).top.flatten().is_some();
         let points = |n: f64| format!("{n:.2}");
         let (name, value) = match blank.width.get(styles) {
             Sizing::Fr(_) => {
@@ -199,8 +224,9 @@ static BLANK: NativeFuncData = NativeFuncData {
                     Smart::Custom(high) => high.abs.resolve(styles).to_pt(),
                     Smart::Auto => 0.0,
                 };
-                (FILL, points(high))
+                (if round { DRAW } else { FILL }, points(high))
             }
+            _ if round => return Ok(it.into_value()),
             Sizing::Rel(wide) => (LONG, points(wide.abs.resolve(styles).to_pt())),
             Sizing::Auto => return Ok(it.into_value()),
         };
@@ -250,6 +276,11 @@ pub(crate) fn is_gap(el: &HtmlElement) -> bool {
     attr(el, GAP).is_some()
 }
 
+/// Whether dots go up to the words that `el` pushes to the right.
+pub(crate) fn is_dots(el: &HtmlElement) -> bool {
+    attr(el, GAP) == Some(DOTS)
+}
+
 /// Whether the words after `el` start at the next stop.
 pub(crate) fn is_tab(el: &HtmlElement) -> bool {
     attr(el, TAB).is_some()
@@ -259,6 +290,12 @@ pub(crate) fn is_tab(el: &HtmlElement) -> bool {
 /// `el` is one.
 pub(crate) fn fills(el: &HtmlElement) -> Option<f64> {
     attr(el, FILL)?.parse().ok()
+}
+
+/// How high an empty box is that goes on to the side of the page, in points,
+/// where `el` is one.
+pub(crate) fn to_draw_in(el: &HtmlElement) -> Option<f64> {
+    attr(el, DRAW)?.parse().ok()
 }
 
 /// Has the words after a gap at the right of their line with CSS. In a line
@@ -283,7 +320,24 @@ fn part_lines(el: &mut HtmlElement) {
             _ => (line, None),
         };
         let parts: Vec<_> = line.split(gap).collect();
+        let dots = |c: &HtmlNode| matches!(c, HtmlNode::Element(e) if is_dots(e));
         match parts.as_slice() {
+            // What is between the parts is one of them, and takes the room.
+            _ if line.iter().any(dots) => {
+                block = true;
+                let mut held = Vec::new();
+                let between = line.iter().filter(|c| gap(c)).map(dots);
+                for (n, dots) in std::iter::once(false).chain(between).enumerate() {
+                    if n > 0 {
+                        held.push(span(Vec::new(), if dots { DOTTED } else { "flex: 1" }));
+                    }
+                    held.push(span(parts[n].to_vec(), ""));
+                }
+                out.push(span(
+                    held,
+                    "display: flex; align-items: baseline; gap: 0.3em",
+                ));
+            }
             [words, last] if !is_empty(words) => {
                 out.extend(words.iter().cloned());
                 out.push(span(last.to_vec(), side));
@@ -313,10 +367,16 @@ pub(crate) fn is_empty(nodes: &[HtmlNode]) -> bool {
     nodes.iter().all(|node| match node {
         HtmlNode::Tag(_) => true,
         HtmlNode::Text(text, _) => text.trim().is_empty(),
-        HtmlNode::Element(e) => tag(e) == "span" && fills(e).is_none() && is_empty(&e.children),
+        HtmlNode::Element(e) => {
+            let blank = fills(e).or(to_draw_in(e)).is_some();
+            tag(e) == "span" && !blank && is_empty(&e.children)
+        }
         HtmlNode::Frame(_) => false,
     })
 }
+
+/// Dots as wide as the room there is, with CSS.
+const DOTTED: &str = "flex: 1; min-width: 2em; border-bottom: 0.1em dotted";
 
 fn span(held: Vec<HtmlNode>, style: &str) -> HtmlNode {
     let mut out = HtmlElement::new(typst_html::tag::span).with_children(held.into_iter().collect());
@@ -363,6 +423,16 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
             e.attrs.push(names::style, style);
             continue;
         }
+        if let Some(high) = to_draw_in(e) {
+            e.attrs
+                .0
+                .retain(|(name, _)| *name != HtmlAttr::constant(DRAW));
+            let style = format!(
+                "display: inline-block; box-sizing: border-box; width: 100%; height: {high}pt; border: 0.5pt solid"
+            );
+            e.attrs.push(names::style, style);
+            continue;
+        }
         let Some(high) = fills(e) else {
             as_css(e);
             continue;
@@ -406,7 +476,8 @@ fn inside(el: &mut HtmlElement, among_words: bool) {
             continue;
         };
         if is_gap(e) {
-            e.children.push(HtmlNode::text(SPACE, e.span));
+            let words = if is_dots(e) { SOME_DOTS } else { SPACE };
+            e.children.push(HtmlNode::text(words, e.span));
             continue;
         }
         if is_tab(e) {

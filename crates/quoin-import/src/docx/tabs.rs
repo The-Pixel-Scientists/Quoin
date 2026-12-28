@@ -27,6 +27,8 @@ pub(super) enum Tab {
     /// It puts what follows at the right, or in the middle where another
     /// puts words at the right after that.
     Gap,
+    /// The same, with dots up to them (#485).
+    Dots,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,8 +44,14 @@ pub(super) struct Stop {
     at: i64,
     side: Side,
     line: bool,
+    dots: bool,
     /// It takes away the one that the style has there.
     clear: bool,
+}
+
+/// Whether dots go up to the tab stop `n`.
+fn has_dots(n: Node) -> bool {
+    matches!(attr(n, "leader"), Some("dot" | "middleDot"))
 }
 
 /// The stops in the settings of a paragraph or of a style.
@@ -59,6 +67,7 @@ pub(super) fn stops(settings: Option<Node>) -> Vec<Stop> {
                 _ => Side::Left,
             },
             line: matches!(attr(s, "leader"), Some("underscore" | "heavy")),
+            dots: has_dots(s),
             clear: val == Some("clear"),
         })
     };
@@ -90,6 +99,7 @@ impl Word<'_> {
     pub(super) fn tab(&mut self, n: Node) -> Tab {
         if is(n, "ptab") {
             return match attr(n, "alignment") {
+                Some("right" | "center") if has_dots(n) => Tab::Dots,
                 Some("right" | "center") => Tab::Gap,
                 _ => Tab::Space,
             };
@@ -125,7 +135,7 @@ impl Word<'_> {
                 if stop.line {
                     out.insert(id, Tab::Line);
                 } else if at_side(&stop) || last && halfway(&stop) && stop.side == Side::Middle {
-                    out.insert(id, Tab::Gap);
+                    out.insert(id, if stop.dots { Tab::Dots } else { Tab::Gap });
                 }
             }
         };

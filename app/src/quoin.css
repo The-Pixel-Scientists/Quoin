@@ -1243,6 +1243,19 @@
 .q-visual :has(> .q-chip-blank):dir(rtl) {
   clip-path: inset(-1em -5em -1em 0);
 }
+/* An empty box to draw or write in (issue #483). */
+.q-visual .q-chip-draw {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: none;
+  height: 4.5em;
+  border: 1px solid currentColor;
+  border-radius: 0;
+  background: none;
+}
 /* What follows is at the right of the line (issue #424). gaps.ts says how wide
    it is. The dots show that there is something to take out. */
 .q-visual .q-chip-gap {
@@ -1253,6 +1266,11 @@
   border-radius: 0;
   background: radial-gradient(circle, currentColor 0.5px, transparent 1px) 0 72% / 0.5em 0.35em repeat-x;
   opacity: 0.35;
+}
+/* With dots that the pages have, too (issue #485). */
+.q-visual .q-chip-dots {
+  background: radial-gradient(circle, currentColor 0.055em, transparent 0.07em) 0 88% / 0.42em 0.3em repeat-x;
+  opacity: 1;
 }
 
 /* The next paragraph starts on a new line too, with the space there is between two. */

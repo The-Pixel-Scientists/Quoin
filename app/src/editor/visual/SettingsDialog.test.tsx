@@ -85,3 +85,26 @@ describe('The size of a label or a card (issue #450)', () => {
     expect(shown()).toBe('As it is now (70 mm × 40 mm)');
   });
 });
+
+describe('The colour of the headings (issue #486)', () => {
+  it('is one of the list or any other', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);
+    render(<SettingsDialog open settings={{}} onClose={() => {}} apply={apply} />);
+    const list = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Colour of the headings' });
+    await user.selectOptions(list, 'Teal');
+    expect(screen.queryByLabelText('Pick a colour for the headings')).toBeNull();
+    await user.selectOptions(list, 'Another colour');
+    const own = screen.getByRole('textbox', { name: /^The colour of the headings/ });
+    await user.clear(own);
+    await user.type(own, '#C0392B');
+    expect(list.selectedOptions[0]!.textContent).toBe('Another colour');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(apply.mock.calls.map(([edit]) => edit)).toEqual([{ op: 'setDocSetting', rule: 'heading text', name: 'fill', value: 'rgb("#c0392b")' }]);
+  });
+
+  it('is known again when it came from a Word file', () => {
+    render(<SettingsDialog open settings={{ headingFill: 'rgb("#2E74B5")' }} onClose={() => {}} apply={async () => null} />);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^The colour of the headings/ }).value).toBe('#2E74B5');
+  });
+});

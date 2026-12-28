@@ -205,13 +205,143 @@
           },
           "text": " Not one.",
           "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 90,
+        "start": 74
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 92,
+        "start": 90
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 97,
+            "start": 92
+          },
+          "text": "Soup ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 136,
+                "start": 97
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "dots",
+              "range": {
+                "end": 136,
+                "start": 97
+              },
+              "source": "true",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "h",
+          "range": {
+            "end": 136,
+            "start": 97
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 141,
+            "start": 136
+          },
+          "text": " £5 ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 143,
+            "start": 141
+          },
+          "type": "linebreak"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 148,
+            "start": 143
+          },
+          "text": "Fish ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 175,
+                "start": 148
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "dots",
+              "range": {
+                "end": 175,
+                "start": 148
+              },
+              "source": "true",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "h",
+          "range": {
+            "end": 175,
+            "start": 148
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 179,
+            "start": 175
+          },
+          "text": " £9",
+          "type": "text"
         },
         {
           "exact": false,
           "marks": [],
           "range": {
-            "end": 91,
-            "start": 90
+            "end": 180,
+            "start": 179
           },
           "text": " ",
           "type": "text"
@@ -221,8 +351,8 @@
         "type": "paragraph"
       },
       "range": {
-        "end": 91,
-        "start": 74
+        "end": 180,
+        "start": 92
       }
     }
   ],
@@ -232,9 +362,9 @@
     "headings": []
   },
   "counts": {
-    "blocks": 3,
-    "characters": 55,
-    "words": 10
+    "blocks": 4,
+    "characters": 73,
+    "words": 14
   },
   "running": {
     "footer": "",
@@ -246,7 +376,7 @@
     "top": false
   },
   "settings": {},
-  "source": "*Harbour master* #h(1fr) 2019 to 2024\n\nLeft #h(1fr) middle #h(1fr) right\n\n#h(2em) Not one.\n",
+  "source": "*Harbour master* #h(1fr) 2019 to 2024\n\nLeft #h(1fr) middle #h(1fr) right\n\n#h(2em) Not one.\n\nSoup #box(width: 1fr, repeat(gap: 0.2em)[.]) £5 \\ Fish #box(width: 1fr, repeat[.]) £9\n",
   "styles": {
     "character": [],
     "paragraph": []

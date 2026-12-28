@@ -1276,7 +1276,8 @@ impl<'a> Writer<'a> {
 
     fn inlines(&mut self, el: &HtmlElement) {
         for (n, child) in el.children.iter().enumerate() {
-            let gap = matches!(child, HtmlNode::Element(e) if rules::is_gap(e));
+            let gap =
+                matches!(child, HtmlNode::Element(e) if rules::is_gap(e) && !rules::is_dots(e));
             if gap && rules::is_empty(&el.children[n + 1..]) {
                 // LaTeX drops one that a line ends with.
                 self.out.push_str("\\hspace*{\\fill}");
@@ -1446,6 +1447,13 @@ impl<'a> Writer<'a> {
                             self.inlines(el);
                         }
                     }
+                    "span" if rules::is_dots(el) => {
+                        // LaTeX drops one that a line starts with.
+                        self.out.push_str(match self.at_line_start() {
+                            true => "\\mbox{}\\dotfill{}",
+                            false => "\\dotfill{}",
+                        });
+                    }
                     "span" if rules::is_gap(el) => {
                         let at_start = self.at_line_start();
                         // LaTeX drops one that a line starts with.
@@ -1470,6 +1478,14 @@ impl<'a> Writer<'a> {
                             self.out,
                             "\\rule{{0pt}}{{{:.1}pt}}\\hrulefill{{}}",
                             high + 6.0
+                        );
+                    }
+                    "span" if let Some(high) = rules::to_draw_in(el) => {
+                        // The frame has 3.4 points inside its line all round.
+                        let _ = write!(
+                            self.out,
+                            "\\framebox[\\linewidth]{{\\rule{{0pt}}{{{:.1}bp}}}}",
+                            (high - 6.8).max(0.0)
                         );
                     }
                     "span" if let Some(entry) = index::entry(el) => {

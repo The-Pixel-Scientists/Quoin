@@ -146,6 +146,7 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     for (rule, name, value) in [
         ("text", "font", "\"Georgia\""),
         ("heading text", "font", "\"Source Sans 3\""),
+        ("heading text", "fill", "rgb(\"#1d5fa8\")"),
         ("par", "leading", "1.1em"),
         ("par", "spacing", "1.65em"),
         ("par", "first-line-indent", "1.5em"),
@@ -158,12 +159,13 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     }
     assert_eq!(
         doc.source(),
-        "#set text(lang: \"en\", font: \"Georgia\", hyphenate: false)\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, first-line-indent: 1.5em, justify: true)\n#set page(fill: rgb(\"#fdf6e3\"))\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
+        "#set text(lang: \"en\", font: \"Georgia\", hyphenate: false)\n#show selector(heading).or(title): set text(font: \"Source Sans 3\", fill: rgb(\"#1d5fa8\"))\n#set par(leading: 1.1em, spacing: 1.65em, first-line-indent: 1.5em, justify: true)\n#set page(fill: rgb(\"#fdf6e3\"))\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
     );
     let s = doc.doc_settings();
     let all = [
         s.font,
         s.heading_font,
+        s.heading_fill,
         s.leading,
         s.spacing,
         s.indent,
@@ -177,6 +179,7 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
         [
             "Georgia",
             "Source Sans 3",
+            "rgb(\"#1d5fa8\")",
             "1.1em",
             "1.65em",
             "1.5em",

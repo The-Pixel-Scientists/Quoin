@@ -281,6 +281,8 @@ export interface DocSettings {
   headings?: string;
   font?: string;
   headingFont?: string;
+  /** The colour of the headings and the title, as Typst has it (issue #486). */
+  headingFill?: string;
   /** Typst other than a name says which font. */
   fontByHand?: boolean;
   headingFontByHand?: boolean;
@@ -494,7 +496,10 @@ export type Edit =
   /** Places for `people` to sign, with a line after each of `words` (issue #417). */
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
   | { op: 'insertBlanks'; at: number; lines: number }
+  /** An empty box to draw or write in, `high` centimetres high (issue #483). */
+  | { op: 'insertEmptyBox'; at: number; high: number }
   | { op: 'insertToRight'; at: number }
+  | { op: 'dots'; from: number; to: number }
   /** What follows starts at the next stop (issue #437). */
   | { op: 'insertTab'; at: number }
   /** What is on the page goes in the middle of it, top to bottom, or back (issue #478). */
@@ -746,6 +751,9 @@ export function chipText(chip: PMNode): string {
   if (kind === 'linebreak' || kind === 'parbreak') return '\n';
   // As the pages have it: no brackets round a year alone, nor round authors in the sentence.
   if (kind === 'cite') return note ? label! : `(${label!})`;
+  // As other apps write them, or the words at both sides would run together.
+  if (kind?.startsWith('gap')) return '\t';
+  if (kind?.startsWith('blank')) return '____________';
   return ['raw', 'link', 'math', 'ref', 'data', 'fixed-text'].includes(kind!) ? label! : '';
 }
 
@@ -1197,10 +1205,18 @@ function isBlank(i: Inline): boolean {
   return (i.args ?? []).every((a) => a.name !== null) && /^\d*\.?\d*fr$/.test(said('width')?.source.trim() ?? '') && /^\(\s*bottom:[^,]*,?\s*\)$/.test(said('stroke')?.source.trim() ?? '');
 }
 
-/** What puts the words after it at the right of the line (issue #424). */
-function isGap(i: Inline): boolean {
-  if (i.type !== 'call' || i.name !== 'h' || i.args?.length !== 1) return false;
-  const [much] = i.args;
+/** How high an empty box is that goes on to the side of the page, to draw or write in, in centimetres (issue #483). */
+function emptyBox(i: Inline): string | null {
+  if (i.type !== 'call' || i.name !== 'box' || i.args?.length !== 3) return null;
+  const said = (name: string) => (i.args?.find((a) => a.type === 'value' && a.name === name) as { source: string } | undefined)?.source.trim() ?? '';
+  return said('width') === '1fr' && /^[\d.]+pt$/.test(said('stroke')) ? (/^([\d.]+)cm$/.exec(said('height'))?.[1] ?? null) : null;
+}
+
+/** What puts the words after it at the right of the line (issue #424), and whether it has dots, as before the prices of a menu (issue #485). */
+function isGap(i: Inline, dots: boolean): boolean {
+  if (i.type !== 'call' || i.name !== 'h' || i.args?.length !== (dots ? 2 : 1)) return false;
+  const [much, more] = i.args;
+  if (dots && more?.name !== 'dots') return false;
   return much?.type === 'value' && much.name === null && /^\d*\.?\d*fr$/.test(much.source.trim());
 }
 
@@ -1252,7 +1268,10 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         return { label, kind: 'entry', note: JSON.stringify(entry), title: `${says}${/[.?!…]$/.test(says) ? '' : '.'} Click to change it.` };
       }
       if (isBlank(i)) return { label: '', kind: 'blank', title: 'A line to write on, up to the side of the page. To take it out, click it and press Delete.' };
-      if (isGap(i)) return { label: '', kind: 'gap', title: 'What follows is at the right of the line. To take that away, put the cursor after this and press Backspace.' };
+      const high = emptyBox(i);
+      if (high) return { label: `Empty box, ${high} cm high`, kind: 'draw', title: 'An empty box to draw or write in, up to the side of the page. To take it out, click it and press Delete.' };
+      if (isGap(i, true)) return { label: '', kind: 'gap q-chip-dots', title: 'Dots up to what is at the right of the line. To take them away, put the cursor after them and press Backspace.' };
+      if (isGap(i, false)) return { label: '', kind: 'gap', title: 'What follows is at the right of the line. To take that away, put the cursor after this and press Backspace.' };
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
       // How Quoin writes a reference that touches a word.
       const after = i.args?.find((a) => a.name === 'supplement');

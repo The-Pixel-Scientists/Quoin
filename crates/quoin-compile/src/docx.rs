@@ -368,6 +368,8 @@ enum Stop {
     Line,
     /// Nothing, and the words after it are at the right.
     Gap,
+    /// Dots up to the words at the right.
+    Dots,
 }
 
 pub(crate) struct Paragraph {
@@ -644,7 +646,7 @@ impl Writer<'_> {
         p.end_line();
         // A line with fewer gaps than another goes past the stops in between.
         let most = p.most_stops.len();
-        if p.most_stops.iter().all(|s| *s == Stop::Gap) {
+        if p.most_stops.iter().all(|s| *s != Stop::Line) {
             for (at, has) in p.lines.iter().rev() {
                 p.xml
                     .insert_str(*at, &"<w:r><w:tab/></w:r>".repeat(most - has));
@@ -682,13 +684,14 @@ impl Writer<'_> {
             if !p.most_stops.is_empty() {
                 // They share a line evenly, as they do on the pages.
                 let (all, many) = (self.text_width(), p.most_stops.len());
-                let middle = p.most_stops == [Stop::Gap; 2];
+                let middle = many == 2 && !p.most_stops.contains(&Stop::Line);
                 self.body.push_str("<w:tabs>");
                 for (n, stop) in p.most_stops.iter().enumerate() {
                     let side = if middle && n == 0 { "center" } else { "right" };
                     let leader = match stop {
                         Stop::Line => " w:leader=\"underscore\"",
                         Stop::Gap => "",
+                        Stop::Dots => " w:leader=\"dot\"",
                     };
                     let at = all * (n + 1) / many;
                     let _ = write!(
@@ -755,6 +758,12 @@ impl Writer<'_> {
         } else {
             self.paper.column(self.sideways[0])[0]
         }
+    }
+
+    /// The same for the words of an item, which start further in.
+    fn line_width(&self) -> usize {
+        let inside = self.lists.len().min(9);
+        self.text_width().saturating_sub(720 * inside).max(720)
     }
 
     /// The settings of the section that the writing is in.
@@ -1552,10 +1561,17 @@ impl Writer<'_> {
                         p.stop(Stop::Line);
                         return;
                     }
+                    "span" if let Some(high) = rules::to_draw_in(el) => {
+                        self.empty_box(high);
+                        return;
+                    }
                     "span" if rules::is_gap(el) => {
                         let p = self.paragraph();
                         p.xml.push_str("<w:r><w:tab/></w:r>");
-                        p.stop(Stop::Gap);
+                        p.stop(match rules::is_dots(el) {
+                            true => Stop::Dots,
+                            false => Stop::Gap,
+                        });
                         return;
                     }
                     "span" if rules::is_tab(el) => {
@@ -1814,7 +1830,7 @@ impl Writer<'_> {
         match drawn::shown(el, self.world) {
             Some(mut picture) => {
                 if let Some(Wide::Share(share)) = sizes::wide(el) {
-                    let width = share * self.text_width() as f64 / 20.0;
+                    let width = share * self.line_width() as f64 / 20.0;
                     picture.height *= width / picture.width;
                     picture.width = width;
                 }
@@ -1831,6 +1847,25 @@ impl Writer<'_> {
         }
     }
 
+    /// A text box with nothing in it, as wide as the writing and `high`
+    /// points high, which stands in the line as a letter does.
+    fn empty_box(&mut self, high: f64) {
+        self.pictures += 1;
+        let n = self.pictures;
+        // The line round it is half outside, on both sides.
+        let cx = (self.line_width() as u64 * 635).saturating_sub(6350);
+        let cy = (high * 12_700.0).round() as u64;
+        let xml = format!(
+            "<w:r><mc:AlternateContent><mc:Choice xmlns:wps=\"{SHAPES}\" Requires=\"wps\"><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Box {n}\" descr=\"\"/>\
+<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"{SHAPES}\"><wps:wsp><wps:cNvSpPr txBox=\"1\"/>\
+<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln w=\"6350\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln></wps:spPr>\
+<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice></mc:AlternateContent></w:r>"
+        );
+        let p = self.paragraph();
+        p.xml.push_str(&xml);
+        p.last = None;
+    }
+
     fn place(&mut self, picture: Picture, alt: &str) {
         self.pictures += 1;
         let n = self.pictures;
@@ -1843,7 +1878,7 @@ impl Writer<'_> {
         // Word's units.
         let emu = |points: f64| (points * 12_700.0).round() as u64;
         let (mut cx, mut cy) = (emu(picture.width), emu(picture.height));
-        let most = self.text_width() as u64 * 635;
+        let most = self.line_width() as u64 * 635;
         if cx > most {
             cy = cy * most / cx;
             cx = most;
@@ -2619,6 +2654,9 @@ fn widths(wants: &[[usize; 2]], letters: usize, room: usize) -> Vec<usize> {
         wants.iter().map(|w| w[0] * room / needed).collect()
     }
 }
+
+/// What Word calls its own shapes and text boxes.
+const SHAPES: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14""#;
 

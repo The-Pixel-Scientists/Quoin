@@ -58,7 +58,9 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertLine { at, .. }
         | Edit::InsertSpace { at, .. }
         | Edit::InsertBlanks { at, .. }
+        | Edit::InsertEmptyBox { at, .. }
         | Edit::InsertToRight { at }
+        | Edit::Dots { from: at, .. }
         | Edit::InsertTab { at }
         | Edit::PageMiddle { at }
         | Edit::InsertData { at, .. }

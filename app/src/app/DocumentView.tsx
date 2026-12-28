@@ -151,7 +151,7 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   h3: 'section subsection subheading style',
   bullet: 'bullets bullet points unordered list dots',
   numbered: 'numbering ordered list 1 2 3 steps outline continue restart',
-  tick: 'tick list checklist check list to do todo task tasks checkbox check box tickbox action',
+  tick: 'tick list checklist check list to do todo task tasks checkbox check box tickbox action multiple choice options answers quiz test',
 };
 
 /** What naming the block at `place` would name, or null when it cannot take a name or has one. */
@@ -243,6 +243,7 @@ const SETTINGS = [
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
   ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller', 'Text font'],
+  ['Change the colour of the headings…', 'color of headings heading colour titles brand', 'Colour of the headings'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
   ['Change the space between lines…', 'line spacing double single one and a half 1.5', 'Space between lines'],
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
@@ -697,7 +698,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks'; at: number; path: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks' | 'box'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space' | 'pages'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -764,6 +765,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (sel) void pane.current?.apply({ op: 'insertToRight', at: sel.from });
     pane.current?.focus();
   }, [cursor]);
+  const putDots = useCallback(() => {
+    const sel = cursor();
+    if (sel) void pane.current?.apply({ op: 'dots', from: sel.from, to: sel.to });
+    pane.current?.focus();
+  }, [cursor]);
   const putTab = useCallback(() => {
     const sel = cursor();
     // Selected words are the ones to line up.
@@ -791,7 +797,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
   const add = useCallback(
-    async (kind: 'picture' | 'table' | 'signing' | 'blanks') => {
+    async (kind: 'picture' | 'table' | 'signing' | 'blanks' | 'box') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
@@ -1615,6 +1621,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** What was pressed last. On Linux the event itself says the same of the Menu key as of the mouse. */
   const lastPressed = useRef({ byKey: false });
 
+  /** Whether the lines to write on go after words such as "Name:", where one is meant (issue #484). */
+  const asksOne = useMemo(
+    () => adding?.kind === 'blanks' && !!shown && new TextDecoder().decode(new TextEncoder().encode(shown.view.source).slice(0, adding.at)).trimEnd().endsWith(':'),
+    [adding, shown],
+  );
+
   if (!doc || !file) return null;
   const hasLook = doc.files.includes(LOOK_FILE);
   const writing = visual && !pagesOnly;
@@ -1965,8 +1977,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ...(inOrder ? (['up', 'down'] as const).map((how): Entry => [`Sort the ${inOrder}, ${how === 'up' ? 'A to Z' : 'Z to A'}`, `order alphabetical alphabetically arrange ${how === 'up' ? 'ascending' : 'descending reverse'} numbers dates`, () => pane.current?.arrange(how)]) : []),
       !cell && !inOrder && ['Sort a list or paragraphs', 'order alphabetical alphabetically arrange ascending descending', () => say('Put the cursor in the list first, or select the paragraphs.'), undefined, 'With the cursor in a list'],
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
+      ['An empty box to draw or write in…', 'answer blank space for a drawing sketch picture frame rectangle form office use only comments worksheet exam test add insert', () => add('box')],
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
+      ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
@@ -2400,7 +2414,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
-      <BlanksDialog open={adding?.kind === 'blanks'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <BlanksDialog open={adding?.kind === 'blanks' || adding?.kind === 'box'} box={adding?.kind === 'box'} few={asksOne} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <SigningDialog open={adding?.kind === 'signing'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />

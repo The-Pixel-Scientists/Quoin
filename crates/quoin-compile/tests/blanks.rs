@@ -73,6 +73,24 @@ fn a_web_page_draws_it_to_the_side_unless_words_follow() {
 }
 
 #[test]
+fn an_empty_box_is_there_in_each_of_them() {
+    // #483.
+    let text = "Draw it: \\ #box(width: 1fr, height: 4cm, stroke: 0.5pt)";
+    let word = export(text, &ExportFormat::Docx, "word/document.xml");
+    assert!(word.contains("cy=\"1440053\"/><wp:docPr"), "{word}");
+    assert!(word.contains("Requires=\"wps\"") && word.contains("<w:txbxContent><w:p/>"));
+    let latex = export(text, &ExportFormat::Latex, "main.tex");
+    let frame = "Draw it:\\newline \\framebox[\\linewidth]{\\rule{0pt}{106.6bp}}";
+    assert!(latex.contains(frame), "{latex}");
+    let page = export(text, &ExportFormat::Html, "");
+    assert!(
+        page.contains("width: 100%; height: 113.39pt; border: 0.5pt solid"),
+        "{page}"
+    );
+    assert!(!page.contains("data-draw"), "{page}");
+}
+
+#[test]
 fn slides_have_underscores() {
     let slide = export(
         "= One\n\nName: _",
@@ -103,6 +121,26 @@ fn latex_has_words_at_both_sides() {
     assert!(latex.contains("Master \\hfill{} 2019"), "{latex}");
     // LaTeX would leave out a plain one here.
     assert!(latex.contains("\\hspace*{\\fill} Alone"), "{latex}");
+}
+
+const PRICES: &str = "Soup #box(width: 1fr, repeat(gap: 0.2em)[.]) £5\n\nFish #box(width: 1fr, repeat[.]) £9 \\ with chips #h(1fr) £11";
+
+#[test]
+fn dots_go_up_to_the_price_in_each_of_them() {
+    // #485.
+    let word = export(PRICES, &ExportFormat::Docx, "word/document.xml");
+    let stop = "<w:tab w:val=\"right\" w:leader=\"dot\" w:pos=";
+    assert_eq!(word.matches(stop).count(), 2, "{word}");
+    assert_eq!(word.matches("<w:tab/>").count(), 3, "{word}");
+    let latex = export(PRICES, &ExportFormat::Latex, "main.tex");
+    assert!(latex.contains("Soup \\dotfill{} £5"), "{latex}");
+    assert!(latex.contains("Fish \\dotfill{} £9"), "{latex}");
+    let page = export(PRICES, &ExportFormat::Html, "");
+    assert_eq!(page.matches("border-bottom: 0.1em dotted").count(), 2);
+    assert!(!page.contains("data-gap"), "{page}");
+    let deck = format!("= Menu\n\n{PRICES}");
+    let slide = export(&deck, &ExportFormat::Pptx, "ppt/slides/slide1.xml");
+    assert!(slide.contains("....."), "{slide}");
 }
 
 #[test]

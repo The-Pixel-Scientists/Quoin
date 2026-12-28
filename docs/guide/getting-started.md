@@ -60,12 +60,20 @@ they will in the finished document.
   the next question and its number. For an answer in words, press Ctrl+K and type
   `lines`: **Lines to write on** puts as many as you ask for under the question. A single
   one goes after the words on the line, as in "Name:". They go up to the side of the
-  page, also in Word, LaTeX and web pages.
+  page, also in Word, LaTeX and web pages. What you type after them goes on a line of its
+  own below.
+- For a drawing or a longer answer, press Ctrl+K, type `empty box` and choose **An empty
+  box to draw or write in**. Say how high it is, in centimetres. It is as wide as the
+  writing. To change its height, delete the box and add another.
 - For words at both sides of a line, such as a job and its dates in a CV, or a question
   and its marks, write the first ones, press Ctrl+K, type `right` and choose **Put the
   rest of the line at the right**. What comes next is at the right of the line. For words
   that are there already, select the ones to move first. Do it twice in one line for some
   at the left, in the middle and at the right. Backspace takes it away.
+- For dots between a dish and its price, or a name and a page number, press Ctrl+K after
+  the first words, type `dots` and choose **Fill the line with dots**. What comes next is
+  at the right. With several lines selected that have something at the right already, all
+  of them get dots. Choose it again to take them away.
 - To line words up under each other, such as the times of a programme and what happens
   then, press Tab between them. What follows starts at the next of a row of places
   half an inch apart, as in Word, and **Pages** shows exactly where. Press Tab again for
@@ -336,6 +344,10 @@ line, and what a screen reader reads the document in. In Arabic, Hebrew, Persian
 
 Long words are broken with a hyphen at the ends of lines when both edges line up. The
 box under that one breaks them without it, or never.
+
+**Colour of the headings** is for all of them and the title. Choose one from the list, or
+**Another colour** for one of your own, such as `#a32020`. Word, slides, web pages and LaTeX
+files have it too, though LaTeX leaves the title black.
 
 **Colour of the page** makes it another than white, such as cream for people who find
 black on white hard to read. Pages, PDF, web pages and LaTeX files have it. Word shows it

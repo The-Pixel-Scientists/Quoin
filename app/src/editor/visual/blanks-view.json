@@ -647,13 +647,93 @@
             "start": 432
           },
           "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 455,
+        "start": 432
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 457,
+        "start": 455
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 466,
+            "start": 457
+          },
+          "text": "Draw it: ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 468,
+            "start": 466
+          },
+          "type": "linebreak"
+        },
+        {
+          "args": [
+            {
+              "name": "width",
+              "range": {
+                "end": 483,
+                "start": 480
+              },
+              "source": "1fr",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 496,
+                "start": 493
+              },
+              "source": "4cm",
+              "type": "value"
+            },
+            {
+              "name": "stroke",
+              "range": {
+                "end": 511,
+                "start": 506
+              },
+              "source": "0.5pt",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 512,
+            "start": 468
+          },
+          "type": "call"
         },
         {
           "exact": false,
           "marks": [],
           "range": {
-            "end": 456,
-            "start": 455
+            "end": 513,
+            "start": 512
           },
           "text": " ",
           "type": "text"
@@ -663,8 +743,8 @@
         "type": "paragraph"
       },
       "range": {
-        "end": 456,
-        "start": 432
+        "end": 513,
+        "start": 457
       }
     }
   ],
@@ -674,9 +754,9 @@
     "headings": []
   },
   "counts": {
-    "blocks": 7,
-    "characters": 64,
-    "words": 15
+    "blocks": 8,
+    "characters": 72,
+    "words": 17
   },
   "running": {
     "footer": "",
@@ -688,7 +768,7 @@
     "top": false
   },
   "settings": {},
-  "source": "Name: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) Date: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n\n+ Why? \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n+ Compare\n\n  #table(columns: 2, [A], [B])\n+ Run\n\n  ```sh\n  quoin --version\n  ```\n\n  and wait\n+ In #table(columns: 1, [C]) words\n+ Box #box(width: 1fr, stroke: (bottom: 1pt), [x])\n\n#table(columns: 1, [D])\n",
+  "source": "Name: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) Date: #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n\n+ Why? \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt)) \\ #box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))\n+ Compare\n\n  #table(columns: 2, [A], [B])\n+ Run\n\n  ```sh\n  quoin --version\n  ```\n\n  and wait\n+ In #table(columns: 1, [C]) words\n+ Box #box(width: 1fr, stroke: (bottom: 1pt), [x])\n\n#table(columns: 1, [D])\n\nDraw it: \\ #box(width: 1fr, height: 4cm, stroke: 0.5pt)\n",
   "styles": {
     "character": [],
     "paragraph": []

@@ -47,6 +47,9 @@ pub struct DocSettings {
     pub font_by_hand: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub heading_font_by_hand: bool,
+    /// The colour of every heading and of the title, as Typst has it (#486).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading_fill: Option<String>,
     /// The space between lines, and between paragraphs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leading: Option<String>,
@@ -141,6 +144,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("heading", "numbering"),
     ("text", "font"),
     (HEADING_TEXT, "font"),
+    (HEADING_TEXT, "fill"),
     ("par", "leading"),
     ("par", "spacing"),
     ("par", "first-line-indent"),
@@ -399,6 +403,9 @@ impl Document {
                         d.heading_font_by_hand |=
                             d.heading_font.is_none() && first_font(raw).is_none();
                         (&mut d.heading_font, first_font(raw))
+                    }
+                    (HEADING_TEXT, "fill") if rule.leading => {
+                        (&mut d.heading_fill, Some(raw.to_string()))
                     }
                     ("par", "leading") if rule.leading => (&mut d.leading, Some(raw.to_string())),
                     ("par", "spacing") if rule.leading => (&mut d.spacing, Some(raw.to_string())),

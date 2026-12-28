@@ -23,6 +23,8 @@ pub(crate) const DEFAULT: &str = "Libertinus Serif";
 pub(crate) struct Look {
     font: Option<String>,
     heading_font: Option<String>,
+    /// The colour of the headings that the document asks for, as six digits.
+    heading_fill: Option<String>,
     /// In points.
     size: Option<f64>,
     /// From one line to the next, in ems.
@@ -170,6 +172,15 @@ impl Look {
         self.heading_font.as_deref()
     }
 
+    /// The colour of the headings of `part`, as six digits, where they have
+    /// one of their own.
+    pub(crate) fn heading_colour(&self, part: Part) -> Option<String> {
+        match self.letters(part) {
+            Some(letters) => letters.colour.map(|c| c.digits()),
+            None => self.heading_fill.clone(),
+        }
+    }
+
     pub(crate) fn letters(&self, part: Part) -> Option<Letters> {
         self.dress.as_ref()?.letters(part)
     }
@@ -198,6 +209,7 @@ impl Look {
         Self {
             font: name(s.font),
             heading_font: name(s.heading_font),
+            heading_fill: s.heading_fill.as_deref().and_then(digits),
             size: number(size, "pt"),
             line: s_leading.map(|l| l + LETTERS),
             indent: s.indent.and_then(first_line).map(|ems| {
@@ -337,7 +349,11 @@ impl Look {
             None => return line,
         };
         let Some(letters) = self.letters(part) else {
-            return line;
+            let heading = matches!(part, Part::Title | Part::Heading(_));
+            return match self.heading_colour(part).filter(|_| heading) {
+                Some(c) => line.replacen("<w:sz ", &format!("<w:color w:val=\"{c}\"/><w:sz "), 1),
+                None => line,
+            };
         };
         if part == Part::Words {
             // Its font and size are there already.
@@ -413,9 +429,8 @@ impl Look {
                 "\\ifPDFTeX\\else\\IfFontExistsTF{{{f}}}{{\\setmainfont{{{f}}}}}{{}}\\fi"
             );
         }
-        let colour = self.letters(Part::Heading(1)).and_then(|l| l.colour);
-        let colour = colour.map(|c| {
-            let digits = c.digits();
+        let colour = self.heading_colour(Part::Heading(1));
+        let colour = colour.map(|digits| {
             let _ = writeln!(out, "\\definecolor{{headings}}{{HTML}}{{{digits}}}");
             "\\color{headings}"
         });

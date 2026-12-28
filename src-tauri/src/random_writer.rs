@@ -597,7 +597,15 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             keeps = true;
         }
         if dice.upto(20) == 0 {
+            edits = vec![Edit::InsertEmptyBox { at, high: 4.0 }];
+            keeps = true;
+        }
+        if dice.upto(20) == 0 {
             edits = vec![Edit::InsertToRight { at }];
+            keeps = true;
+        }
+        if dice.upto(20) == 0 {
+            edits = vec![Edit::Dots { from: at, to: at }];
             keeps = true;
         }
         if dice.upto(20) == 0 {

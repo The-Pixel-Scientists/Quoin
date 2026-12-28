@@ -126,6 +126,18 @@ fn words_at_both_sides_of_a_line_stay_there() {
 }
 
 #[test]
+fn dots_before_a_price_stay_there() {
+    // #485.
+    let dots = "#box(width: 1fr, repeat(gap: 0.2em)[.])";
+    let text = format!(
+        "Soup {dots} £5\n\n- *Fish* {dots} £9\n- Pie \\ with chips {dots} £8\n\nTea #h(1fr) £2"
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert_eq!(words(&by_way_of(&format, &text)), text);
+    }
+}
+
+#[test]
 fn citations_are_still_citations() {
     let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);
@@ -450,6 +462,19 @@ fn empty_space_is_as_high_as_it_was() {
 }
 
 #[test]
+fn an_empty_box_to_draw_in_comes_back() {
+    // #483.
+    let words = "+ Draw it: \\ #box(width: 1fr, height: 4cm, stroke: 0.5pt)\n+ And this.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, words).main;
+        assert!(
+            main.ends_with(&format!("\n\n{words}")),
+            "{format:?}\n{main}"
+        );
+    }
+}
+
+#[test]
 fn a_page_in_the_middle_comes_back_with_its_title() {
     // #478.
     let rule = "#show title: set align(center)\n";
@@ -588,6 +613,18 @@ fn a_colour_for_the_pages_and_whole_words_come_back() {
             "{format:?} {made}"
         );
         assert!(made.contains(", hyphenate: false)"), "{format:?} {made}");
+    }
+}
+
+#[test]
+fn the_colour_of_the_headings_comes_back() {
+    // Issue #486.
+    let rule = "#show selector(heading).or(title): set text(fill: rgb(\"#1d5fa8\"))";
+    let text = format!("{rule}\n\n#title[Menu]\n\n= Starters\n\nSoup.\n\n== Hot\n\nTea.\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, &text).main.to_lowercase();
+        assert!(made.contains(rule), "{format:?} {made}");
+        assert!(made.contains("\n= starters\n"), "{format:?} {made}");
     }
 }
 
