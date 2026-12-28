@@ -26,9 +26,13 @@ impl Document {
         if first > last || last >= self.blocks().len() {
             return Err(EditError::OutOfBounds);
         }
+        let (first, last) = self.whole_groups(first, last);
         let moving = self.with_comments(self.with_items_under(first..last + 1));
         if self.blocks()[moving.clone()].iter().any(|b| self.stays(b)) {
             return Err(EditError::Locked);
+        }
+        if self.trimmed(moving.clone()).is_empty() {
+            return Err(EditError::WrongKind);
         }
         let other = if up {
             self.unit_before(&moving)
@@ -282,6 +286,10 @@ impl Document {
         }
         if self.is_item(p) {
             p = self.rest_of_list(p, false);
+        } else if self.goes_round(run)
+            && let Some((group, false)) = self.group_end(p)
+        {
+            p = self.block_index(group.open.start)?;
         }
         Some(from(p))
     }
@@ -304,9 +312,21 @@ impl Document {
         }
         let last = match self.is_item(n) {
             true => self.rest_of_list(n, true),
-            false => n,
+            false => match self.group_end(n) {
+                Some((group, true)) if self.goes_round(run) => {
+                    self.block_index(group.close.start)?
+                }
+                _ => n,
+            },
         };
         Some(to(last + 1))
+    }
+
+    /// Whether `run` goes past a box and not into it, as another box does, and
+    /// a page break, which Typst refuses in one.
+    fn goes_round(&self, run: &Run) -> bool {
+        let mut all = run.clone();
+        all.any(|i| self.group_end(i).is_some() || self.is_page_break(i) || self.turn(i).is_some())
     }
 
     /// `run` without the empty lines at its ends.

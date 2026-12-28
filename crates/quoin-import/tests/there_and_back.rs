@@ -14,6 +14,8 @@ const WORKS: &str = "@book{vale2019,\n  author = {Vale, Rosa and Okoro, Ngozi},\
 
 const STYLES: &str = "#let hanging-indent(body) = block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() })\n";
 
+const NOTE: &str = "#let note(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#eaf2fb\"), stroke: (left: 2pt + rgb(\"#0b62c4\")), body)\n";
+
 fn there_and_back(text: &str) -> Imported {
     by_way_of(&ExportFormat::Docx, text)
 }
@@ -22,7 +24,7 @@ fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
-    folder.write("quoin-styles.typ", STYLES.as_bytes());
+    folder.write("quoin-styles.typ", [STYLES, NOTE].concat().as_bytes());
     let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>";
     folder.write("a.svg", picture.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
@@ -521,5 +523,45 @@ fn pages_that_count_from_the_start_again_still_do() {
         assert_eq!(self::words(&imported), words);
         let set = imported.main.lines().find(|l| l.starts_with("#set page("));
         assert!(set.unwrap().contains("numbering: \"i\""), "{set:?}");
+    }
+}
+
+#[test]
+fn a_box_round_several_blocks_is_still_round_them() {
+    let words = "= Plan\n\n#note[\n\n== What we need\n\nBring *all* of this:\n\n- boots\n- a torch\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [Ada], [4],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\n]\n\nSee #ref(<fig-boats>).\n\n#note[One paragraph.]\n\nLast words.\n";
+    let text = format!("#import \"/quoin-styles.typ\": note\n\n{words}");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let at = imported.main.find("= Plan").unwrap();
+        // Word has nowhere for the name.
+        let name = match format {
+            ExportFormat::Docx => "#boxed[",
+            _ => "#note[",
+        };
+        let words = words.replace("#note[", name);
+        assert_eq!(imported.main[at..], *words, "{format:?}");
+        let look = NOTE.split_once('=').unwrap().1;
+        let styles = common::styles(&imported);
+        assert!(styles.contains(look), "{format:?}: {styles}");
+    }
+}
+
+#[test]
+fn what_is_kept_on_one_page_still_is() {
+    let words = "= Quiz\n\n#block(breakable: false)[\n\nWhich tide is lowest?\n\n+ Neap\n+ Spring\n\n#note[\n\n- One\n\nTwo.\n\n]\n\nThe answer is on page 9.\n\n]\n\n#block(breakable: false)[\n\nAnother.\n\n#table(\n  columns: (1fr, 1fr),\n  [Ada], [4],\n)\n\n]\n\nLast words.\n";
+    let text = format!("#import \"/quoin-styles.typ\": note\n\n{words}");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let at = imported.main.find("= Quiz").unwrap();
+        let name = match format {
+            ExportFormat::Docx => "#boxed[",
+            _ => "#note[",
+        };
+        assert_eq!(
+            imported.main[at..],
+            *words.replace("#note[", name),
+            "{format:?}"
+        );
+        assert!(imported.main.contains(quoin_source::TOGETHER_FITS));
     }
 }

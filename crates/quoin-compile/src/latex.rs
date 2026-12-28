@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use quoin_source::NextPage;
+use quoin_source::{NextPage, StyleLook};
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -189,6 +189,14 @@ struct Writer<'a> {
     for_index: String,
     /// Inside the document's title, whose footnotes are LaTeX's thanks.
     in_title: bool,
+    /// Each style of the document's own that is round something, with the
+    /// environment that draws it (#454).
+    own_boxes: Vec<(String, String)>,
+    /// In one of those, which takes nothing that floats.
+    in_own_box: bool,
+    /// Whether this is kept on one page (issue #455), where nothing floats.
+    kept: bool,
+    keeps: bool,
     /// In words set in the middle or to one side, where nothing lines up.
     to_a_side: bool,
     /// Inside a figure, a table or underlined words, which lose footnotes:
@@ -206,6 +214,24 @@ struct Writer<'a> {
 
 /// Has what follows start at the next stop, with the package `tabto`.
 const TO_STOP: &str = "\\tab{}";
+/// Keeps what is in it on one page, by starting the next where it would not
+/// fit on this one. What is higher than a page goes on over the pages.
+const ONE_PAGE: &str = r"\newsavebox{\onepagebox}
+\newlength{\onepageheight}
+\newlength{\onepagedepth}
+\newenvironment{onepage}{\par\setbox\onepagebox=\vbox\bgroup}{\par\egroup
+  \onepagedepth=\dp\onepagebox
+  \onepageheight=\dimexpr\ht\onepagebox+\dp\onepagebox+\baselineskip\relax
+  \penalty0
+  \ifdim\onepageheight<\textheight
+    \ifdim\onepageheight>\dimexpr\pagegoal-\pagetotal\relax\newpage\fi
+  \fi
+  \ifdim\prevdepth>-1000pt
+    \vskip\dimexpr\baselineskip-\prevdepth-\ht\strutbox+\parskip\relax
+  \fi
+  \unvbox\onepagebox
+  \prevdepth=\onepagedepth}
+";
 
 /// The paragraphs in `el`, or all of it where it has none.
 fn lines_of(el: &HtmlElement) -> Vec<&HtmlElement> {
@@ -626,10 +652,13 @@ impl<'a> Writer<'a> {
         });
         let across = if across::is(el) { "*" } else { "" };
         // LaTeX puts none inside another, or in a table.
-        let inside = self.in_figure || self.in_cell;
+        let inside = self.in_figure || self.in_cell || self.in_own_box || self.kept;
+        let middle = inside && !(self.in_figure || self.in_cell);
         let floating = std::mem::replace(&mut self.floating, true);
         let outside = std::mem::replace(&mut self.in_figure, true);
-        if !inside {
+        if middle {
+            self.out.push_str("\\begin{center}\n");
+        } else if !inside {
             // One across both columns goes at the top or on a page of its own.
             let places = if across.is_empty() { "htbp" } else { "tbp" };
             let _ = writeln!(
@@ -689,7 +718,9 @@ impl<'a> Writer<'a> {
         }
         let trimmed = self.out.trim_end().len();
         self.out.truncate(trimmed);
-        if !inside {
+        if middle {
+            self.out.push_str("\n\\end{center}");
+        } else if !inside {
             let _ = write!(self.out, "\n\\end{{{float}{across}}}");
         }
         self.in_figure = outside;
@@ -698,10 +729,63 @@ impl<'a> Writer<'a> {
         self.figure_alt = None;
     }
 
+    /// What a style of the document's own puts a colour behind, or a line
+    /// down the side of.
+    fn own_box(&mut self, el: &HtmlElement, name: &str, look: &StyleLook) {
+        // `boxed` alone is the maths command.
+        let env = match name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            true => format!("{name}-box"),
+            false => {
+                let known = self.own_boxes.iter().position(|(n, _)| n == name);
+                format!("own-box-{}", known.unwrap_or(self.own_boxes.len()) + 1)
+            }
+        };
+        if !self.own_boxes.iter().any(|(n, _)| n == name) {
+            let hex = |c: &str| c.trim_start_matches('#').to_uppercase();
+            let mut drawn = String::new();
+            let mut say = String::from(
+                "enhanced, breakable, frame hidden, sharp corners, boxrule=0pt, boxsep=0pt, left=8pt, right=8pt, top=8pt, bottom=8pt, before skip=0.8\\baselineskip, after skip=0.8\\baselineskip, parbox=false",
+            );
+            match &look.fill {
+                Some(fill) => {
+                    let _ = writeln!(drawn, "\\definecolor{{{env}}}{{HTML}}{{{}}}", hex(fill));
+                    let _ = write!(say, ", colback={env}");
+                }
+                None => say.push_str(", opacityback=0"),
+            }
+            if let Some(bar) = &look.bar {
+                let _ = writeln!(drawn, "\\definecolor{{{env}-line}}{{HTML}}{{{}}}", hex(bar));
+                let _ = write!(say, ", borderline west={{2pt}}{{0pt}}{{{env}-line}}");
+            }
+            if let Some(cm) = look.indent {
+                let _ = write!(say, ", left skip={cm}cm");
+            }
+            let _ = writeln!(drawn, "\\newtcolorbox{{{env}}}{{{say}}}");
+            self.own_boxes.push((name.to_owned(), drawn));
+        }
+        self.paragraph_break();
+        self.anchor(attr(el, "id"));
+        let _ = writeln!(self.out, "\\begin{{{env}}}");
+        let floating = std::mem::replace(&mut self.floating, true);
+        self.in_own_box = true;
+        let hang = std::mem::replace(&mut self.hang, own_styles::hang(el));
+        if self.hang.is_some() && !contains(el, "p") {
+            self.start_hanging();
+        }
+        self.children(el);
+        self.hang = hang;
+        self.in_own_box = false;
+        let trimmed = self.out.trim_end().len();
+        self.out.truncate(trimmed);
+        let _ = write!(self.out, "\n\\end{{{env}}}");
+        self.land(floating, "\n");
+        self.paragraph_break();
+    }
+
     /// Pictures next to each other, `columns` in a row, all in one float:
     /// LaTeX would let two of them go to different pages.
     fn beside(&mut self, el: &HtmlElement, columns: usize) {
-        let inside = self.in_figure || self.in_cell;
+        let inside = self.in_figure || self.in_cell || self.in_own_box || self.kept;
         self.paragraph_break();
         let floating = std::mem::replace(&mut self.floating, true);
         let outside = std::mem::replace(&mut self.in_figure, true);
@@ -1095,6 +1179,29 @@ impl<'a> Writer<'a> {
                 let trimmed = self.out.trim_end().len();
                 self.out.truncate(trimmed);
                 let _ = write!(self.out, "\n\\end{{{env}}}");
+                self.paragraph_break();
+            }
+            "div"
+                if let Some((name, look)) = own_styles::drawn(el)
+                    && !(self.in_own_box || self.in_cell || self.in_figure) =>
+            {
+                self.own_box(el, name, &look);
+            }
+            "div"
+                if rules::is_kept(el)
+                    && !(self.kept || self.in_own_box || self.in_cell || self.in_figure) =>
+            {
+                self.paragraph_break();
+                self.anchor(id);
+                self.out.push_str("\\begin{onepage}\n");
+                let floating = std::mem::replace(&mut self.floating, true);
+                (self.kept, self.keeps) = (true, true);
+                self.children(el);
+                self.kept = false;
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                self.out.push_str("\n\\end{onepage}");
+                self.land(floating, "\n");
                 self.paragraph_break();
             }
             "div" if let Some(cm) = own_styles::hang(el) => {
@@ -1717,6 +1824,15 @@ impl<'a> Writer<'a> {
         ] {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
+            }
+        }
+        if self.keeps {
+            tex.push_str(ONE_PAGE);
+        }
+        if !self.own_boxes.is_empty() {
+            tex.push_str("\\usepackage[skins,breakable]{tcolorbox}\n");
+            for (_, drawn) in &self.own_boxes {
+                tex.push_str(drawn);
             }
         }
         if self.out.contains(TO_STOP) {

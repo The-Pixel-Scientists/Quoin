@@ -12,11 +12,11 @@
 //! the document, its styles and settings, list numbering, footnotes, links
 //! and pictures.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use quoin_source::{NextPage, Running};
+use quoin_source::{NextPage, Running, StyleLook};
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -99,6 +99,7 @@ pub(crate) fn docx(
         closed: None,
         caption_below: false,
         keep: false,
+        kept: false,
         ended: None,
         paper,
         bookmarks: bookmark_names(&found.targets),
@@ -134,6 +135,8 @@ pub(crate) fn docx(
         pre: false,
         pending_style: None,
         own: None,
+        in_box: false,
+        boxes: BTreeSet::new(),
         look,
         side: None,
         pictures: 0,
@@ -429,6 +432,8 @@ pub(crate) struct Writer<'a> {
     caption_below: bool,
     /// Whether paragraphs stay on the page of the one after them.
     keep: bool,
+    /// Whether all of it is to be on one page (issue #455).
+    kept: bool,
     /// The end of the body when the last paragraph was written, where that
     /// paragraph starts, and where its settings end if it has any.
     ended: Option<(usize, usize, Option<usize>)>,
@@ -456,6 +461,10 @@ pub(crate) struct Writer<'a> {
     pending_style: Option<&'static str>,
     /// The document's own style that paragraphs started here are in.
     own: Option<usize>,
+    /// Whether they are in a box that the style is round (#454).
+    in_box: bool,
+    /// The styles that are so, and have letters of their own.
+    boxes: BTreeSet<usize>,
     look: &'a Look,
     /// The side the paragraphs started here are set to.
     side: Option<&'static str>,
@@ -600,9 +609,13 @@ impl Writer<'_> {
         let start = self.body.len();
         let mut settings = None;
         self.body.push_str("<w:p>");
-        let own = p.own.map(|i| own_styles::word_id(&self.look.own[i].name));
+        let own = p.own.map(|i| match self.in_box {
+            true => own_styles::word_id_within(&self.look.own[i].name),
+            false => own_styles::word_id(&self.look.own[i].name),
+        });
         let named = p.style.map(str::to_owned).or(own);
-        let keep = self.keep && !self.in_note;
+        let kept = self.kept && !self.in_note;
+        let keep = self.keep && !self.in_note || kept;
         let on_top = std::mem::take(&mut self.on_top);
         p.end_line();
         // A line with fewer gaps than another goes past the stops in between.
@@ -626,7 +639,10 @@ impl Writer<'_> {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
             }
             if keep {
-                self.body.push_str("<w:keepNext/>");
+                self.body.push_str(KEEP);
+            }
+            if kept {
+                self.body.push_str("<w:keepLines/>");
             }
             if p.new_page {
                 self.body.push_str("<w:pageBreakBefore/>");
@@ -683,6 +699,26 @@ impl Writer<'_> {
         self.body.push_str(&p.xml);
         self.body.push_str("</w:p>");
         self.ended = Some((self.body.len(), start, settings));
+    }
+
+    /// Has the last paragraph written since `start`, or the last row when
+    /// that is a table's, go on another page than what comes next.
+    fn let_go(&mut self, start: usize) {
+        let row = self.body[start..].rfind("<w:tr>");
+        let last = match (self.ended, row) {
+            (Some((end, last, _)), _) if end == self.body.len() => last,
+            (_, Some(row)) => start + row,
+            _ => return,
+        };
+        let without = self.body[last..].replace(KEEP, "");
+        let gone = self.body.len() - last - without.len();
+        self.body.replace_range(last.., &without);
+        if let Some((end, _, settings)) = &mut self.ended {
+            *end -= gone;
+            if let Some(settings) = settings {
+                *settings -= gone;
+            }
+        }
     }
 
     /// Between the margins of the page, or across a column, in twentieths of
@@ -1241,10 +1277,26 @@ impl Writer<'_> {
             }
             "div" if own_styles::of(el, &self.look.own).is_some() => {
                 self.finish_paragraph();
-                let before = std::mem::replace(&mut self.own, own_styles::of(el, &self.look.own));
-                self.children(el);
+                let own = own_styles::of(el, &self.look.own);
+                let round = own.and_then(|i| own_styles::round(el, &self.look.own[i]));
+                let before = std::mem::replace(&mut self.own, own);
+                match round.filter(|_| !self.in_box) {
+                    Some(look) => self.boxed(el, look),
+                    None => self.children(el),
+                }
                 self.finish_paragraph();
                 self.own = before;
+            }
+            "div" if rules::is_kept(el) => {
+                self.finish_paragraph();
+                let start = self.body.len();
+                let outside = std::mem::replace(&mut self.kept, true);
+                self.children(el);
+                self.finish_paragraph();
+                self.kept = outside;
+                if !outside {
+                    self.let_go(start);
+                }
             }
             "div" if index::is_index(el) => {
                 if !self.index(el) {
@@ -1989,7 +2041,64 @@ impl Writer<'_> {
         }
         self.room = outside;
         self.body.push_str("</w:tr></w:tbl>");
-        self.body.push_str(UNDER_PANEL);
+        self.under_panel();
+    }
+
+    /// Word needs a paragraph between two tables. This one is the gap between
+    /// two panels.
+    fn under_panel(&mut self) {
+        let keep = if self.kept { KEEP } else { "" };
+        let _ = write!(
+            self.body,
+            "<w:p><w:pPr>{keep}<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"exact\"/></w:pPr></w:p>"
+        );
+    }
+
+    /// What a style of the document's own is once round: a table of one cell,
+    /// with its colour behind and its line down the side.
+    fn boxed(&mut self, el: &HtmlElement, look: &StyleLook) {
+        let indent = look.indent.unwrap_or(0.0) / 2.54 * 1440.0;
+        let width = self.text_width().saturating_sub(indent as usize);
+        let _ = write!(
+            self.body,
+            "<w:tbl><w:tblPr><w:tblW w:w=\"{width}\" w:type=\"dxa\"/><w:tblInd w:w=\"{indent:.0}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"{width}\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/>"
+        );
+        if let Some(bar) = &look.bar {
+            let _ = write!(
+                self.body,
+                "<w:tcBorders><w:left w:val=\"single\" w:sz=\"16\" w:space=\"0\" w:color=\"{}\"/></w:tcBorders>",
+                own_styles::digits(bar)
+            );
+        }
+        if let Some(fill) = &look.fill {
+            let _ = write!(
+                self.body,
+                "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
+                own_styles::digits(fill)
+            );
+        }
+        let [side, top, bottom] = BOX_EDGES;
+        let _ = write!(
+            self.body,
+            "<w:tcMar><w:top w:w=\"{top}\" w:type=\"dxa\"/><w:left w:w=\"{side}\" w:type=\"dxa\"/><w:bottom w:w=\"{bottom}\" w:type=\"dxa\"/><w:right w:w=\"{side}\" w:type=\"dxa\"/></w:tcMar></w:tcPr>"
+        );
+        match own_styles::is_plain_within(look) {
+            true => self.own = None,
+            false => self.boxes.extend(self.own),
+        }
+        let outside = self.room.replace(width.saturating_sub(2 * side));
+        let start = self.body.len();
+        (self.on_top, self.in_box) = (true, true);
+        self.children(el);
+        self.finish_paragraph();
+        (self.on_top, self.in_box) = (false, false);
+        // A cell must end with a paragraph.
+        if self.body.len() == start || self.body.ends_with("</w:tbl>") {
+            self.under_panel();
+        }
+        self.room = outside;
+        self.body.push_str("</w:tc></w:tr></w:tbl>");
+        self.under_panel();
     }
 
     /// What the file says of itself.
@@ -2234,7 +2343,11 @@ impl Writer<'_> {
         put(
             "word/styles.xml",
             self.numbers
-                .in_styles(own_styles::in_word(&look.in_word(STYLES), &look.own))
+                .in_styles(own_styles::in_word(
+                    &look.in_word(STYLES),
+                    &look.own,
+                    &self.boxes,
+                ))
                 .replace("{language}", &language)
                 .replace("w:pos=\"9016\"", &format!("w:pos=\"{edge}\""))
                 .as_bytes(),
@@ -2373,9 +2486,10 @@ const ON_ONE_PAGE: usize = 30;
 /// The room beside, over and under the words in a panel, in twentieths of a
 /// point. A paragraph has some under it already.
 const PANEL_EDGES: [usize; 3] = [280, 220, 100];
-/// Word needs a paragraph between two tables. This one is the gap between
-/// two panels.
-const UNDER_PANEL: &str = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"exact\"/></w:pPr></w:p>";
+/// The same in a box, 8 points, less what Word leaves under its last paragraph.
+const BOX_EDGES: [usize; 3] = [160, 160, 60];
+/// Has a paragraph on the page that the next one starts on.
+const KEEP: &str = "<w:keepNext/>";
 /// The room Word leaves at each side of a cell, as the styles say.
 const CELL_EDGE: usize = 108;
 /// The least room a table's column has, in letters.

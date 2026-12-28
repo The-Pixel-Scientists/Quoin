@@ -42,6 +42,7 @@ pub mod frames;
 mod front;
 mod gaps;
 mod index;
+mod inside_out;
 mod labels;
 mod laid_out;
 mod latex;
@@ -1051,6 +1052,10 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
             .and_then(|mut document| {
                 links::sound(&mut document);
+                // Word reads a style by its name.
+                if !matches!(format, ExportFormat::Docx) {
+                    inside_out::settle(&mut document);
+                }
                 table_look::settle(&mut document);
                 turns::settle(&mut document);
                 numbers::settle(&mut document, || match drawn {

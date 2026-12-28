@@ -165,7 +165,11 @@ impl Document {
                 each
             })
         };
-        let blocks = self.blocks.iter().filter(|b| b.kind != BlockKind::Break);
+        // The ends of a box hold no words.
+        let blocks = self.blocks.iter().enumerate();
+        let blocks = blocks
+            .filter(|(i, b)| b.kind != BlockKind::Break && self.group_end(*i).is_none())
+            .map(|(_, b)| b);
         blocks
             .map(|b| {
                 let words = self.words_from(b)..b.range.end;
@@ -206,9 +210,8 @@ impl Document {
     /// that stands in a paragraph of its own.
     fn is_prose(&self, block: usize) -> bool {
         let range = &self.blocks[block].range;
-        let root = LinkedNode::new(self.syntax());
-        let mut calls = root
-            .children()
+        let mut calls = self
+            .tops()
             .filter(|n| range.start <= n.range().start && n.range().end <= range.end)
             .filter(|n| n.kind() == SyntaxKind::FuncCall);
         !self.plain_text(range.clone()).trim().is_empty() && !calls.any(|call| stands_apart(&call))

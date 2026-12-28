@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES,
-    NextPage, STYLES_FILE, TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
+    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, Config, Document, INDEX_FILE, ITEMS, KEPT,
+    LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER, TOGETHER_FITS, UNNUMBERED,
+    unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -75,6 +76,10 @@ pub fn write(doc: &Doc) -> String {
     // new document of Quoin's own.
     out.push_str(LOOKS);
     out.push_str(LONG_TABLES);
+    let kept = |b: &Block| matches!(b, Block::Boxed(name, _) if name == TOGETHER);
+    if doc.blocks.iter().any(kept) {
+        out.push_str(TOGETHER_FITS);
+    }
     let mut paragraphs = Vec::new();
     if let Some(ems) = doc.indent.filter(|e| (0.1..10.0).contains(e)) {
         // No more between them than between lines, which is Typst's own.
@@ -248,7 +253,9 @@ fn numberless<'a>(blocks: &'a [Block], out: &mut BTreeSet<&'a str>) {
             } if !body.is_empty() => {
                 out.insert(label.as_deref().unwrap_or(UNNUMBERED));
             }
-            Block::Quote(inner) | Block::Aligned(_, inner) => numberless(inner, out),
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
+                numberless(inner, out)
+            }
             Block::List { items, .. } => items.iter().for_each(|i| numberless(i, out)),
             Block::Terms(items) => items.iter().for_each(|(_, m)| numberless(m, out)),
             Block::Table(t) => {
@@ -532,6 +539,11 @@ fn block(b: &Block) -> String {
                 format!("#{style}[{body}]")
             }
         }
+        Block::Boxed(style, body) => match blocks(body) {
+            body if body.is_empty() => body,
+            body if style == TOGETHER => format!("#{KEPT}[\n\n{body}\n\n]"),
+            body => format!("#{style}[\n\n{body}\n\n]"),
+        },
         Block::Aligned(align, body) => {
             let body = blocks(body);
             let side = match align {

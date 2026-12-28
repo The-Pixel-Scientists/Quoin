@@ -71,6 +71,10 @@ pub fn check(imported: &Imported) {
 
     let mut config = Config::default();
     config.add_own_styles(&styles(imported));
+    let names = config.own_styles.iter().map(|s| s.name.as_str());
+    let starts: Vec<String> = (names.chain([quoin_source::KEPT]))
+        .map(|name| format!("#{name}["))
+        .collect();
     let doc = Document::open(imported.main.as_str(), config);
     // Pages that count from the start again have a dialog of their own.
     let restarts = doc.restarts();
@@ -84,6 +88,9 @@ pub fn check(imported: &Imported) {
         .into_iter()
         .filter(|t| {
             !t.starts_with("#set ")
+                // The ends of a box, which the editor draws.
+                && *t != "]"
+                && !starts.iter().any(|start| start == t)
                 && !t.starts_with("#import ")
                 && !again(t)
                 && !t.starts_with("#show selector(heading).or(title): set ")
@@ -92,6 +99,7 @@ pub fn check(imported: &Imported) {
                 && *t != quoin_source::TITLE_ACROSS.trim_end()
                 && !t.starts_with("#show math.equation")
                 && *t != quoin_source::LONG_TABLES.trim_end()
+                && *t != quoin_source::TOGETHER_FITS.trim_end()
                 && *t != quoin_source::CHAPTERS.trim_end()
                 && !quoin_source::ITEMS.lines().any(|rule| rule == *t)
                 && !(t.starts_with("#show <") && t.ends_with(">: set heading(numbering: none)"))

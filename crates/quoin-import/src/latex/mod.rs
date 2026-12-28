@@ -8,6 +8,7 @@
 //! read as a text of its own. References are settled at the end, when
 //! everything they can point at is known.
 
+mod boxed;
 mod cite;
 pub(crate) mod names;
 mod parts;
@@ -17,7 +18,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, NextPage, Restart, Running, Side, TO_RIGHT};
+use quoin_source::{BLANK, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -28,16 +29,14 @@ use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
     Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
-    index_mark, named, own_name, plain, settle_gaps,
+    index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::tex_math;
 use crate::works::Works;
 
-use names::{
-    ACCENTS, BEFORE_REFERENCE, COLOURS, HEADINGS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup,
-};
+use names::{ACCENTS, BEFORE_REFERENCE, HEADINGS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup};
 use parts::Part;
 use source::{END, Files, Input, label_form, settings, short_label, split};
 
@@ -76,6 +75,7 @@ pub fn read(
         counts: HashMap::new(),
         note_marks: Vec::new(),
         colours: HashMap::new(),
+        boxes: boxed::Said::default(),
         picture_folders: vec![String::new()],
         out: Vec::new(),
         line: Vec::new(),
@@ -187,6 +187,7 @@ struct Reader<'a> {
     /// when that came apart from the mark.
     note_marks: Vec<(Option<u64>, Option<Vec<Block>>)>,
     colours: HashMap<String, String>,
+    boxes: boxed::Said,
     picture_folders: Vec<String>,
     out: Vec<Block>,
     /// The paragraph so far.
@@ -629,7 +630,7 @@ impl Reader<'_> {
             self.input.push(&text);
             return;
         }
-        if self.define(name) || self.set_up(name) || self.reference(name) {
+        if self.define(name) || self.define_box(name) || self.set_up(name) || self.reference(name) {
             return;
         }
         if let Some(symbol) = lookup(SYMBOLS, name) {
@@ -1876,12 +1877,8 @@ impl Reader<'_> {
         if let Some(model) = model {
             return colour(&model, &name);
         }
-        // `blue!60!black` is mostly blue.
-        let name = name.split('!').next().unwrap_or_default().trim();
-        self.colours
-            .get(name)
-            .cloned()
-            .or_else(|| lookup(COLOURS, name).map(str::to_string))
+        // Plain words need no colour.
+        (name.trim() != "black").then(|| self.mixed(&name))?
     }
 
     fn verb(&mut self, name: &str) {
@@ -2021,6 +2018,17 @@ impl Reader<'_> {
             self.input = self.input.within(&text);
             return;
         }
+        // The first is what Quoin writes, and the second LaTeX's own.
+        if matches!(name, "onepage" | "samepage") {
+            let inside = self.input.environment(name);
+            self.end_paragraph();
+            self.passes = true;
+            let blocks = self.blocks(&inside);
+            if self.body {
+                self.out.push(Block::Boxed(TOGETHER.into(), blocks));
+            }
+            return;
+        }
         if let Some((start, end)) = self.environments.get(name).cloned() {
             let start = self.unfold(&start);
             let inside = self.input.environment(name);
@@ -2034,6 +2042,7 @@ impl Reader<'_> {
         let whole = name.trim_end_matches('*');
         let starred = whole != name;
         match whole {
+            _ if boxed::is_box(name) => self.boxed_blocks(name),
             "equation" | "align" | "gather" | "multline" | "eqnarray" | "flalign" | "alignat"
             | "displaymath" | "math" | "dmath" | "subequations" | "IEEEeqnarray" => {
                 if matches!(whole, "alignat" | "IEEEeqnarray") {
@@ -2114,6 +2123,12 @@ impl Reader<'_> {
             }
             "center" | "centering" | "flushright" | "flushleft" => {
                 let inside = self.input.environment(name);
+                if let Some(kind) = captioned_as(&inside) {
+                    let inside = inside.replace(&format!("\\captionof{{{kind}}}"), "\\caption");
+                    self.input
+                        .push(&format!("\\begin{{{kind}}}{inside}\\end{{{kind}}}"));
+                    return;
+                }
                 let align = match whole {
                     "flushright" => Align::Right,
                     "flushleft" => Align::Auto,
@@ -2214,7 +2229,6 @@ impl Reader<'_> {
                     "tablenotes",
                     "subfigure",
                     "subtable",
-                    "samepage",
                     "sloppypar",
                     "appendix",
                     "appendices",
@@ -2226,10 +2240,6 @@ impl Reader<'_> {
                     "singlespace",
                     "onehalfspace",
                     "doublespace",
-                    "framed",
-                    "mdframed",
-                    "tcolorbox",
-                    "shaded",
                     "columns",
                     "column",
                     "block",
@@ -2278,8 +2288,8 @@ impl Reader<'_> {
         let mut start = name;
         start.push(Inline::Text(format!(" {number}")));
         self.push(Inline::Marked(Mark::Strong, start));
+        let title = title.map(|t| self.runs(&t)).filter(|t| !t.is_empty());
         if let Some(title) = title {
-            let title = self.runs(&title);
             self.text(" (");
             title.into_iter().for_each(|r| self.push(r));
             self.text(")");
@@ -2908,7 +2918,7 @@ impl Reader<'_> {
     /// The first level a document uses is Typst's first.
     fn level_headings(&self, doc: &mut Doc) {
         if !self.numbers_headings {
-            for b in &mut doc.blocks {
+            for b in on_page_mut(&mut doc.blocks) {
                 if let Block::Heading { unnumbered, .. } = b {
                     *unnumbered = true;
                 }
@@ -2916,7 +2926,7 @@ impl Reader<'_> {
         }
         let (mut least, mut most) = (9, 0);
         let (mut numbered, mut starred) = (false, 0);
-        for b in &doc.blocks {
+        for b in on_page(&doc.blocks) {
             if let Block::Heading {
                 level, unnumbered, ..
             } = b
@@ -2927,7 +2937,7 @@ impl Reader<'_> {
                 starred += usize::from(*unnumbered);
             }
         }
-        for b in &mut doc.blocks {
+        for b in on_page_mut(&mut doc.blocks) {
             if let Block::Heading {
                 level, unnumbered, ..
             } = b
@@ -3392,7 +3402,7 @@ fn flatten(blocks: Vec<Block>) -> Vec<Inline> {
             Block::Math { typst, .. } => vec![Inline::Math(typst)],
             Block::Heading { body, .. } => body,
             Block::List { items, .. } => flatten(items.into_iter().flatten().collect()),
-            Block::Quote(inner) => flatten(inner),
+            Block::Quote(inner) | Block::Boxed(_, inner) => flatten(inner),
             _ => continue,
         };
         if !out.is_empty() {
@@ -3409,6 +3419,16 @@ fn add(marks: &mut Vec<Mark>, mark: Mark) {
         // The order Word import has them in, so that neighbours join.
         marks.sort_by_key(|m| *m == Mark::Strong);
     }
+}
+
+/// Which kind of float `inside` would be, when it has one caption that says
+/// so. In a box and the like nothing floats.
+fn captioned_as(inside: &str) -> Option<&'static str> {
+    let (_, after) = inside.split_once("\\captionof{")?;
+    let kind = ["figure", "table"]
+        .into_iter()
+        .find(|k| after.starts_with(&format!("{k}}}")))?;
+    (!after.contains("\\caption")).then_some(kind)
 }
 
 /// The name in `{\name}` or `\name`.

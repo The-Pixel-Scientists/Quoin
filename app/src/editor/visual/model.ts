@@ -79,6 +79,8 @@ export interface BlockView {
   promptLevel?: number;
   /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
   slot?: string;
+  /** One end of a box round several blocks, whose style is `style`: true where it starts (issue #454). */
+  boxStarts?: boolean;
   /** A heading that takes no number where others have one (issue #387). */
   unnumbered?: boolean;
   /** A heading written as a call, such as `#heading(numbering: none)[Notes]`, which Quoin can write as any other. */
@@ -507,7 +509,7 @@ export type Edit =
   | { op: 'putBeside'; block: number }
   | { op: 'changeRow'; from: number; to: number; change: RowChange }
   | { op: 'addLabel'; block: number; name: string; /** Where the figure starts, for one beside others. */ at?: number }
-  | { op: 'setParagraphStyle'; block: number; /** The last of several. */ last?: number; style: string | null; /** What is selected, which stays so. */ selected?: [number, number] }
+  | { op: 'setParagraphStyle'; block: number; /** The last of several. */ last?: number; style: string | null; /** What is selected, which stays so. */ selected?: [number, number]; /** Once round all of them, or off the box that `block` is in or an end of (issue #454). */ around?: true }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
   | { op: 'clearCharacterStyle'; at: number }
   | { op: 'insertData'; at: number; item: DataItem; caption?: string; alt?: string }
@@ -790,7 +792,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       attrs: { ...blockAttrs, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
-      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': (n.attrs['number'] as string | null) ?? undefined, 'data-depth': String(n.attrs['depth']), style: `margin-inline-start: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
+      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': (n.attrs['number'] as string | null) ?? undefined, 'data-depth': String(n.attrs['depth']), style: `--q-in: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
     },
     fixed: {
       group: 'block',
@@ -816,6 +818,21 @@ export const schema = new Schema({
         const high = n.attrs['high'] as string | null;
         const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
         return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string, ...(high ? { style: `height: ${high.endsWith('fr') ? '6em' : high}` } : {}) }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
+      },
+    },
+    // Where a box round several blocks starts, or ends (issue #454). What it
+    // holds is the blocks between the two.
+    edge: {
+      group: 'block',
+      atom: true,
+      selectable: true,
+      attrs: { ...blockAttrs, starts: { default: true }, style: { default: '' }, label: { default: '' } },
+      toDOM: (n) => {
+        const { starts, style, label } = n.attrs as { starts: boolean; style: string; label: string };
+        const kept = style === KEPT;
+        const said = kept ? `${starts ? 'What follows' : 'What comes before'} is kept on one page` : `${label}: ${starts ? 'the box starts here' : 'the box ends here'}`;
+        const title = kept ? 'The edge of what is kept on one page. To let it run over two, click here and press Delete.' : 'The edge of a box. To take the box off, click here and press Delete.';
+        return ['div', { class: `q-block q-edge ${starts ? 'q-edge-start' : 'q-edge-end'}`, 'data-box': style, contenteditable: 'false', role: 'separator', 'aria-label': said, title }, ...(starts ? [['span', { class: 'q-edge-label', 'aria-hidden': 'true' }, label]] : [])];
       },
     },
     // Where one of the template's slots starts (issue #30): its name, and
@@ -1089,7 +1106,9 @@ export interface BlockMap {
    */
   breakBefore?: SourceRange;
   /** A table of contents, a page break, a line or a chapter, which takes no words. */
-  piece?: Piece['name'] | 'chapter';
+  piece?: Piece['name'] | 'chapter' | 'box';
+  /** Where a box round several blocks starts or ends, with its style (issue #454). */
+  box?: { starts: boolean; style: string };
   /** It says who or what a quotation is from. */
   source?: true;
   /** The one empty line of an empty slot, which stays so there is somewhere to write. */
@@ -1739,6 +1758,17 @@ export interface Counted {
 /** Whether a block is in a list, which Tab nests. */
 export const isItem = (kind: BlockKind): boolean => ['list_item', 'tick_item', 'enum_item', 'term_item'].includes(kind.type);
 
+/** The first and last item of the list that `item` is in. */
+export function listRound(built: Built, item: BlockMap): [BlockMap, BlockMap] {
+  const { blocks } = built;
+  let first = blocks.indexOf(item);
+  let last = first;
+  const goesOn = (b: BlockMap | undefined) => b?.role === 'block' && isItem(b.kind);
+  while (goesOn(blocks[first - 1])) first -= 1;
+  while (goesOn(blocks[last + 1])) last += 1;
+  return [blocks[first]!, blocks[last]!];
+}
+
 /** What stands in front of an item, by which it is drawn. */
 const markerOf = (kind: BlockKind) => (kind.type === 'enum_item' ? 'enum' : kind.type === 'term_item' ? 'term' : kind.type === 'tick_item' ? (kind.done ? 'done' : 'tick') : 'bullet');
 
@@ -2063,6 +2093,14 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     if (slot) {
       nodes.push(schema.nodes['slot']!.create({ ...attrs, name: slot.name, label: slot.label, hint: slot.empty && slot.hint ? slot.hint : null, picture: slot.kind === 'picture' }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
+      pos += 1;
+      continue;
+    }
+    if (b.boxStarts !== undefined) {
+      const style = b.style ?? '';
+      const label = style === KEPT ? 'Kept on one page' : (view.styles?.paragraph.find((s) => s.name === style)?.label ?? style);
+      nodes.push(schema.nodes['edge']!.create({ ...attrs, starts: b.boxStarts, style, label }));
+      blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: 'box', box: { starts: b.boxStarts, style } });
       pos += 1;
       continue;
     }
@@ -2412,13 +2450,13 @@ export function describeLocked(source: string): string | undefined {
 }
 
 /**
- * The figure, frame, table of contents or page break that ends the document, by its index in the shell's
+ * The figure, frame, box, table of contents or page break that ends the document, by its index in the shell's
  * view. Nothing after it takes the cursor, so the keys and clicks that
  * would go there make a paragraph instead (issue #178).
  */
 export function lastFigure(doc: PMNode): number | null {
   const last = doc.lastChild;
-  return last && ['figure', 'pictures', 'frame', 'piece'].includes(last.type.name) ? (last.attrs['index'] as number) : null;
+  return last && ['figure', 'pictures', 'frame', 'piece', 'edge'].includes(last.type.name) ? (last.attrs['index'] as number) : null;
 }
 
 /** Is this position in the last thing of the document's last block: its caption, its last row of cells, or its only picture? */
@@ -2426,6 +2464,8 @@ export function inLastLine(built: Built, pm: number): boolean {
   const { doc } = built;
   const last = doc.lastChild;
   if (last?.type.name === 'piece') return pm >= doc.content.size - last.nodeSize;
+  // The last line in the box that ends it.
+  if (last?.type.name === 'edge') return pm >= doc.content.size - last.nodeSize - (doc.childCount > 1 ? doc.child(doc.childCount - 2).nodeSize : 0);
   if (!last?.lastChild) return false;
   const end = doc.content.size - 1;
   if (pm < end - last.lastChild.nodeSize) return false;
@@ -2433,6 +2473,39 @@ export function inLastLine(built: Built, pm: number): boolean {
   if (here?.role !== 'cell') return true;
   const cells = built.blocks.filter((b) => b.role === 'cell' && b.cell!.table.start === here.cell!.table.start);
   return here.cell!.row === cells.at(-1)!.cell!.row;
+}
+
+/** What the shell calls the style of blocks that are kept on one page, which is none of the document's (issue #455). */
+export const KEPT = 'block';
+
+/** The box round several blocks that this one is in, or an end of: its style, and the block it starts with (issue #454). With `kept`, what is kept on one page. */
+export function boxRound(built: Built, block: BlockMap, kept = false): { style: string; index: number } | null {
+  const open: BlockMap[] = [];
+  const counts = (b: BlockMap) => (b.box!.style === KEPT) === kept;
+  for (const b of built.blocks) {
+    if (b === block) {
+      if (b.box && counts(b)) return { style: b.box.style, index: b.index };
+      // From an end of the other kind, what is round that.
+      const round = open.findLast(counts);
+      return round ? { style: round.box!.style, index: round.index } : null;
+    }
+    if (b.box?.starts) open.push(b);
+    else if (b.box) open.pop();
+  }
+  return null;
+}
+
+/** Each block in a box round several, with the style of the box, in the order they come. */
+export function boxed(doc: PMNode): { from: number; to: number; style: string }[] {
+  const out: { from: number; to: number; style: string }[] = [];
+  const open: string[] = [];
+  doc.forEach((node, from) => {
+    if (node.type.name !== 'edge') {
+      if (open.length > 0) out.push({ from, to: from + node.nodeSize, style: open.at(-1)! });
+    } else if (node.attrs['starts']) open.push(node.attrs['style'] as string);
+    else open.pop();
+  });
+  return out;
 }
 
 /** The block a ProseMirror position is in. */

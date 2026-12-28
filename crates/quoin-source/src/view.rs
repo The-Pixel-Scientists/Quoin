@@ -42,6 +42,10 @@ pub struct BlockView {
     /// markers, `#slot("...")` (#30).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
+    /// For the two ends of a box round several blocks, whether this is the
+    /// first (#454). `style` says which style the box has.
+    #[serde(rename = "boxStarts", skip_serializing_if = "Option::is_none")]
+    pub box_starts: Option<bool>,
 }
 
 /// A block's kind, flattened for serialisation.
@@ -223,18 +227,7 @@ impl Document {
     pub fn view(&self) -> Vec<BlockView> {
         let mut out = Vec::with_capacity(self.blocks().len());
         let unnumbered = self.unnumbered();
-        let tops: Vec<(usize, &SyntaxNode)> = {
-            let mut o = 0;
-            self.src
-                .root()
-                .children()
-                .map(|c| {
-                    let r = (o, c);
-                    o += c.len();
-                    r
-                })
-                .collect()
-        };
+        let tops: Vec<(usize, &SyntaxNode)> = self.tops().map(|n| (n.offset(), n.get())).collect();
         for (index, b) in self.blocks().iter().enumerate() {
             let mut w = Walker {
                 doc: self,
@@ -334,19 +327,24 @@ impl Document {
                 }
                 inlines.retain(words);
             }
+            let end = self.group_end(index);
             out.push(BlockView {
                 index,
                 kind: (&b.kind).into(),
                 range: b.range.clone(),
                 depth: b.depth,
                 inlines,
-                style: self.paragraph_style(index),
+                style: match end {
+                    Some((group, _)) => Some(group.name.clone()),
+                    None => self.paragraph_style(index),
+                },
                 prompt: self.is_prompt(index),
                 prompt_level: self.prompt_level(index),
                 unnumbered: numberless.is_some(),
                 called_heading: self.source()[b.range.clone()].starts_with("#heading")
                     && self.called_heading(b.range.start).is_some(),
                 slot: self.slot_marker(index),
+                box_starts: end.map(|(_, first)| first),
             });
         }
         out

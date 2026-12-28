@@ -823,3 +823,37 @@ fn the_numbers_of_pages_start_again() {
         );
     }
 }
+
+#[test]
+fn boxes_stay_boxes() {
+    let setup = "\\usepackage[most]{tcolorbox}\n\\definecolor{sea}{HTML}{0B62C4}\n\\tcbset{calm/.style={colback=sea!10}}\n\\newtcolorbox{keypoint}[2][]{colback=green!5!white,colframe=green!50!black,title={#2},#1}\n\\newtcbtheorem{law}{Law}{calm}{lw}\n\\newmdenv[backgroundcolor=yellow!20,hidealllines=true]{aside}";
+    let read = |inside: &str| {
+        let imported = with(setup, inside);
+        check(&imported);
+        let at = imported.main.find("Before.").unwrap();
+        let text = imported.main[at..].trim_end().to_string();
+        (text, common::styles(&imported), imported.notes)
+    };
+    let (text, styles, notes) = read(
+        "Before.\n\\begin{keypoint}{Mind the \\emph{step}}\nIt is wet.\n\\begin{itemize}\\item Go slow\\end{itemize}\n\\end{keypoint}\nAfter.\n\n\\begin{tcolorbox}[calm]\nFlat calm.\n\n\\tcblower\n\nThen wind.\n\\end{tcolorbox}\n\n\\begin{aside}\nOne.\n\\end{aside}\n\n\\begin{leftbar}\nTwo.\n\nThree.\n\\end{leftbar}",
+    );
+    assert_eq!(
+        text,
+        "Before.\n\n#keypoint[\n\n*Mind the _step_*\n\nIt is wet.\n\n- Go slow\n\n]\n\nAfter.\n\n#boxed[\n\nFlat calm.\n\nThen wind.\n\n]\n\n#aside[One.]\n\n#boxed-2[\n\nTwo.\n\nThree.\n\n]"
+    );
+    assert_eq!(notes, Vec::<String>::new());
+    for colour in ["#f2fff2", "#008000", "#e7eff9", "#ffffcc", "#000000"] {
+        assert!(styles.contains(colour), "{colour} in {styles}");
+    }
+    // One in a list is what is most like it there.
+    let (text, ..) =
+        read("Before.\n\\begin{itemize}\\item A\n\\begin{framed}B\\end{framed}\\end{itemize}");
+    assert!(text.contains("- A\n\n  #quote(block: true)[B]"), "{text}");
+    let (text, ..) = read(
+        "Before. See law~\\ref{lw:tide}.\n\n\\begin{law}{Tides}{tide}\nThey turn.\n\\end{law}",
+    );
+    assert!(
+        text.contains("See law~1.\n\n#law[*Law 1* (Tides). They turn.]"),
+        "{text}"
+    );
+}

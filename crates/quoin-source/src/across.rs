@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::SyntaxKind;
 
 use crate::{BlockKind, Document, EditError, Patch, joins_call};
 
@@ -72,16 +72,15 @@ impl Document {
             .blocks
             .get(i)
             .filter(|b| b.kind == BlockKind::Paragraph)?;
-        let root = LinkedNode::new(self.syntax());
-        let call = root
-            .children()
+        let call = self
+            .tops()
             .find(|n| n.range().start == b.range.start + 1 && n.kind() == SyntaxKind::FuncCall)?;
         if call.children().next()?.leaf_text() != "align" {
             return None;
         }
         let close = call.range().end;
         let mut label = close..close;
-        for n in root.children().filter(|n| n.range().start >= close) {
+        for n in self.tops().filter(|n| n.range().start >= close) {
             if n.range().start >= b.range.end {
                 break;
             }

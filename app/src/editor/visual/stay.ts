@@ -31,7 +31,7 @@ const staying: NodeViewConstructor = (node): NodeView => {
 };
 
 /** Only nodes that draw nothing of their place. */
-export const STAYING: Record<string, NodeViewConstructor> = Object.fromEntries(['paragraph', 'heading', 'item', 'fixed', 'piece', 'slot', 'figure', 'pictures', 'several', 'table', 'row', 'cell', 'caption', 'frame', 'part', 'chip'].map((name) => [name, staying]));
+export const STAYING: Record<string, NodeViewConstructor> = Object.fromEntries(['paragraph', 'heading', 'item', 'fixed', 'piece', 'edge', 'slot', 'figure', 'pictures', 'several', 'table', 'row', 'cell', 'caption', 'frame', 'part', 'chip'].map((name) => [name, staying]));
 
 /** The same size and words, so that a place in one is the same place in the other. */
 const readsTheSame = (a: PMNode, b: PMNode) => looksTheSame(a, b) && a.nodeSize === b.nodeSize && a.textContent === b.textContent;

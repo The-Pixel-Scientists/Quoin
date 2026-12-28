@@ -22,7 +22,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, leaving, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -177,7 +177,9 @@ export interface VisualEditorHandle {
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
   setCounting: (form: string) => void;
   /** Gives the paragraphs of the selection a style, or takes theirs away, and answers why it was refused, or null. */
-  setStyle: (style: string | null) => Promise<string | null>;
+  setStyle: (style: string | null, round?: boolean) => Promise<string | null>;
+  /** Keeps what is selected on one page, or lets what the cursor is in run over two (issue #455). */
+  keepTogether: (on: boolean) => Promise<string | null>;
   /** Sets the paragraphs of the selection in the middle or on the right, or back. */
   toggleSide: (side: Side) => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
@@ -245,7 +247,7 @@ function wordsFrom(doc: PMNode, from: number, to: number): number {
   let words = 0;
   doc.nodesBetween(from, to, (node, pos) => {
     // What the person has not written, such as settings, is no part of it.
-    if (['fixed', 'piece', 'data'].includes(node.type.name) || node.attrs['prompt'] === true) return false;
+    if (['fixed', 'piece', 'edge', 'data'].includes(node.type.name) || node.attrs['prompt'] === true) return false;
     if (!node.isTextblock) return true;
     const said = node.textBetween(Math.max(0, from - pos - 1), Math.min(node.content.size, to - pos - 1), ' ', ({ type, attrs: { kind, note } }) => (type.name === 'sign' ? ' ' : kind === 'math' ? ' x ' : kind === 'footnote' ? ` ${note as string} ` : kind === 'linebreak' || kind === 'parbreak' ? ' ' : ''));
     words += said.split(/\s+/).filter(Boolean).length;
@@ -290,6 +292,10 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   several?: boolean;
   /** The line has a tab in it (issue #437). */
   tabbed?: boolean;
+  /** The style of the box round several blocks that it is in (issue #454). */
+  box?: string;
+  /** Whether that is kept on one page (issue #455). */
+  kept?: boolean;
 };
 
 interface Props {
@@ -456,7 +462,7 @@ const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before)
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, picture: block.picture, shared: block.shared, style: block.style, title: block.title, side: block.frame?.side ?? block.side, promptLevel: block.promptLevel } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && (!block.piece || block.box) ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, picture: block.picture, shared: block.shared, style: block.style, title: block.title, side: block.frame?.side ?? block.side, promptLevel: block.promptLevel } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -690,6 +696,18 @@ function moreCells(view: PMView, key: string, pressed: string): CellsSelection |
   return to === null ? null : new CellsSelection(doc, from, to);
 }
 
+/** The blocks of the document that something is selected in. */
+const heldIn = (b: Built, { from, to }: Selection) => b.blocks.filter((x) => x.pmTo > from && x.pmFrom < to && x.index >= 0);
+
+/** The edit that puts `style` once round all that is selected, or round the whole list or table that `here` is in. */
+function putRound(b: Built, sel: Selection, here: BlockMap, style: string): Edit {
+  const held = heldIn(b, sel);
+  const several = held.length > 1 && held[0]!.index !== held.at(-1)!.index;
+  const [first, last] = several ? [held[0]!, held.at(-1)!] : isItem(here.kind) ? listRound(b, here) : [here, here];
+  const { selected } = keeping(b, sel, first.src.start);
+  return { op: 'setParagraphStyle', block: first.index, last: last.index, style, around: true, ...(selected ? { selected } : {}) };
+}
+
 /**
  * Where an arrow key leads from the edge of a table's cell: the cell above
  * or below, or the one beside. The web view takes each cell for a line of
@@ -728,14 +746,14 @@ function lineAt(b: Built, state: EditorState): { from: number; to: number } | nu
   return ['---', '***'].includes(state.doc.textBetween(block.pmFrom, block.pmTo, undefined, '\ufffc').trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
 }
 
-const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter', space: 'Empty space' };
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter', space: 'Empty space', box: 'Box' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
   const node = state.selection instanceof NodeSelection ? state.selection.node : null;
   if (node?.type.name === 'picture' || node?.type.name === 'shot') return 'Picture';
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
-  if (block?.piece) return THINGS[block.piece];
+  if (block?.piece) return block.box?.style === KEPT ? 'Kept on one page' : THINGS[block.piece];
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
   if (block?.frame?.callee === 'quote') return 'Quotation';
@@ -828,7 +846,7 @@ function losesBetween(doc: PMNode, from: number, to: number, view: EditorView): 
     // Of what is only partly selected, just the words inside go.
     if (pos < from || pos + node.nodeSize > to) return !lost;
     const { kind, callee, note, from: at } = node.attrs as Record<string, unknown>;
-    if (['fixed', 'piece', 'slot', 'figure', 'picture', 'shot', 'data'].includes(node.type.name)) lost = true;
+    if (['fixed', 'piece', 'edge', 'slot', 'figure', 'picture', 'shot', 'data'].includes(node.type.name)) lost = true;
     else if (node.type.name === 'frame') lost ||= callee !== 'quote' && callee !== 'align';
     else if (node.type.name === 'chip') lost ||= [...LEFT_ALONE, 'parbreak', 'data', 'data-problem'].includes(kind as string) || (kind === 'entry' && !note) || (kind === 'footnote' && !view.notes?.some((n) => n.range.start === at));
     return !lost;
@@ -1025,6 +1043,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (state.selection instanceof CellsSelection) place.cells = state.selection.block;
       else if (place.role === 'cell') place.line = lineIn(state.selection);
       const [first, last] = blocksOf(b, state.selection);
+      place.box = block && boxRound(b, block)?.style;
+      place.kept = Boolean(block && boxRound(b, block, true));
       place.several = first !== undefined && first.index !== last?.index;
       place.tabbed = block?.kind.type === 'paragraph' && state.selection.$head.parent.textContent.includes('\t');
     }
@@ -1268,6 +1288,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // A piece the editor can write anew can also go.
         if (sel.node.type.name === 'shot' || (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string))) return replaceSelection(null)(b, state);
         if (sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
+        if (sel.node.type.name === 'edge') return [{ op: 'setParagraphStyle', block: sel.node.attrs['index'] as number, style: null, around: true }];
         const card = cardOf(sel);
         const one = card && inRow(card);
         if (one) return [{ op: 'changeRow', from: one.attrs['from'] as number, to: one.attrs['to'] as number, change: 'remove' }];
@@ -1401,14 +1422,38 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   );
 
   const setStyle = useCallback(
-    (style: string | null) =>
+    (style: string | null, goesRound?: boolean) =>
       run((bb, state) => {
-        const { from, to, head } = state.selection;
-        const chosen = bb.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && b.role === 'block' && b.kind.type === 'paragraph');
+        const here = blockAt(bb, state.selection.head);
+        const held = heldIn(bb, state.selection);
+        const box = here && boxRound(bb, here);
+        const plain = (held.length > 0 || !here ? held : [here]).every((b) => b.role === 'block' && b.kind.type === 'paragraph');
+        // A box goes once round all that is selected, and a list or a table is in it whole (issue #454).
+        const look = shownView.current.styles?.paragraph.find((s) => s.name === style)?.look;
+        const round = goesRound ?? (look ? Boolean(look.fill || look.bar) : !plain);
+        const several = held.length > 1 && held[0]!.index !== held.at(-1)!.index;
+        // It has one already, and it is all of what is selected or all round it.
+        const within = box && [held[0], held.at(-1)].every((b) => !b || boxRound(bb, b)?.index === box.index);
+        if (within && (style === null ? !here.style : round && (here.box || several || !plain))) return [{ op: 'setParagraphStyle', block: box.index, style, around: true }];
+        if (here && style !== null && round && (several || here.role !== 'block' || here.kind.type !== 'paragraph')) {
+          return [putRound(bb, state.selection, here, style)];
+        }
+        const chosen = held.filter((b) => b.role === 'block' && b.kind.type === 'paragraph');
         const [first, last] = chosen.length > 1 ? [chosen[0]!, chosen.at(-1)!] : [];
         if (first && last) return [{ op: 'setParagraphStyle', block: first.index, last: last.index, style, selected: keeping(bb, state.selection, first.src.start).selected }];
-        const block = blockAt(bb, head);
-        return block && block.index >= 0 ? [{ op: 'setParagraphStyle', block: block.index, style }] : [];
+        return here && here.index >= 0 ? [{ op: 'setParagraphStyle', block: here.index, style }] : [];
+      }, true),
+    [run],
+  );
+
+  const keepTogether = useCallback(
+    (on: boolean) =>
+      run((bb, state) => {
+        const here = blockAt(bb, state.selection.head);
+        const kept = here && boxRound(bb, here, true);
+        if (!here || (kept && on)) return [];
+        if (!on) return kept ? [{ op: 'setParagraphStyle', block: kept.index, style: null, around: true }] : [];
+        return here.index < 0 ? [] : [putRound(bb, state.selection, here, KEPT)];
       }, true),
     [run],
   );
@@ -1503,7 +1548,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt, words), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
+          const marks = [...spellingMarks(state.doc, sp.misspelt, words), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...boxed(state.doc).map((b) => Decoration.node(b.from, b.to, { class: 'q-held', 'data-box': b.style })), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         const { selection } = state;
@@ -1933,8 +1978,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
-          // A line has nothing to open, so Enter goes on under it.
-          if (sel instanceof NodeSelection && sel.node.attrs['name'] === 'line') {
+          // A line and the end of a box have nothing to open, so Enter goes on under it.
+          if (sel instanceof NodeSelection && (sel.node.attrs['name'] === 'line' || (sel.node.type.name === 'edge' && !sel.node.attrs['starts']))) {
             const block = sel.node.attrs['index'] as number;
             void run(() => [{ op: 'startAfter', block }]);
             return true;
@@ -1956,6 +2001,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (pastLine(v.state, built.current)) {
             // Letters on their way go in before it.
             void run((bb, state) => pastLine(state, bb) ?? []);
+            return true;
+          }
+          // The empty line that ends a box is the way out of it, as with a list (issue #454).
+          const under = here?.blank && !here.keep ? built.current.blocks[built.current.blocks.indexOf(here) + 1] : undefined;
+          if (under?.box && !under.box.starts) {
+            void run((bb, state) => {
+              const line = blockAt(bb, state.selection.head);
+              const edge = line && bb.blocks[bb.blocks.indexOf(line) + 1];
+              return line?.blank && edge?.box ? [{ op: 'deleteRange', from: line.blank.start, to: line.blank.end }, { op: 'startAfter', block: edge.index }] : [];
+            });
             return true;
           }
           // An empty paragraph is already the new line Enter would make.
@@ -2439,6 +2494,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         pm.current?.focus();
       },
       setStyle,
+      keepTogether,
       toggleSide: (side) => {
         toggleSide(side);
         pm.current?.focus();

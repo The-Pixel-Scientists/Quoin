@@ -56,6 +56,7 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
   fixed: (node) => (node.attrs['setting'] || node.attrs['comment'] ? GONE : ['p', { class: 'q-block q-fixed', contenteditable: 'false' }, node.attrs['label'] as string]),
   piece: (node) => (node.attrs['name'] === 'pagebreak' ? ['div', { class: 'q-block q-piece', contenteditable: 'false', style: 'page-break-after: always' }] : node.attrs['name'] === 'line' ? ['hr'] : GONE),
   slot: () => GONE,
+  edge: () => GONE,
   data: (node) => ['p', { class: 'q-data', contenteditable: 'false' }, (node.attrs['alt'] ?? node.attrs['words']) as string],
   frame: (node) => {
     const { callee, side } = node.attrs as { callee: string; side: string | null };

@@ -167,9 +167,8 @@ impl Document {
             return None;
         }
         let end = b.range.start + text[b.range.clone()].trim_end().len();
-        let root = LinkedNode::new(self.src.root());
-        let mut inside = root
-            .children()
+        let mut inside = self
+            .tops()
             .filter(|n| n.range().start >= b.range.start && n.range().end <= end)
             .filter(|n| n.kind() != SyntaxKind::Space);
         let (hash, call) = (inside.next()?, inside.next()?);

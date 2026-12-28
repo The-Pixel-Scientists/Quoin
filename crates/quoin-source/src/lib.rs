@@ -38,6 +38,8 @@ mod frames;
 mod steps;
 mod stories;
 pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
+mod groups;
+pub use groups::{KEPT, TOGETHER, TOGETHER_FITS};
 mod held;
 pub use held::{Named, files_named, named_in, names_used};
 mod highlight;
@@ -444,6 +446,8 @@ pub struct Document {
     /// part that changed.
     src: Source,
     blocks: Vec<Block>,
+    /// The boxes round several blocks, in source order.
+    groups: Vec<groups::Group>,
     config: Config,
 }
 
@@ -558,7 +562,7 @@ impl Document {
                 }
             }
         }
-        let mut blocks = map_blocks(root, &effective);
+        let (mut blocks, groups) = map_blocks(root, &effective);
         restarts::join(&mut blocks, src.text());
         give_trailing_spaces(&mut blocks, src.text());
         give_leading_spaces(&mut blocks, src.text());
@@ -574,6 +578,7 @@ impl Document {
         Self {
             src,
             blocks,
+            groups,
             config,
         }
     }
@@ -1145,7 +1150,9 @@ impl Document {
                 .find(|c| c.range().start < at && at < c.range().end);
             match next {
                 Some(c) => {
-                    depth += usize::from(c.kind() == SyntaxKind::ContentBlock);
+                    let boxed = |g: &groups::Group| g.open.end == c.range().start + 1;
+                    let holds = c.kind() == SyntaxKind::ContentBlock;
+                    depth += usize::from(holds && !self.groups.iter().any(boxed));
                     node = c;
                 }
                 None => return depth,
@@ -1610,7 +1617,8 @@ impl Document {
     /// is there already is used again.
     pub fn start_after(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        let known = || self.is_page_break(block) || self.turn(block).is_some();
+        let boxed = || self.group_end(block).is_some_and(|(_, first)| !first);
+        let known = || self.is_page_break(block) || self.turn(block).is_some() || boxed();
         if !b.kind.is_owned() && !self.is_chapter(block) && !known() {
             return Err(EditError::Locked);
         }
@@ -1929,8 +1937,7 @@ impl Document {
     /// Whether a block is a figure, a table or a picture.
     fn is_figure(&self, block: usize) -> bool {
         let start = self.blocks[block].range.start + 1;
-        LinkedNode::new(self.src.root())
-            .children()
+        self.tops()
             .find(|n| n.range().start == start && n.kind() == SyntaxKind::FuncCall)
             .and_then(|call| callee_name(call.children().next()?.get()))
             .is_some_and(|name| ["figure", "table", "image"].contains(&name.as_str()))
@@ -2362,7 +2369,7 @@ impl Document {
             .map(|r| &self.src.text()[r])
             .collect();
         let after = candidate.locked_texts();
-        if !is_subsequence(&kept, &after) {
+        if !is_subsequence(&kept, &after) || !self.keeps_boxes(patch, &candidate) {
             return Err(EditError::ChangesLocked);
         }
         let undo = Patch {
@@ -2435,7 +2442,8 @@ impl Document {
             .filter(|r| r.end <= patch.range.start || r.start >= patch.range.end)
             .map(|r| &self.src.text()[r])
             .collect();
-        if !is_subsequence(&kept, &candidate.locked_texts()) {
+        if !is_subsequence(&kept, &candidate.locked_texts()) || !self.keeps_boxes(patch, &candidate)
+        {
             return Err(EditError::ChangesLocked);
         }
         let undo = Patch {
@@ -2921,10 +2929,31 @@ fn at_line_start(prefix: &[char], before: Option<char>) -> bool {
     digits == prefix.len() && before.is_none_or(|b| ['\n', '['].contains(&b))
 }
 
-fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
+fn map_blocks(root: &SyntaxNode, config: &Config) -> (Vec<Block>, Vec<groups::Group>) {
     let mut blocks: Vec<Block> = Vec::new();
-    let children: Vec<&SyntaxNode> = root.children().collect();
-    let mut offset = 0;
+    let mut boxes = Vec::new();
+    map_markup(root, 0, config, &mut blocks, &mut boxes);
+    // A paragraph that is all chip is simply locked.
+    for b in &mut blocks {
+        if b.kind == BlockKind::Paragraph && b.locked.len() == 1 && b.locked[0] == b.range {
+            b.kind = BlockKind::Locked;
+            b.locked.clear();
+        }
+    }
+    (blocks, boxes)
+}
+
+/// The blocks of `markup`, which starts at `offset`: the document, or what a
+/// box holds.
+fn map_markup(
+    markup: &SyntaxNode,
+    mut offset: usize,
+    config: &Config,
+    blocks: &mut Vec<Block>,
+    boxes: &mut Vec<groups::Group>,
+) {
+    let children: Vec<&SyntaxNode> = markup.children().collect();
+    let (in_box, last) = (offset > 0, offset + markup.len());
     let mut i = 0;
     // A paragraph being built from inline nodes.
     let mut para: Option<Block> = None;
@@ -2980,7 +3009,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
         };
 
         if let Some(bk) = block_kind {
-            flush(&mut para, &mut blocks);
+            flush(&mut para, blocks);
             let mut locked = Vec::new();
             let owned = bk == BlockKind::Break
                 || bk == BlockKind::Comment
@@ -2993,10 +3022,10 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                 locked.clear();
             }
             if is_item(&bk) {
-                push_item(&mut blocks, node, start, 0, locked);
+                push_item(blocks, node, start, 0, locked);
             } else {
                 push_merging(
-                    &mut blocks,
+                    blocks,
                     Block {
                         kind: bk,
                         range: start..end,
@@ -3005,11 +3034,27 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                     },
                 );
             }
+        } else if kind == SyntaxKind::Hash
+            && unit_nodes == 2
+            && para.is_none()
+            && children
+                .get(i + 2)
+                .is_none_or(|next| groups::is_line_end(next))
+            && let Some((held, from)) = groups::held(children[i + 1], config)
+        {
+            // A box round several blocks: its two ends, and those blocks.
+            let inside = start + 1 + from..start + 1 + from + held.len();
+            let group = groups::Group::new(children[i + 1], start..inside.start, inside.end..end);
+            blocks.push(groups::end(group.open.clone()));
+            let close = group.close.clone();
+            boxes.push(group);
+            map_markup(held, inside.start, config, blocks, boxes);
+            blocks.push(groups::end(close));
         } else if kind == SyntaxKind::Hash && unit_nodes >= 2 && is_block_code(children[i + 1]) {
             // `#set`, `#show`, `#let`, `#import` and similar stand alone.
-            flush(&mut para, &mut blocks);
+            flush(&mut para, blocks);
             push_merging(
-                &mut blocks,
+                blocks,
                 Block {
                     kind: BlockKind::Locked,
                     range: start..end,
@@ -3017,10 +3062,11 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                     depth: 0,
                 },
             );
-        } else if kind == SyntaxKind::Space && para.is_none() {
-            // Whitespace between blocks.
+        } else if kind == SyntaxKind::Space && (para.is_none() || in_box && end == last) {
+            // Whitespace between blocks, and before the bracket of a box.
+            flush(&mut para, blocks);
             push_merging(
-                &mut blocks,
+                blocks,
                 Block {
                     kind: BlockKind::Break,
                     range: start..end,
@@ -3054,15 +3100,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
         offset = end;
         i += unit_nodes;
     }
-    flush(&mut para, &mut blocks);
-    // A paragraph that is all chip is simply locked.
-    for b in &mut blocks {
-        if b.kind == BlockKind::Paragraph && b.locked.len() == 1 && b.locked[0] == b.range {
-            b.kind = BlockKind::Locked;
-            b.locked.clear();
-        }
-    }
-    blocks
+    flush(&mut para, blocks);
 }
 
 /// Typst counts the spaces at the end of a line as part of the break after

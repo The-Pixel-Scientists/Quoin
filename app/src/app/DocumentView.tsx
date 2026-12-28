@@ -869,7 +869,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const onto =
       style.name !== null ? null
       : !style.paragraph && to > from ? () => applyHere({ op: 'setCharacterStyle', from, to, style: name })
-      : style.paragraph && block !== null && styleable ? () => pane.current?.setStyle(name) ?? null
+      : style.paragraph && block !== null && styleable ? () => pane.current?.setStyle(name, Boolean(style.look.fill || style.look.bar)) ?? null
       : null;
     const why = onto && (await onto());
     if (!onto || why) {
@@ -885,8 +885,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     return null;
   };
   /** Gives the chosen paragraphs a style, or takes theirs away, and says so where they can't have it. */
-  const putStyle = async (style: string | null) => {
-    const why = await pane.current?.setStyle(style);
+  const putStyle = async (style: string | null, round?: boolean) => {
+    const why = await pane.current?.setStyle(style, round);
     if (why) say(why, 'danger');
   };
   /** Gives them a style that the first use of it makes. */
@@ -900,7 +900,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
       }
-    if (style) await putStyle(style);
+    if (style) await putStyle(style, ready === BOXED);
     else if (why) say(why, 'danger');
   };
   const doneAsking = useCallback(() => {
@@ -1812,6 +1812,21 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       if (picture) run(picture);
       else say('Click a picture first.');
     };
+    // A box goes round all that is selected, or the whole list or table (issue #454).
+    const whole =
+      !place || place.index < 0 || place.title || place.promptLevel ? null
+      : place.several ? 'what is selected'
+      : place.role === 'part' ? (place.side ? 'the paragraph' : null)
+      : place.role === 'cell' ? 'the table'
+      : place.role === 'caption' ? (place.picture ? 'the picture' : 'the table')
+      : place.kind.type === 'heading' ? 'the heading'
+      : place.kind.type === 'paragraph' ? 'the paragraph'
+      : place.kind.type.endsWith('_item') ? 'the list'
+      : null;
+    const boxable = place?.box !== undefined || place?.style === BOXED.name ? null : whole;
+    // Typst never parts a heading from what is under it, nor breaks a picture (issue #455).
+    const keepable = place?.kept || place?.role === 'caption' || place?.role === 'part' || (!place?.several && place?.kind.type === 'heading') ? null : whole;
+    const keep = (on: boolean) => () => void pane.current?.keepTogether(on).then((why) => why && say(why, 'danger'));
     const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
     const list: (Entry | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
@@ -1828,7 +1843,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
       ['Text colour…', 'color font red', () => ask('colour')],
-      backend.saveStyle && styleable && place.style !== BOXED.name && ['Put the paragraph in a box', 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
+      backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
+      place?.box !== undefined && !place.style && ['Take the box off', 'text box callout remove plain shading background', () => putStyle(null)],
+      keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid', keep(true)],
+      place?.kept && ['Let it run over two pages', 'keep together on one page remove split break', keep(false)],
       place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => putStyle(null)],
       backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph list of references bibliography works cited harvard apa', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],

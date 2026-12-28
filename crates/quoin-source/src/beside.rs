@@ -210,9 +210,8 @@ impl Document {
             return None;
         }
         let whole = b.range.start..b.range.start + self.source()[b.range.clone()].trim_end().len();
-        let root = LinkedNode::new(self.syntax());
-        let nodes: Vec<LinkedNode> = root
-            .children()
+        let nodes: Vec<LinkedNode> = self
+            .tops()
             .filter(|n| n.range().start >= whole.start && n.range().end <= whole.end)
             .collect();
         if let Some(range) = only_picture(&nodes) {

@@ -256,9 +256,8 @@ impl Document {
     /// The pictures of the one figure at `range`, each on its own in a row.
     fn shared_out(&self, range: &Range<usize>) -> Result<String, EditError> {
         let s = self.source();
-        let root = LinkedNode::new(self.syntax());
-        let call = root
-            .children()
+        let call = self
+            .tops()
             .find(|n| n.kind() == SyntaxKind::FuncCall && range.contains(&n.offset()))
             .filter(|n| callee(n).as_deref() == Some("figure"))
             .ok_or(EditError::WrongKind)?;

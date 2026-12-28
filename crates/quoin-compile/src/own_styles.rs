@@ -5,6 +5,7 @@
 //! HTML. For Word it says only which it is, and the file has Word's own
 //! style of that name, to be changed there like any other.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
@@ -12,11 +13,14 @@ use quoin_source::{OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, styl
 use typst::syntax::{FileId, Source, VirtualRoot};
 use typst_html::{HtmlAttr, HtmlElement, HtmlNode};
 
-use crate::dom::{attr, escape};
+use crate::dom::{attr, escape, is_block, tag};
 use crate::file_name;
 
 /// What the class of words in a style starts with, for Word.
 const CLASS: &str = "quoin-own-";
+
+/// The room between a box and what is in it, in CSS.
+const ROOM: &str = "0.7em";
 
 /// How far to the left of the others a first line starts, in CSS.
 const HANGS: &str = "text-indent: -";
@@ -113,10 +117,10 @@ impl StandIn {
         )];
         let set_in = look.fill.is_some() || look.bar.is_some();
         if set_in {
-            css.push("padding: 0.7em".into());
+            css.push(format!("padding: {ROOM}"));
         }
         if let Some(cm) = look.hang {
-            let room = if set_in { "0.7em" } else { "0em" };
+            let room = if set_in { ROOM } else { "0em" };
             css.push(format!("padding-left: calc({room} + {cm}cm)"));
             css.push(format!("{HANGS}{cm}cm"));
         }
@@ -151,6 +155,64 @@ pub(crate) fn uses(el: &HtmlElement, style: &OwnStyle) -> bool {
             .children
             .iter()
             .any(|c| matches!(c, HtmlNode::Element(inside) if uses(inside, style)))
+}
+
+/// What `el`, in `style`, stands in when it holds more than a paragraph
+/// (#454): one box round all of it, where a style on each block would be
+/// a box each, or none.
+pub(crate) fn round<'a>(el: &HtmlElement, style: &'a OwnStyle) -> Option<&'a StyleLook> {
+    fn blocks(el: &HtmlElement) -> (usize, bool) {
+        let inside = el.children.iter().filter_map(|c| match c {
+            HtmlNode::Element(e) => Some(e),
+            _ => None,
+        });
+        inside.fold((0, false), |(many, other), e| {
+            let (more, odd) = match tag(e).as_str() {
+                "p" => (1, false),
+                "div" | "span" => blocks(e),
+                _ => (usize::from(is_block(e)), is_block(e)),
+            };
+            (many + more, other || odd)
+        })
+    }
+    let look = style.look.as_ref();
+    let look = look.filter(|l| style.paragraph && (l.fill.is_some() || l.bar.is_some()))?;
+    let (many, other) = blocks(el);
+    (many > 1 || other).then_some(look)
+}
+
+/// The box that a style of the document's own puts round `el`, as
+/// [`StandIn`] says it in CSS: its name, and how it looks.
+pub(crate) fn drawn(el: &HtmlElement) -> Option<(&str, StyleLook)> {
+    let (name, css) = (attr(el, "class")?, attr(el, "style")?);
+    let said = |of: &str| {
+        let mut parts = css.split("; ").filter_map(|p| p.split_once(": "));
+        parts.find(|(k, _)| *k == of).map(|(_, v)| v)
+    };
+    let look = StyleLook {
+        fill: said("background").map(str::to_owned),
+        bar: (said("border-left")).and_then(|b| Some(b.strip_prefix("2pt solid ")?.to_owned())),
+        indent: (said("margin"))
+            .and_then(|m| m.rsplit(' ').next()?.strip_suffix("cm")?.parse().ok()),
+        ..StyleLook::default()
+    };
+    let boxed = said("padding") == Some(ROOM) && (look.fill.is_some() || look.bar.is_some());
+    boxed.then_some((name, look))
+}
+
+/// What is left of `look` for each paragraph in such a box.
+fn within(look: &StyleLook) -> StyleLook {
+    StyleLook {
+        fill: None,
+        bar: None,
+        indent: None,
+        ..look.clone()
+    }
+}
+
+/// Whether the words in a box that looks like `look` are as any others.
+pub(crate) fn is_plain_within(look: &StyleLook) -> bool {
+    within(look) == StyleLook::default()
 }
 
 /// How much further in the lines of `el` after the first are, in centimetres.
@@ -191,15 +253,21 @@ pub(crate) fn word_id(name: &str) -> String {
     format!("Own-{}", escape(name))
 }
 
-/// `sheet`, Word's styles, with the document's own at its end.
-pub(crate) fn in_word(sheet: &str, styles: &[OwnStyle]) -> String {
+/// What Word calls the style of the words in a box that `name` makes.
+pub(crate) fn word_id_within(name: &str) -> String {
+    format!("{}-within", word_id(name))
+}
+
+/// `sheet`, Word's styles, with the document's own at its end, and one for
+/// the words in a box for those of them in `boxes`.
+pub(crate) fn in_word(sheet: &str, styles: &[OwnStyle], boxes: &BTreeSet<usize>) -> String {
     const END: &str = "</w:styles>";
     let Some(at) = sheet.rfind(END) else {
         return sheet.to_string();
     };
     let small = sheet.to_lowercase();
     let mut own = String::new();
-    for style in styles {
+    for (n, style) in styles.iter().enumerate() {
         let Some(look) = &style.look else { continue };
         let mut label = escape(&style_label(&style.name));
         if small.contains(&format!("<w:name w:val=\"{}\"/>", label.to_lowercase())) {
@@ -221,12 +289,22 @@ pub(crate) fn in_word(sheet: &str, styles: &[OwnStyle]) -> String {
             let _ = write!(own, "<w:pPr>{}</w:pPr>", paragraph(look));
         }
         let _ = writeln!(own, "<w:rPr>{}</w:rPr></w:style>", run(look));
+        if boxes.contains(&n) {
+            let id = word_id_within(&style.name);
+            let look = within(look);
+            let _ = writeln!(
+                own,
+                "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{label} (words in a box)\"/>{base}<w:qFormat/><w:pPr>{}</w:pPr><w:rPr>{}</w:rPr></w:style>",
+                paragraph(&look),
+                run(&look)
+            );
+        }
     }
     format!("{}{own}{}", &sheet[..at], &sheet[at..])
 }
 
 /// Six digits for Word from `#rrggbb`.
-fn digits(colour: &str) -> String {
+pub(crate) fn digits(colour: &str) -> String {
     escape(&colour.trim_start_matches('#').to_uppercase())
 }
 

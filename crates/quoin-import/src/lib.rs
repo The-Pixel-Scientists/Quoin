@@ -7,6 +7,7 @@
 //! can edit all of it whatever it came from. Nothing is written to disk
 //! here: the caller gets the files and decides where they go.
 
+mod boxes;
 mod docx;
 mod edges;
 mod headings;
@@ -99,6 +100,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         _ => {
             let write = |mut doc: model::Doc| {
                 doc.name = doc.name.or_else(|| file_name.clone());
+                doc.join_boxes();
+                doc.join_kept();
+                doc.settle_boxes();
                 numbers::settle(&mut doc);
                 doc.settle_spaces();
                 doc.settle_chapters();
@@ -110,6 +114,11 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
     };
     doc.name = doc.name.or(file_name);
+    if ext == "docx" {
+        doc.join_boxes();
+        doc.join_kept();
+    }
+    doc.settle_boxes();
     let mixed = numbers::settle(&mut doc);
     if mixed.levels {
         notes.add(notes::Kind::ListNumbers, "");

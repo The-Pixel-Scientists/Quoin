@@ -14,7 +14,8 @@ use typst::foundations::{
     Recipe, Resolve, Scope, Selector, Smart, StyleChain, TargetElem, Transformation,
 };
 use typst::layout::{
-    Abs, AlignElem, Alignment, Angle, BoxElem, HAlignment, HElem, Rel, Sizing, Spacing,
+    Abs, AlignElem, Alignment, Angle, BlockBody, BlockElem, BoxElem, HAlignment, HElem, Rel,
+    Sizing, Spacing,
 };
 use typst::model::QuoteElem;
 use typst::syntax::Span;
@@ -52,6 +53,7 @@ pub(crate) fn keep(library: &mut Library) {
         (BoxElem::ELEM, &BLANK),
         (HElem::ELEM, &TO_RIGHT),
         (QuoteElem::ELEM, &FROM),
+        (BlockElem::ELEM, &TOGETHER),
     ] {
         library.styles.push(Recipe::new(
             Some(Selector::Elem(element, None)),
@@ -60,6 +62,57 @@ pub(crate) fn keep(library: &mut Library) {
         ));
     }
 }
+
+/// How what is kept on one page is said in the HTML (issue #455). Printed web
+/// pages and e-books do as it says.
+const KEPT: &str = "break-inside: avoid";
+
+/// Whether `el` is what a document keeps on one page.
+pub(crate) fn is_kept(el: &HtmlElement) -> bool {
+    attr(el, "style") == Some(KEPT)
+}
+
+static TOGETHER: NativeFuncData = NativeFuncData {
+    function: NativeFuncPtr(&|_, context, args| {
+        let it: Content = args.expect("element")?;
+        let Ok(styles) = context.styles() else {
+            return Ok(it.into_value());
+        };
+        let html = styles.get(TargetElem::target).is_html();
+        let plain = StyleChain::default();
+        // A panel that a template draws has a colour or a line, too.
+        let kept = |b: &&Packed<BlockElem>| {
+            html && !b.breakable.get(plain) && b.fill.get_ref(plain).is_none() && {
+                let lines = b.stroke.get_cloned(plain);
+                let lines = [lines.left, lines.top, lines.right, lines.bottom];
+                lines.into_iter().all(|side| side.flatten().is_none())
+            }
+        };
+        // Typst puts a figure in one of its own.
+        let figure = |b: &&Packed<BlockElem>| match b.body.get_ref(plain) {
+            Some(BlockBody::Content(body)) => body.is::<HtmlElem>(),
+            _ => false,
+        };
+        let block = it.to_packed::<BlockElem>();
+        if block.filter(kept).is_none_or(|b| figure(&b)) {
+            return Ok(it.into_value());
+        }
+        Ok(HtmlElem::new(typst_html::tag::div)
+            .with_attr(names::style, KEPT)
+            .with_body(Some(it))
+            .pack()
+            .into_value())
+    }),
+    name: "block",
+    title: "Block",
+    docs: "",
+    def_site: None,
+    keywords: &[],
+    contextual: true,
+    scope: LazyLock::new(&Scope::new),
+    params: LazyLock::new(&Vec::new),
+    returns: LazyLock::new(&|| CastInfo::Any),
+};
 
 static FROM: NativeFuncData = NativeFuncData {
     function: NativeFuncPtr(&|_, context, args| {

@@ -2001,3 +2001,38 @@ fn sections_that_count_their_pages_from_the_start_again() {
     let words = "One.\n\n#pagebreak()\n\nTwo.\n\n#pagebreak()\n\nThree.\n";
     assert!(main.ends_with(words), "{main}");
 }
+
+#[test]
+fn a_cell_with_a_colour_behind_it_is_a_box() {
+    let boxed = |table: &str, cell: &str| {
+        let inside = [p("H1", &t("Summary")), p("Normal", &t("All is well."))].concat();
+        format!(
+            "<w:tbl><w:tblPr>{table}</w:tblPr><w:tr><w:tc><w:tcPr>{cell}</w:tcPr>{inside}</w:tc></w:tr></w:tbl>"
+        )
+    };
+    let shade = |fill: &str| format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>"#);
+    let line = |side: &str| format!(r#"<w:{side} w:val="single" w:sz="8" w:color="1A7F37"/>"#);
+    let read = |xml: &str| {
+        let imported = read(&document(xml)).unwrap();
+        check(&imported);
+        assert!(imported.notes.is_empty(), "{:?}", imported.notes);
+        let (from, to) = ("#boxed[\n\n= Summary", "\n\nAll is well.\n\n]");
+        let main = &imported.main;
+        assert!(main.contains(from) && main.contains(to), "{main}");
+        common::styles(&imported)
+    };
+    let set_in = r#"<w:tblInd w:w="567" w:type="dxa"/>"#;
+    let styles = read(&boxed(set_in, &shade("FFF2CC")));
+    assert!(styles.contains("#fff2cc"), "{styles}");
+    assert!(styles.contains("left: 1cm"), "{styles}");
+    // Only a line down the side, and lines all round, which are left out.
+    let left = format!("<w:tcBorders>{}</w:tcBorders>", line("left"));
+    let styles = read(&boxed("", &left));
+    assert!(styles.contains("#1a7f37"), "{styles}");
+    assert!(!styles.contains("fill"), "{styles}");
+    let round = ["left", "top", "right", "bottom"].map(line).concat();
+    let round = format!("<w:tblBorders>{round}</w:tblBorders>");
+    let styles = read(&boxed(&round, &shade("E2EFDA")));
+    assert!(styles.contains("#e2efda"), "{styles}");
+    assert!(!styles.contains("#1a7f37"), "{styles}");
+}
