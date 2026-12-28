@@ -252,10 +252,15 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
                 to,
                 marks,
                 colour: on(dice).then_some([176, 0, 32]),
+                size: on(dice).then_some(150),
                 style: None,
                 word: None,
             };
             (vec![alike], true)
+        }
+        7 if selected && dice.upto(3) == 0 => {
+            let size = *dice.of(&[None, Some(65), Some(150)]);
+            (vec![Edit::Resize { from: at, to, size }], true)
         }
         7 if selected => (
             vec![Edit::MakeMarked {

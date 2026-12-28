@@ -17,7 +17,7 @@ import { KeptDifference } from '../shell/KeptVersion.tsx';
 import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
-import { ExportDialog } from '../shell/ExportDialog.tsx';
+import { EXPORT_CHOICES, ExportDialog } from '../shell/ExportDialog.tsx';
 import { SendDialog } from '../shell/SendDialog.tsx';
 import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
@@ -37,7 +37,7 @@ import type { Zoomed } from './zoom.ts';
 import { READING_SIZE, READING_SIZES } from './prefs.ts';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
-import type { Backend, ParcelWith, Sample } from './backend.ts';
+import type { Backend, Copies, ParcelWith, Sample } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
 import type { TakeFiles } from './DocumentView.tsx';
 import { CAN_DROP, dropKind, filesIn, hasFiles, isParcel, landShellDrop, takeShellDrops } from './drops.ts';
@@ -50,6 +50,7 @@ import { LOOK_FILE } from '../template/look.ts';
 import { VersionsDialog } from '../versions/VersionsView.tsx';
 import { OpenPublished } from '../versions/OpenPublished.tsx';
 import { useVersions } from '../versions/useVersions.ts';
+import { PrintCopiesDialog } from './PrintCopiesDialog.tsx';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Page } from './store.tsx';
 import { PrintPages } from '../preview/PrintPages.tsx';
@@ -57,7 +58,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, rename, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, setPrefs, unsaved, findings, pages, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, rename, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, setPrefs, unsaved, findings, pages, drawnPages, everyCopy } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -329,15 +330,37 @@ function Window() {
   const [exporting, setExporting] = useState<boolean | 'booklet' | 'labels'>(false);
   /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
   const [printing, setPrinting] = useState<Page[] | null>(null);
+  const freePrinted = useRef(() => {});
+  const setOut = useCallback((pages: Page[], free = () => {}) => {
+    freePrinted.current();
+    freePrinted.current = free;
+    setPrinting(pages);
+  }, []);
+  /** What a mail merge has copies for, while it is asked which to print (issue #476). */
+  const [printsCopies, setPrintsCopies] = useState<Copies | null>(null);
   const asksToPrint = useRef(false);
   const print = useCallback(async () => {
     if (asksToPrint.current) return;
     asksToPrint.current = true;
     const { pages, stopped } = await drawnPages().finally(() => (asksToPrint.current = false));
+    const copies = stopped === null && pages.length > 0 ? await backend.copies?.find().catch(() => null) : null;
     if (stopped !== null) say(`Nothing was printed, because the pages are older than the writing. An error stops them being drawn: ${stopped}.`, 'danger');
     else if (pages.length === 0) say('There are no pages to print yet.', 'neutral');
-    else setPrinting([...pages]);
-  }, [drawnPages, say]);
+    else if (copies && !copies.problem && copies.count > 1) setPrintsCopies(copies);
+    else setOut([...pages]);
+  }, [backend, drawnPages, say, setOut]);
+  const printThis = useCallback(async () => {
+    setPrintsCopies(null);
+    setOut([...(await drawnPages()).pages]);
+  }, [drawnPages, setOut]);
+  const printAll = useCallback(
+    async (drawn: (ready: number) => boolean) => {
+      const all = await everyCopy(printsCopies!.count, drawn);
+      setPrintsCopies(null);
+      if (all) setOut(all.pages, all.free);
+    },
+    [everyCopy, printsCopies, setOut],
+  );
   const askName = useCallback(() => {
     if (doc) setRenaming(true);
   }, [doc]);
@@ -727,6 +750,16 @@ function Window() {
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />
+      <PrintCopiesDialog
+        copies={printsCopies}
+        onThis={() => void printThis()}
+        onAll={printAll}
+        onPdf={() => {
+          setPrintsCopies(null);
+          exportChosen({ ...EXPORT_CHOICES[0]!, format: { kind: 'pdf', copies: { by: null } } });
+        }}
+        onClose={() => setPrintsCopies(null)}
+      />
       {printing && <PrintPages pages={printing} onReady={(width, height) => void printPages(width, height).catch(failed)} />}
       <ImportDropped
         name={importing?.name ?? null}

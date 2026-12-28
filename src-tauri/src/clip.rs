@@ -83,6 +83,8 @@ pub enum Run {
         link: Option<String>,
         /// The colour the words were given in Quoin, as `#rrggbb`.
         colour: Option<String>,
+        /// The size they were given there, in hundredths of that around them.
+        size: Option<u16>,
     },
     /// A mark for the index or the glossary, copied within Quoin (#307).
     Entry {
@@ -165,6 +167,7 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
                     marks: Vec::new(),
                     link: None,
                     colour: None,
+                    size: None,
                 };
             }
         }
@@ -422,6 +425,7 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             marks,
             link,
             colour,
+            size,
         } => {
             let mut marks = marks.clone();
             marks.sort();
@@ -444,6 +448,9 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             }
             if let Some(colour) = colour.as_deref().and_then(rgb) {
                 out = Inline::Marked(Mark::Colour(colour), vec![out]);
+            }
+            if let Some(size) = size.filter(|s| (10..=2000).contains(s)) {
+                out = Inline::Marked(Mark::Size(size), vec![out]);
             }
             match link {
                 Some(url) if url.starts_with("http") || url.starts_with("mailto:") => {
@@ -728,17 +735,19 @@ mod tests {
     }
 
     #[test]
-    fn highlighted_and_coloured_words_keep_what_they_have() {
+    fn highlighted_coloured_and_large_words_keep_what_they_have() {
         let words = serde_json::json!([{"type": "paragraph", "runs": [
             {"text": "seen", "marks": ["highlight"]},
             {"text": " "},
             {"text": "red", "marks": ["strong"], "colour": "#b00020"},
             {"text": " and "},
             {"text": "not", "colour": "red"},
+            {"text": " "},
+            {"text": "large", "size": 150},
         ]}]);
         assert_eq!(
-            pasted("A | day.\n", words, "seen red and not"),
-            "A #highlight[seen] #text(fill: rgb(\"#b00020\"))[*red*] and not day.\n"
+            pasted("A | day.\n", words, "seen red and not large"),
+            "A #highlight[seen] #text(fill: rgb(\"#b00020\"))[*red*] and not #text(size: 1.5em)[large] day.\n"
         );
     }
 

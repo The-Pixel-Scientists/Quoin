@@ -85,6 +85,7 @@ struct Look {
     strike: bool,
     highlight: bool,
     colour: Option<[u8; 6]>,
+    size: Option<colours::Size>,
     sup: bool,
     sub: bool,
 }
@@ -97,6 +98,25 @@ struct Run {
     /// The equation this is, when `text` is only its words.
     maths: Option<String>,
 }
+
+impl Run {
+    /// Its size, where 1 is that of the text round it.
+    fn share(&self) -> f64 {
+        match self.look.size {
+            Some(size) => size.among(TEXT) / TEXT,
+            None => 1.0,
+        }
+    }
+
+    /// In letters of the text round it.
+    fn width(&self) -> f64 {
+        width(&self.text) * self.share()
+    }
+}
+
+/// How large the text of a page usually is, in points. That of a slide is
+/// larger, and so is a size that was meant for a page.
+const TEXT: f64 = 11.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -187,7 +207,7 @@ impl Para {
     }
 
     fn width(&self) -> f64 {
-        self.runs.iter().map(|r| width(&r.text)).sum()
+        self.runs.iter().map(Run::width).sum()
     }
 
     /// Lines it takes where `across` letters fit side by side.
@@ -205,7 +225,8 @@ impl Para {
             Kind::Maths => 2.4,
             kind => {
                 let across = across - 4.0 * kind.level() as f64;
-                (self.width() / across).ceil().max(1.0) + 0.35
+                let high = self.runs.iter().map(Run::share).fold(1.0, f64::max);
+                (self.width() / across).ceil().max(1.0) * high + 0.35
             }
         }
     }
@@ -697,6 +718,7 @@ impl Reader<'_> {
                             css.contains("font-weight: bold") || css.contains("font-weight: 700");
                         look.italic |= css.contains("font-style: italic");
                         look.colour = colours::of(el).or(look.colour);
+                        look.size = colours::size_of(el).or(look.size);
                     }
                     "br" => {
                         para.runs.push(Run {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The colour the writer gave words (issue #281), such as
-//! `#text(fill: rgb("#b00020"))[late]`, for the exports that start from
-//! Typst's HTML, which leaves it out. The colours a template sets are not
-//! among them: a web page and a Word file have looks of their own.
+//! The colour and the size the writer gave words (issues #281 and #475), such
+//! as `#text(fill: rgb("#b00020"))[late]`, for the exports that start from
+//! Typst's HTML, which leaves them out. What a template sets for all its words
+//! is not among them: a web page and a Word file have looks of their own.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::str::FromStr;
 
 use typst::World;
@@ -14,7 +15,8 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode, attr as names};
 
 use crate::dom::{attr, tag};
 
-/// Puts words with a colour in a `span` that says so.
+/// Puts words with a colour in a `span` that says so, and those with a size in
+/// one of their own.
 pub(crate) fn settle(document: &mut HtmlDocument, world: &dyn World) {
     let mut colours = Colours {
         world,
@@ -30,14 +32,72 @@ pub(crate) fn of(el: &HtmlElement) -> Option<[u8; 6]> {
     hex.try_into().ok()
 }
 
+/// How large words are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Size {
+    /// Hundredths of the size of the words round them.
+    Share(u16),
+    /// Hundredths of a point.
+    Points(u16),
+}
+
+impl Size {
+    /// `size` in hundredths, if it is one that words can have.
+    fn hundredths(size: f64) -> Option<u16> {
+        let size = (size * 100.0).round();
+        (size >= 1.0 && size <= f64::from(u16::MAX)).then_some(size as u16)
+    }
+
+    fn read(css: &str) -> Option<Size> {
+        let (number, unit) = css.split_at(css.len().checked_sub(2)?);
+        let size = Self::hundredths(number.parse().ok()?)?;
+        match unit {
+            "em" => Some(Size::Share(size)),
+            "pt" => Some(Size::Points(size)),
+            _ => None,
+        }
+    }
+
+    /// These words' size in points, among others that are `points` high.
+    pub(crate) fn among(self, points: f64) -> f64 {
+        match self {
+            Size::Share(share) => points * f64::from(share) / 100.0,
+            Size::Points(own) => f64::from(own) / 100.0,
+        }
+    }
+}
+
+/// As a web page writes it.
+impl fmt::Display for Size {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Size::Share(share) => write!(f, "{}em", f64::from(*share) / 100.0),
+            Size::Points(points) => write!(f, "{}pt", f64::from(*points) / 100.0),
+        }
+    }
+}
+
+/// The size a `span` from [`settle`] gives its words.
+pub(crate) fn size_of(el: &HtmlElement) -> Option<Size> {
+    Size::read(attr(el, "style")?.strip_prefix("font-size: ")?)
+}
+
 /// `colour` for a file that wants its letters large.
 pub(crate) fn digits(colour: [u8; 6]) -> String {
     String::from_utf8_lossy(&colour).to_uppercase()
 }
 
+/// What the writer said of some words.
+#[derive(Default, PartialEq)]
+struct Look {
+    /// As `#rrggbb`.
+    colour: Option<String>,
+    size: Option<Size>,
+}
+
 struct Colours<'a> {
     world: &'a dyn World,
-    /// The files that set a colour somewhere.
+    /// The files that set a colour or a size somewhere.
     sources: HashMap<FileId, Option<Source>>,
 }
 
@@ -47,41 +107,51 @@ impl Colours<'_> {
             return;
         }
         let mut out: Vec<HtmlNode> = Vec::with_capacity(el.children.len());
-        // The colour of the last of `out`, when it is one of ours.
-        let mut last: Option<String> = None;
+        // The look of the last of `out`, when it is one of ours.
+        let mut last = Look::default();
         for mut node in std::mem::take(&mut el.children) {
-            let colour = match &mut node {
+            let look = match &mut node {
                 HtmlNode::Text(_, span) => self.at(*span),
                 HtmlNode::Element(child) => {
                     self.inside(child);
-                    None
+                    Look::default()
                 }
-                _ => None,
+                _ => Look::default(),
             };
-            let Some(colour) = colour else {
+            if look == Look::default() {
                 out.push(node);
-                last = None;
-                continue;
-            };
-            if last.as_ref() == Some(&colour)
-                && let Some(HtmlNode::Element(before)) = out.last_mut()
-            {
-                before.children.push(node);
+                last = look;
                 continue;
             }
-            let mut words = HtmlElement::new(typst_html::tag::span);
-            words
-                .attrs
-                .push(names::style, format!("color: {colour}").as_str());
-            words.children.push(node);
-            out.push(HtmlNode::Element(words));
-            last = Some(colour);
+            if last == look
+                && let Some(HtmlNode::Element(before)) = out.last_mut()
+            {
+                let both = look.colour.is_some() && look.size.is_some();
+                match before.children.make_mut().last_mut() {
+                    Some(HtmlNode::Element(inner)) if both => inner.children.push(node),
+                    _ => before.children.push(node),
+                }
+                continue;
+            }
+            // Each on its own, as every writer of an export reads one.
+            if let Some(size) = look.size {
+                node = says(format!("font-size: {size}"), node);
+            }
+            if let Some(colour) = &look.colour {
+                node = says(format!("color: {colour}"), node);
+            }
+            out.push(node);
+            last = look;
         }
         el.children = out.into_iter().collect();
     }
 
-    /// The colour of the words written at `span`, as `#rrggbb`.
-    fn at(&mut self, span: Span) -> Option<String> {
+    /// The look of the words written at `span`.
+    fn at(&mut self, span: Span) -> Look {
+        self.read(span).unwrap_or_default()
+    }
+
+    fn read(&mut self, span: Span) -> Option<Look> {
         let id = span.id()?;
         let world = self.world;
         let source = self
@@ -89,29 +159,82 @@ impl Colours<'_> {
             .entry(id)
             .or_insert_with(|| {
                 let source = world.source(id).ok()?;
-                source.text().contains("fill").then_some(source)
+                let text = source.text();
+                (text.contains("fill") || text.contains("size")).then_some(source)
             })
             .as_ref()?;
         let leaf = source.find(span)?;
-        let mut above = std::iter::successors(Some(leaf), |n: &LinkedNode| n.parent().cloned());
-        // The nearest one says, also when it cannot be read here.
-        let nearest = above.find_map(|node| {
-            let call = node.cast::<ast::FuncCall>()?;
-            let ast::Expr::Ident(name) = call.callee() else {
-                return None;
+        let above = std::iter::successors(Some(leaf), |n: &LinkedNode| n.parent().cloned());
+        let mut colour = None;
+        let mut sizes = Vec::new();
+        for node in above {
+            let Some(call) = node.cast::<ast::FuncCall>() else {
+                continue;
             };
-            if name.as_str() != "text" {
-                return None;
+            if !matches!(call.callee(), ast::Expr::Ident(name) if name.as_str() == "text") {
+                continue;
             }
-            call.args().items().find_map(|arg| match arg {
-                ast::Arg::Named(named) if named.name().as_str() == "fill" => {
-                    Some(self::colour(named.expr(), world))
+            for arg in call.args().items() {
+                let ast::Arg::Named(named) = arg else {
+                    continue;
+                };
+                match named.name().as_str() {
+                    // The nearest one says, also when it cannot be read here.
+                    "fill" if colour.is_none() => {
+                        colour = Some(self::colour(named.expr(), world));
+                    }
+                    "size" => sizes.push(size(named.expr())),
+                    _ => {}
                 }
-                _ => None,
-            })
-        });
-        nearest.flatten()
+            }
+        }
+        Some(Look {
+            colour: colour.flatten(),
+            size: together(&sizes),
+        })
     }
+}
+
+/// `node` in a `span` with the style `css`.
+fn says(css: String, node: HtmlNode) -> HtmlNode {
+    let mut words = HtmlElement::new(typst_html::tag::span);
+    words.attrs.push(names::style, css.as_str());
+    words.children.push(node);
+    HtmlNode::Element(words)
+}
+
+/// The size that `sizes`, from the inside out, come to. `None` when it is no
+/// other than that of the words round them, or cannot be read here.
+fn together(sizes: &[Option<Size>]) -> Option<Size> {
+    let mut share = 1.0;
+    for size in sizes {
+        match (*size)? {
+            Size::Share(of) => share *= f64::from(of) / 100.0,
+            // What is outside this one has no more say.
+            Size::Points(points) => {
+                return Size::hundredths(share * f64::from(points) / 100.0).map(Size::Points);
+            }
+        }
+    }
+    let share = Size::hundredths(share).filter(|s| *s != 100);
+    share.map(Size::Share)
+}
+
+/// The size `expr` is. `None` for one that has to be worked out.
+fn size(expr: ast::Expr) -> Option<Size> {
+    let ast::Expr::Numeric(number) = expr else {
+        return None;
+    };
+    let (number, unit) = number.get();
+    let (make, points): (fn(u16) -> Size, _) = match unit {
+        ast::Unit::Em => (Size::Share, number),
+        ast::Unit::Pt => (Size::Points, number),
+        ast::Unit::Mm => (Size::Points, number * 72.0 / 25.4),
+        ast::Unit::Cm => (Size::Points, number * 72.0 / 2.54),
+        ast::Unit::In => (Size::Points, number * 72.0),
+        _ => return None,
+    };
+    Size::hundredths(points).map(make)
 }
 
 /// The colour `expr` names. `None` for one that has to be worked out.

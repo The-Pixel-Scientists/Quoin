@@ -857,3 +857,22 @@ fn boxes_stay_boxes() {
         "{text}"
     );
 }
+
+#[test]
+fn larger_and_smaller_words_keep_their_size() {
+    let (text, notes) = body(
+        "",
+        "\\begin{center}{\\Huge\\bfseries My Thesis\\par}\\end{center}\n\n\\section{\\large Heading}\n\nPlain {\\small smaller} and {\\fontsize{20}{24}\\selectfont big} words.\n\n\\begin{table}\\small\\begin{tabular}{ll}a & b\\\\ c & {\\footnotesize d}\\end{tabular}\\end{table}\n\n\\large Large. \\normalsize Usual.",
+    );
+    for words in [
+        "#text(size: 2.5em)[*My Thesis*]",
+        "= Heading",
+        "Plain #text(size: 0.9em)[smaller] and #text(size: 2em)[big] words.",
+        "[a], [b],",
+        "#text(size: 0.8em)[d]",
+        "#text(size: 1.25em)[Large.] Usual.",
+    ] {
+        assert!(text.contains(words), "{words} in {text}");
+    }
+    assert_eq!(notes, Vec::<String>::new());
+}

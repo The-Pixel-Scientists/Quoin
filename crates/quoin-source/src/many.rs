@@ -93,7 +93,7 @@ impl Document {
         self.same_words((Patch { range, text }, selected))
     }
 
-    /// Patch to take every mark and colour off the text in `range`, and where
+    /// Patch to take every mark, colour and size off the text in `range`, and where
     /// the text then is. Its links and the styles of its paragraphs stay.
     /// `None` when it has none.
     pub fn make_plain(
@@ -111,6 +111,7 @@ impl Document {
             Dressing::Highlight,
             Dressing::Strike,
             Dressing::Colour(None),
+            Dressing::Size(None),
         ] {
             // Where some of it has the mark, the first turn gives it to the rest.
             for _ in 0..2 {

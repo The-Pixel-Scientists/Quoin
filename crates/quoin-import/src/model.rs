@@ -534,6 +534,8 @@ pub enum Mark {
     /// Words given a colour in Quoin, copied and pasted there. A file that is
     /// brought in leaves its colours behind.
     Colour([u8; 3]),
+    /// Words larger or smaller than those around them, in hundredths (#475).
+    Size(u16),
 }
 
 /// The mark that puts a word in the index (#307), from the word and what goes

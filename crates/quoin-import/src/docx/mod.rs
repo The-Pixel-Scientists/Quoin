@@ -20,6 +20,7 @@ mod package;
 mod remarks;
 mod reviewed;
 mod runs;
+mod sizes;
 mod styles;
 mod table;
 mod tabs;
@@ -121,6 +122,9 @@ fn read_with(
         levels: clauses::Levels::default(),
         under: None,
         styled: Vec::new(),
+        dropped: None,
+        usual: None,
+        among: None,
         depth: 0,
         keeping: false,
         starts: Vec::new(),
@@ -159,6 +163,7 @@ fn read_with(
     }
 
     word.relations = relations;
+    word.usual = sizes::usual(body, &word.styles);
     let page = word.page(body);
     let marked = body.descendants().any(|n| {
         n.tag_name().name() == "instrText"
@@ -333,6 +338,13 @@ struct Word<'a> {
     /// Ids of the document's own styles, as they are first used, with the
     /// names they get.
     styled: Vec<(String, DocStyle)>,
+    /// A large first letter, which Word keeps in a paragraph of its own before
+    /// the one it starts.
+    dropped: Option<String>,
+    /// The size most words here have, and that of the paragraph being read,
+    /// where one that differs from it shows.
+    usual: Option<f64>,
+    among: Option<f64>,
     depth: usize,
     /// Whether what was read last is on one page with what comes next.
     keeping: bool,

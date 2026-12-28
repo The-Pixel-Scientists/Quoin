@@ -94,7 +94,7 @@ describe('marks and quotations (issue #198)', () => {
     fireEvent.keyDown(box, copy);
     act(() => editor.reveal(word + 2));
     fireEvent.keyDown(box, give);
-    await waitFor(() => expect(edits).toEqual([{ op: 'makeAlike', marks: ['underline'], colour: null, style: null, from: word, to: word + 5, word: word + 2 }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'makeAlike', marks: ['underline'], colour: null, size: null, style: null, from: word, to: word + 5, word: word + 2 }]));
   });
 
   it('types a space that keeps words on one line with Ctrl+Shift+Space (issue #458)', async () => {

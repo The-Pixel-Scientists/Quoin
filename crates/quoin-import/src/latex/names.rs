@@ -60,8 +60,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         onehalfspacing doublespacing leavevmode protect relax bgroup egroup begingroup endgroup \
         phantomsection samepage null \
         strut nolinebreak linebreak nopagebreak goodbreak filbreak break allowbreak unskip \
-        ignorespaces ignorespacesafterend normalsize small footnotesize scriptsize tiny large \
-        Large LARGE huge Huge selectfont rmfamily sffamily mdseries upshape \
+        ignorespaces ignorespacesafterend selectfont rmfamily sffamily mdseries upshape \
         normalfont rm sf listoftheorems \
         onecolumn landscape balance clubpenalty widowpenalty hline \
         toprule midrule bottomrule endhead endfirsthead endfoot endlastfoot arraybackslash \
@@ -79,7 +78,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         urlstyle fontfamily fontseries fontshape cline cmidrule \
         journal correspondingauthor facilities software shorttitle shortauthors setheadsepline \
         newdimen newskip sethlcolor";
-    const TWO: &str = "setlength addtolength addtocounter fontsize rule markboth \
+    const TWO: &str = "setlength addtolength addtocounter rule markboth \
         numberwithin settowidth settoheight newunicodechar DeclareSIUnit titlespacing \
         PassOptionsToPackage fancypagestyle pdfbookmark setkomafont addtokomafont definecolorset \
         counterwithin counterwithout crefname Crefname";
@@ -90,6 +89,23 @@ pub fn ignored(name: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// How large the words after a command such as `\\Large` are, in hundredths of
+/// the text's, by the step nearest to it in Quoin's own menu where one is.
+pub fn size(name: &str) -> Option<u16> {
+    Some(match name {
+        "tiny" => 50,
+        "scriptsize" => 65,
+        "footnotesize" => 80,
+        "small" => 90,
+        "large" => 125,
+        "Large" => 150,
+        "LARGE" => 175,
+        "huge" => 200,
+        "Huge" => 250,
+        _ => return None,
+    })
 }
 
 /// Units as siunitx names them.

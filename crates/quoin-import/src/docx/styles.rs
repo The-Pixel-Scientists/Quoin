@@ -31,6 +31,8 @@ pub(super) struct Look {
     /// A font whose letters are all one width.
     pub(super) mono: Option<bool>,
     pub(super) size: Option<f64>,
+    /// In hundredths of that of the words round it, where it stands out.
+    pub(super) share: Option<u16>,
     // Of paragraphs.
     pub(super) fill: Option<String>,
     pub(super) bar: Option<String>,
@@ -140,6 +142,7 @@ impl Look {
             lines: self.lines.or(under.lines),
             mono: self.mono.or(under.mono),
             size: self.size.or(under.size),
+            share: self.share.or(under.share),
             fill: self.fill.or(under.fill),
             bar: self.bar.or(under.bar),
             indent: self.indent.or(under.indent),

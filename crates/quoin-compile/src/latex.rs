@@ -13,6 +13,7 @@
 //! signs it has no letter for are written by name. Only a document in another
 //! script, such as Greek or Chinese, needs LuaLaTeX or XeLaTeX.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
@@ -24,7 +25,7 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::across;
 use crate::boxes;
-use crate::colours;
+use crate::colours::{self, Size};
 use crate::docx::leads_to;
 use crate::docx_contents;
 use crate::dom::{
@@ -1467,6 +1468,23 @@ impl<'a> Writer<'a> {
                             let _ = write!(self.out, "\\textcolor[HTML]{{{colour}}}{{");
                             close += 1;
                         }
+                        match colours::size_of(el) {
+                            Some(Size::Share(share)) => {
+                                let share = f64::from(share) / 100.0;
+                                let _ = write!(self.out, "\\sized{{{share}}}{{");
+                                close += 1;
+                            }
+                            Some(size) => {
+                                let points = size.among(1.0);
+                                let line = points * 1.2;
+                                let _ = write!(
+                                    self.out,
+                                    "{{\\fontsize{{{points}}}{{{line:.1}}}\\selectfont "
+                                );
+                                close += 1;
+                            }
+                            None => {}
+                        }
                         for (needle, command) in [
                             ("underline", "\\uline{"),
                             ("line-through", "\\sout{"),
@@ -1932,6 +1950,9 @@ impl<'a> Writer<'a> {
         if self.out.contains("\\hl{") {
             tex.push_str(HIGHLIGHT);
         }
+        if self.out.contains("\\sized{") {
+            tex.push_str(SIZED);
+        }
         tex.push_str("\n\\begin{document}\n\n");
         for (float, name) in self.counts.names() {
             let _ = writeln!(tex, "\\renewcommand{{\\{float}name}}{{{}}}", escape(name));
@@ -1939,7 +1960,7 @@ impl<'a> Writer<'a> {
         if let Some(style) = self.edges.first.filter(|_| !self.titled) {
             let _ = writeln!(tex, "\\thispagestyle{{{style}}}");
         }
-        tex.push_str(self.out.trim());
+        tex.push_str(own_lines(self.out.trim()).as_ref());
         tex.push_str("\n\n\\end{document}\n");
 
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -1958,6 +1979,49 @@ impl<'a> Writer<'a> {
         }
         Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
     }
+}
+
+/// `tex` with each paragraph that is all of one size ended inside of it, as
+/// LaTeX has the lines of one as far apart as its end says.
+fn own_lines(tex: &str) -> Cow<'_, str> {
+    const START: &str = "\n\\sized{";
+    if !tex.contains(START) {
+        return Cow::Borrowed(tex);
+    }
+    let mut out = String::with_capacity(tex.len());
+    let mut rest = tex;
+    while let Some(at) = rest.find(START) {
+        let (before, sized) = rest.split_at(at + START.len());
+        out.push_str(before);
+        let mut depth = 1;
+        let mut escaped = false;
+        let end = sized.char_indices().find(|(at, c)| {
+            match c {
+                _ if escaped => {
+                    escaped = false;
+                    return false;
+                }
+                '\\' => escaped = true,
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            // What stands between the two groups is not the end.
+            depth == 0 && !sized[at + 1..].starts_with('{')
+        });
+        let Some((end, _)) = end else {
+            rest = sized;
+            break;
+        };
+        out.push_str(&sized[..end]);
+        rest = &sized[end..];
+        let after = &rest[1..];
+        if after.is_empty() || after.starts_with("\n\n") || after.starts_with("\n\\end{") {
+            out.push_str("\\par");
+        }
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 /// How narrow the text of a page can be, in points.
@@ -1996,6 +2060,15 @@ const PLAIN_HEADINGS: &str = r"% The headings have no numbers, or have them as w
 const ALT_TEXT: &str = r"\makeatletter
 \ifcsname KV@Gin@alt\endcsname\else\define@key{Gin}{alt}{}\fi
 \makeatother
+";
+
+/// Words so many times as large as those round them, which bookmarks do not
+/// show.
+const SIZED: &str = r"\makeatletter
+\DeclareRobustCommand{\sized}[2]{{\dimen@=\f@size pt\dimen@=#1\dimen@
+  \fontsize{\dimen@}{1.2\dimen@}\selectfont #2}}
+\makeatother
+\pdfstringdefDisableCommands{\def\sized#1#2{#2}}
 ";
 
 /// Highlighted words, which go on to the next line as underlined ones do.

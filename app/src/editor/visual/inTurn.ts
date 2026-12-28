@@ -20,7 +20,7 @@ import { isMac } from '../../ui/icons.tsx';
 
 const MOVES: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
 
-const COMMANDS: readonly ShortcutCommand[] = ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'copy-look', 'give-look', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'spelling', 'footnote', 'reference', 'citation', 'link', 'math', 'comment'];
+const COMMANDS: readonly ShortcutCommand[] = ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'larger', 'smaller', 'copy-look', 'give-look', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'spelling', 'footnote', 'reference', 'citation', 'link', 'math', 'comment'];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const isSelectAll = (e: KeyboardEvent) => isMod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a';

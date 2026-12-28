@@ -127,8 +127,11 @@ impl Reader<'_> {
 
     fn cell(&mut self, text: &str) -> Cell {
         let mut cell = Cell::new(Vec::new());
-        // The columns say how it lines up, whatever goes for the table.
-        let around = std::mem::replace(&mut self.scope().align, Align::Auto);
+        // The columns say how it lines up, whatever goes for the table, and
+        // one set smaller all over is only a table.
+        let around = self.scope().clone();
+        self.scope().align = Align::Auto;
+        self.scope().size = None;
         let mut inside = text.trim().to_string();
         // `\multicolumn{2}{c}{\multirow{2}{*}{...}}` and the other way
         // round are both written.
@@ -151,7 +154,7 @@ impl Reader<'_> {
             inside = input.group();
         }
         let blocks = self.blocks(&inside);
-        self.scope().align = around;
+        *self.scope() = around;
         cell.blocks = blocks
             .into_iter()
             .flat_map(|b| match b {

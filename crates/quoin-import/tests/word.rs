@@ -2098,3 +2098,43 @@ fn breaks_stand_where_they_were_among_the_words() {
     let one = on("#pagebreak()").replacen("#pagebreak()\n\n", "", 1);
     assert_eq!(text(""), one);
 }
+
+#[test]
+fn words_that_stand_out_by_their_size_keep_it() {
+    let sized = |halves: u32, words: &str| r(&format!("<w:sz w:val=\"{halves}\"/>"), words);
+    // A file whose runs all say the size they have, which the style does not.
+    let usual = sized(
+        24,
+        "Words of the usual size go on for most of the text, as they do.",
+    );
+    let first = "<w:framePr w:dropCap=\"drop\" w:lines=\"3\"/>";
+    let cell = |words: &str| format!("<w:tc>{}</w:tc>", p("", &sized(18, words)));
+    let text = [
+        p("", &usual),
+        p(
+            "",
+            &[
+                sized(24, "Then "),
+                sized(48, "large"),
+                sized(26, " and nearly."),
+            ]
+            .concat(),
+        ),
+        format!("<w:p><w:pPr>{first}</w:pPr>{}</w:p>", sized(110, "O")),
+        p("", &sized(24, "nce upon a time.")),
+        format!(
+            "<w:tbl><w:tr>{}{}</w:tr></w:tbl>",
+            cell("Small"),
+            cell("table")
+        ),
+        p("H1", &sized(40, "All large")),
+    ];
+    let (main, _) = body(&text.concat());
+    assert!(
+        main.contains("Then #text(size: 2em)[large] and nearly."),
+        "{main}"
+    );
+    // The letter that Word sets on its own starts its word again.
+    assert!(main.contains("\n\nOnce upon a time."), "{main}");
+    assert_eq!(main.matches("size: ").count(), 1, "{main}");
+}

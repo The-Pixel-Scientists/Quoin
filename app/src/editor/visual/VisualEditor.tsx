@@ -42,6 +42,7 @@ import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
 import { dragCorner } from './pictureDrag.ts';
 import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
+import { nextSize, shareOf } from './sizes.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -169,6 +170,8 @@ export interface VisualEditorHandle {
   makePlain: () => void;
   /** Remembers how the words at the cursor or selected look, for `giveLook` to give to others. */
   copyLook: () => void;
+  /** Makes the selected words, or the one the cursor is in, the next size larger or smaller (issue #475). */
+  resize: (up: boolean) => void;
   giveLook: () => void;
   /** Puts the list item the cursor is in, or those selected, under the one above or back out. */
   shiftItems: (inwards: boolean) => boolean;
@@ -194,8 +197,8 @@ export interface VisualEditorHandle {
   setStyle: (style: string | null, round?: boolean) => Promise<string | null>;
   /** Keeps what is selected on one page, or lets what the cursor is in run over two (issue #455). */
   keepTogether: (on: boolean) => Promise<string | null>;
-  /** Sets the paragraphs of the selection in the middle or on the right, or back. */
-  toggleSide: (side: Side) => void;
+  /** Sets what is selected in the middle or on the right, or back. Answers whether some of it stays where it is, such as a table. */
+  toggleSide: (side: Side) => Promise<boolean>;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
   move: (up: boolean) => void;
   /** Puts the list the cursor is in, or what is selected, in order from A to Z or back, or makes a table of the lines (issue #440). */
@@ -209,9 +212,10 @@ export interface VisualEditorHandle {
   /**
    * Queues one edit, such as alt text or a table change, after any being
    * typed. Answers why it was refused, or null. With `quiet`, a refusal is
-   * only answered, not also said.
+   * only answered, not also said. What is put in goes in place of the words
+   * `over`, where it says some.
    */
-  apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
+  apply: (edit: Edit, quiet?: boolean, over?: { from: number; to: number }) => Promise<string | null>;
   /** Resolves once everything typed so far is in the document. */
   settled: () => Promise<void>;
   /** Whether an input method is part way through a word. */
@@ -292,6 +296,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
   colour?: string | null;
+  /** The size they were given, such as `1.5em`, or `mixed` (issue #475). */
+  size?: string | null;
   /** The character style the cursor is in, by its name in the source. */
   wordStyle?: string | null;
   /** The cursor is in a link, or the selection is all of one. */
@@ -713,6 +719,9 @@ function moreCells(view: PMView, key: string, pressed: string): CellsSelection |
 /** The blocks of the document that something is selected in. */
 const heldIn = (b: Built, { from, to }: Selection) => b.blocks.filter((x) => x.pmTo > from && x.pmFrom < to && x.index >= 0);
 
+/** The block the selection ends in. All of the document, as Ctrl+A selects it, ends after the last. */
+const blockOfHead = (b: Built, sel: Selection) => blockAt(b, sel.head) ?? (sel.empty ? undefined : heldIn(b, sel).at(-1));
+
 /** The edit that puts `style` once round all that is selected, or round the whole list or table that `here` is in. */
 function putRound(b: Built, sel: Selection, here: BlockMap, style: string): Edit {
   const held = heldIn(b, sel);
@@ -795,21 +804,22 @@ function marksAt(state: EditorState): Dressing[] {
 const styleAt = (state: EditorState) => (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
 
 /** How some words look, to give to others (issue #458). It is for all documents, as what is copied is. */
-type Look = { marks: Dressing[]; colour: [number, number, number] | null; style: string | null };
+type Look = { marks: Dressing[]; colour: [number, number, number] | null; size: number | null; style: string | null };
 let copiedLook: Look | null = null;
 
-/** The colour given to the words at the cursor or selected; `mixed` when they differ. */
-function colourAt(state: EditorState): string | null {
+/** The colour or size given to the words at the cursor or selected; `mixed` when they differ. */
+function givenAt(state: EditorState, what: 'colour' | 'size'): string | null {
   const { from, to, empty, $head } = state.selection;
   // The one nearest the words is the one they have.
-  const of = (marks: readonly PMMark[]) => (marks.findLast((m) => m.type.name === 'dress' && m.attrs['colour'])?.attrs['colour'] as string | undefined) ?? null;
+  const of = (marks: readonly PMMark[]) => (marks.findLast((m) => m.type.name === 'dress' && m.attrs[what])?.attrs[what] as string | undefined) ?? null;
   if (empty) return of($head.marks());
   const all = new Set<string | null>();
   state.doc.nodesBetween(from, to, (node) => {
-    if (node.isText) all.add(of(node.marks));
+    if (node.isText || node.type.name === 'chip') all.add(of(node.marks));
   });
   return all.size > 1 ? 'mixed' : ([...all][0] ?? null);
 }
+const colourAt = (state: EditorState) => givenAt(state, 'colour');
 
 /** What is selected, in source bytes: words, or a picture or other fixed block that can move. */
 function selectedIn(built: Built, state: EditorState): { from: number; to: number } | null {
@@ -1058,6 +1068,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (place.role === 'block' && place.kind.type === 'heading') place.side = latest.current.headingSides[place.kind.level];
       place.marks = [...here];
       place.colour = colourAt(state);
+      place.size = givenAt(state, 'size');
       place.wordStyle = styleAt(state);
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
@@ -1370,6 +1381,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       }),
     [run],
   );
+  /** The next size up or down for the selected words, or the one the cursor is in (issue #475). */
+  const resize = useCallback(
+    (up: boolean) =>
+      void run((bb, state) => {
+        const { empty, from, to, head } = state.selection;
+        const now = nextSize(shareOf(givenAt(state, 'size')), up);
+        const size = now === 100 ? null : now;
+        const cells = blockIn(state);
+        if (cells) return [{ op: 'markCells', ...cells, look: { type: 'size', size } }];
+        const range = empty ? wordAt(state.doc, head) : { from, to };
+        const r = range && toSourceRange(bb, range.from, range.to);
+        return r && r.to > r.from ? [{ op: 'resize', ...r, size }] : [];
+      }),
+    [run],
+  );
   const changeCase = useCallback((how: Case) => changeWords({ op: 'changeCase', case: how }), [changeWords]);
   const makePlain = useCallback(() => {
     // What was to be bold from here on is not.
@@ -1382,7 +1408,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const state = pm.current?.state;
     if (!state) return;
     const colour = /^#(..)(..)(..)$/.exec(colourAt(state) ?? '');
-    copiedLook = { marks: marksAt(state), colour: colour && [parseInt(colour[1]!, 16), parseInt(colour[2]!, 16), parseInt(colour[3]!, 16)], style: styleAt(state) };
+    const size = shareOf(givenAt(state, 'size'));
+    copiedLook = { size: size === 100 ? null : size, marks: marksAt(state), colour: colour && [parseInt(colour[1]!, 16), parseInt(colour[2]!, 16), parseInt(colour[3]!, 16)], style: styleAt(state) };
   }, []);
   const giveLook = useCallback(() => {
     if (!copiedLook) return latest.current.onRefused('Copy the look of some words first, then select the words to give it to.');
@@ -1418,10 +1445,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const toggleQuotation = useCallback(
     () =>
       void run((bb, state) => {
-        const { from } = state.selection;
-        const to = lastOf(state.selection);
-        const first = blockAt(bb, from);
-        const last = blockAt(bb, to);
+        const held = heldIn(bb, state.selection);
+        const first = blockAt(bb, state.selection.from) ?? held[0];
+        const last = blockAt(bb, lastOf(state.selection)) ?? held.at(-1);
         if (!first || !last) return [];
         const kept = keeping(bb, state.selection, first.src.start);
         if (first.frame?.callee === 'quote') return [{ op: 'setQuotation', first: first.index, last: first.index, on: false, ...kept }];
@@ -1438,7 +1464,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const setCounting = useCallback(
     (form: string) =>
       void run((bb, state) => {
-        const block = blockAt(bb, state.selection.head);
+        const block = blockOfHead(bb, state.selection);
         const sign = /[1aAiI]/.exec(form);
         if (block?.kind.type !== 'enum_item') return [];
         const at = toSource(bb, state.selection.head) ?? block.src.start;
@@ -1451,18 +1477,24 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** The paragraphs of the selection in the middle or on one side, or back from there (issue #226). */
   const toggleSide = useCallback(
-    (side: Side) =>
-      void run((bb, state) => {
-        const { from } = state.selection;
-        const first = blockAt(bb, from);
-        const last = blockAt(bb, lastOf(state.selection));
+    async (side: Side) => {
+      let stays = false;
+      const refused = await run((bb, state) => {
+        const held = heldIn(bb, state.selection);
+        const first = blockAt(bb, state.selection.from) ?? held[0];
+        const last = blockAt(bb, lastOf(state.selection)) ?? held.at(-1);
         if (!first || !last) return [];
-        const now = (first.frame?.side ?? first.side) === side ? null : side;
-        if (first.title) {
-          // The title has a rule of its own, a line above all of them, so what else is selected goes first.
-          const under = bb.blocks.slice(bb.blocks.indexOf(first) + 1, bb.blocks.indexOf(last) + 1).filter((b) => b.index >= 0);
-          return [...(under.length > 0 ? [{ op: 'setSide' as const, first: under[0]!.index, last: last.index, side: now, at: under[0]!.src.start }] : []), { op: 'setDocSetting', rule: 'title', name: 'align', value: now }];
+        if (held.length > 1 && held[0]!.index !== held.at(-1)!.index) {
+          // The title, the headings and the paragraphs of it go, in one step (issue #473).
+          const goes = held.filter((b) => b.title || b.frame?.side || (b.role === 'block' && ['paragraph', 'heading'].includes(b.kind.type)));
+          if (goes.length > 0) {
+            const there = goes.every((b) => (b.kind.type === 'heading' ? bb.headingSides[b.kind.level] : (b.frame?.side ?? b.side)) === side);
+            stays = !there && held.some((b) => !goes.includes(b) && (b.role !== 'block' || b.picture || isItem(b.kind)));
+            return [{ op: 'setSide', first: held[0]!.index, last: held.at(-1)!.index, side: there ? null : side, ...keeping(bb, state.selection, first.src.start) }];
+          }
         }
+        const now = (first.frame?.side ?? first.side) === side ? null : side;
+        if (first.title) return [{ op: 'setDocSetting', rule: 'title', name: 'align', value: now }];
         if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
         // The headings of a level look alike, so all of them go there (issue #438).
         if (first === last && first.role === 'block' && first.kind.type === 'heading') {
@@ -1471,18 +1503,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return [{ op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: latest.current.headingSides[level] === side ? back : side }];
         }
         if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
-          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to one side.');
+          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs and headings can go in the middle or to one side.');
           return [];
         }
         return [{ op: 'setSide', first: first.index, last: last.index, side: now, ...keeping(bb, state.selection, first.src.start) }];
-      }),
+      });
+      return stays && refused === null;
+    },
     [run],
   );
 
   const setStyle = useCallback(
     (style: string | null, goesRound?: boolean) =>
       run((bb, state) => {
-        const here = blockAt(bb, state.selection.head);
+        const here = blockOfHead(bb, state.selection);
         const held = heldIn(bb, state.selection);
         const box = here && boxRound(bb, here);
         const plain = (held.length > 0 || !here ? held : [here]).every((b) => b.role === 'block' && b.kind.type === 'paragraph');
@@ -1507,7 +1541,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const keepTogether = useCallback(
     (on: boolean) =>
       run((bb, state) => {
-        const here = blockAt(bb, state.selection.head);
+        const here = blockOfHead(bb, state.selection);
         const kept = here && boxRound(bb, here, true);
         if (!here || (kept && on)) return [];
         if (!on) return kept ? [{ op: 'setParagraphStyle', block: kept.index, style: null, around: true }] : [];
@@ -1525,7 +1559,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const chosen = bb.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && b.role === 'block' && b.editable);
         const several = chosen.length > 1 && kind.type !== 'title' ? toSourceRange(bb, from, to) : null;
         if (several) return [{ op: 'setBlockKinds', first: chosen[0]!.index, last: chosen.at(-1)!.index, kind, ...several }];
-        const block = blockAt(bb, state.selection.head);
+        const block = blockOfHead(bb, state.selection);
         // One in the middle comes out, and the first of its level is there again as a heading.
         const side = block?.frame?.side;
         if (block && side && kind.type !== 'paragraph') {
@@ -1611,7 +1645,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         const { selection } = state;
         if (selection instanceof CellsSelection) return sp.set.add(state.doc, selection.cells.map((c) => Decoration.node(c.pos, c.pos + c.node.nodeSize, { class: 'q-cell-chosen', 'aria-selected': 'true' })));
-        return sp.set;
+        // The browser shows no selection over what has its own look, so a
+        // name from a list seemed not to be selected.
+        if (selection.empty || selection instanceof NodeSelection) return sp.set;
+        const chosen: Decoration[] = [];
+        state.doc.nodesBetween(selection.from, selection.to, (n, pos) => {
+          if (n.type.name === 'chip') chosen.push(Decoration.node(pos, pos + n.nodeSize, { class: 'q-chip-chosen' }));
+        });
+        return chosen.length > 0 ? sp.set.add(state.doc, chosen) : sp.set;
       },
       // Nothing changes the document but the shell's answers.
       dispatchTransaction(tr) {
@@ -2287,6 +2328,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
         if (matches(e, keys.capitals)) return changeCase('next'), true;
         if (matches(e, keys['copy-look'])) return copyLook(), true;
+        if (matches(e, keys.larger)) return resize(true), true;
+        if (matches(e, keys.smaller)) return resize(false), true;
         if (matches(e, keys['give-look'])) return giveLook(), true;
         // Word's keys for a space that keeps the words beside it together.
         if (e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey && key === ' ') return void run(replaceSelection('\u00a0')), true;
@@ -2470,9 +2513,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       source: () => shownSource.current,
       sections: () => shownView.current.sections ?? [],
       paragraphs: () => (pm.current ? paragraphsIn(pm.current.state.doc) : []),
-      apply: (edit, quiet) => {
+      apply: (edit, quiet, over) => {
+        if (over && 'at' in edit) return run(() => [{ op: 'deleteRange', ...over }, { ...edit, at: over.from }], quiet);
         // A dialog knows only the words of the cell that the block began in.
-        const cells = edit.op === 'colour' && pm.current ? blockIn(pm.current.state) : null;
+        const cells = (edit.op === 'colour' || edit.op === 'resize') && pm.current ? blockIn(pm.current.state) : null;
+        if (cells && edit.op === 'resize') return run(() => [{ op: 'markCells', ...cells, look: { type: 'size', size: edit.size } }], quiet);
         if (cells && edit.op === 'colour') return run(() => [{ op: 'markCells', ...cells, look: { type: 'colour', colour: edit.colour } }], quiet);
         if (edit.op !== 'assistant') return run(() => [edit], quiet);
         // An assistant's change never breaks into a word an input method is
@@ -2580,6 +2625,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         makePlain();
         pm.current?.focus();
       },
+      resize: (up) => {
+        resize(up);
+        pm.current?.focus();
+      },
       copyLook: () => {
         copyLook();
         pm.current?.focus();
@@ -2625,8 +2674,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       setStyle,
       keepTogether,
       toggleSide: (side) => {
-        toggleSide(side);
+        const done = toggleSide(side);
         pm.current?.focus();
+        return done;
       },
       move: (up) => {
         moveBlocks(up);
@@ -2663,8 +2713,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const { from, to, head } = v.state.selection;
         const r = chosen(b, v.state.selection);
         if (!r) return null;
-        const place = placeOf(blockAt(b, head));
-        if (place) place.colour = colourAt(v.state);
+        const place = placeOf(blockOfHead(b, v.state.selection));
+        if (place) [place.colour, place.size] = [colourAt(v.state), givenAt(v.state, 'size')];
         if (place && v.state.selection instanceof CellsSelection) place.cells = v.state.selection.block;
         const { depth, parent } = v.state.selection.$head;
         const blank = depth === 1 && parent.type.name === 'paragraph' && parent.content.size === 0;

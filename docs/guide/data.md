@@ -25,7 +25,8 @@ See [Figures from Tally](tally.md).
 A document can have a copy for each row of a file: a letter for each person,
 or a certificate for each name.
 
-1. Put the cursor where a name or an address should go, and choose **Data**.
+1. Put the cursor where a name or an address should go, or select a word that keeps
+   its place, such as NAME. Choose **Data**, or type `mail merge` in Find anything (Ctrl+K).
 2. Choose the file, then **A copy for each row**, and choose the column.
 3. Do the same for anything else that differs. Take it all from one file.
 
@@ -33,6 +34,8 @@ The writing shows the name of each column. The pages show the copy for the
 first row, and the buttons above them go to the others. A cell with nothing in
 it leaves nothing, and a line with nothing else on it goes too, so an address without a
 second line has no gap in it.
+
+**Print** asks whether you want the copy on the pages or all of them.
 
 To make the copies, choose **Export** and **PDF**. You can have a PDF for each
 row, in a new folder and each named by a column, or all of them in one PDF to print. That one has

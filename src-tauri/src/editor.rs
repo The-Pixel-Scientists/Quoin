@@ -200,7 +200,7 @@ pub enum Edit {
         #[serde(default)]
         word: Option<usize>,
     },
-    /// Takes every mark and colour off the text. `word` is as in `ChangeCase`.
+    /// Takes every mark, colour and size off the text. `word` is as in `ChangeCase`.
     MakePlain {
         from: usize,
         to: usize,
@@ -208,13 +208,15 @@ pub enum Edit {
         word: Option<usize>,
     },
     /// Has the text look as other text that was pointed out: these marks, this
-    /// colour and this character style, and nothing else (#458). `word` is as
+    /// colour, this size and this character style, and nothing else (#458). `word` is as
     /// in `ChangeCase`.
     MakeAlike {
         from: usize,
         to: usize,
         marks: Vec<MarkKind>,
         colour: Option<[u8; 3]>,
+        #[serde(default)]
+        size: Option<u16>,
         style: Option<String>,
         #[serde(default)]
         word: Option<usize>,
@@ -230,6 +232,13 @@ pub enum Edit {
         from: usize,
         to: usize,
         colour: Option<[u8; 3]>,
+    },
+    /// Makes the text larger or smaller than what is round it, in hundredths,
+    /// or the same again (#475).
+    Resize {
+        from: usize,
+        to: usize,
+        size: Option<u16>,
     },
     /// Sets the paragraphs from block `first` to `last` apart as a
     /// quotation, or takes that away (#198). `at` is the cursor.
@@ -1140,6 +1149,7 @@ impl From<MarkKind> for Dressing {
 pub enum CellsLook {
     Mark { mark: MarkKind },
     Colour { colour: Option<[u8; 3]> },
+    Size { size: Option<u16> },
     Plain,
 }
 
@@ -1786,6 +1796,7 @@ impl EditorDoc {
                 None => with_caret(d.start_title(*at), &mut set_caret),
             },
             Edit::Colour { from, to, colour } => selecting(d.make_marked(range(*from, *to), Dressing::Colour(*colour)), &mut marked),
+            Edit::Resize { from, to, size } => selecting(d.make_marked(range(*from, *to), Dressing::Size(*size)), &mut marked),
             Edit::ChangeCase { from, to, case, word } => {
                 match d.change_case(range(*from, *to), *case).map_err(describe)? {
                     Some((patch, now)) => {
@@ -1806,9 +1817,10 @@ impl EditorDoc {
                     None => return self.unchanged(&before),
                 }
             }
-            Edit::MakeAlike { from, to, marks, colour, style, word } => {
+            Edit::MakeAlike { from, to, marks, colour, size, style, word } => {
                 let mut like: Vec<Dressing> = marks.iter().map(|m| (*m).into()).collect();
                 like.extend(colour.map(|c| Dressing::Colour(Some(c))));
+                like.extend(size.map(|s| Dressing::Size(Some(s))));
                 match d.make_alike(range(*from, *to), &like, style.as_deref()).map_err(describe)? {
                     Some((patch, now)) => {
                         set_caret = word.map(|at| now.start + d.text_len(*from..at.max(*from)));
@@ -1964,10 +1976,17 @@ impl EditorDoc {
                 side,
                 at,
                 selected,
-            } => match d.set_side(*first, *last, side.map(Across::from), *at) {
+            } => {
+                let side = side.map(Across::from);
+                let made = if first < last {
+                    d.set_sides(*first, *last, side, *at)
+                } else {
+                    d.set_side(*first, *last, side, *at)
+                };
+                match made {
                 Err(EditError::WrongKind) => {
                     return Err(
-                        "Only paragraphs can go in the middle or to the right. The document’s design sets the rest."
+                        "Only paragraphs and headings can go in the middle or to the right. The document’s design sets the rest."
                             .into(),
                     );
                 }
@@ -1976,7 +1995,8 @@ impl EditorDoc {
                     set_caret = marked.is_none().then_some(caret);
                     patch
                 }),
-            },
+                }
+            }
             Edit::StartSide { at, side } => {
                 with_caret(d.start_side(*at, Across::from(*side)), &mut set_caret)
             }
@@ -2202,6 +2222,7 @@ impl EditorDoc {
                 let mark = match look {
                     CellsLook::Mark { mark } => Some((*mark).into()),
                     CellsLook::Colour { colour } => Some(Dressing::Colour(*colour)),
+                    CellsLook::Size { size } => Some(Dressing::Size(*size)),
                     CellsLook::Plain => None,
                 };
                 d.mark_cells(range(*from, *to), *block, mark)
@@ -2589,7 +2610,7 @@ impl EditorDoc {
                 | Edit::OneCaption { .. }
                 | Edit::SetNumbered { .. }
                 | Edit::SignHeading { .. }
-        );
+        ) || matches!(edit, Edit::SetSide { first, last, .. } if first < last);
         let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
         // a dash of those before a letter.

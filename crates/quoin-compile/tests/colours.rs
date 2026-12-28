@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Highlighted, struck through and coloured words in every export (#281).
+//! Highlighted, struck through and coloured words in every export (#281), and
+//! larger and smaller ones (#475).
 
 use std::io::{Cursor, Read};
 
@@ -9,8 +10,12 @@ const TEXT: &str = "= Late #text(fill: red)[news]\n\nA #highlight[marked] and #s
 
 /// The file as `format`, or `part` of one that is a zip.
 fn made(format: &ExportFormat, part: Option<&str>) -> String {
+    from(TEXT, format, part)
+}
+
+fn from(text: &str, format: &ExportFormat, part: Option<&str>) -> String {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join("main.typ"), TEXT).unwrap();
+    std::fs::write(folder.path().join("main.typ"), text).unwrap();
     let location = Location::find(folder.path()).unwrap();
     let mut compiler = Compiler::open(&location).unwrap();
     let file = compiler.export(format).unwrap().remove(0);
@@ -34,7 +39,7 @@ fn a_web_page_shows_them() {
         "<s>gone</s>",
         "Late <span style=\"color: #ff4136\">news</span>",
         "<span style=\"color: #b00020\">red, </span><strong><span style=\"color: #b00020\">bold</span></strong>",
-        "<span style=\"color: #5a5a5a\">grey</span>",
+        "<span style=\"color: #5a5a5a\"><span style=\"font-size: 9pt\">grey</span></span>",
         // One that cannot be read here is not the colour of the words round it.
         "<span style=\"color: #ff4136\">Outer </span>inner<span style=\"color: #ff4136\">.</span>",
     ] {
@@ -52,7 +57,7 @@ fn a_word_file_shows_them() {
         "<w:strike/></w:rPr><w:t xml:space=\"preserve\">gone",
         "<w:color w:val=\"B00020\"/></w:rPr><w:t xml:space=\"preserve\">red, ",
         "<w:b/><w:color w:val=\"B00020\"/></w:rPr><w:t xml:space=\"preserve\">bold",
-        "<w:color w:val=\"5A5A5A\"/></w:rPr><w:t xml:space=\"preserve\">grey",
+        "<w:color w:val=\"5A5A5A\"/><w:sz w:val=\"18\"/></w:rPr><w:t xml:space=\"preserve\">grey",
     ] {
         assert!(xml.contains(words), "{words} in {xml}");
     }
@@ -88,5 +93,46 @@ fn latex_shows_them() {
         "\\textcolor[HTML]{B00020}{red, }\\textbf{\\textcolor[HTML]{B00020}{bold}}",
     ] {
         assert!(tex.contains(words), "{words} in {tex}");
+    }
+}
+
+const SIZES: &str = "= Rain #text(size: 1.5em)[now]\n\nA #text(size: 2em)[large *and bold*, #text(size: 0.8em)[less so]] word.\n\n- #text(fill: red)[#text(size: 0.65em)[Small print]]\n\n#let name = \"Ada\"\n#text(size: 3em)[#name]\n\nAs #text(size: 1em)[ever].\n";
+
+#[test]
+fn words_keep_their_size() {
+    let html = from(SIZES, &ExportFormat::Html, None);
+    for words in [
+        "Rain <span style=\"font-size: 1.5em\">now</span>",
+        "<span style=\"font-size: 2em\">large </span><strong><span style=\"font-size: 2em\">and bold</span></strong><span style=\"font-size: 2em\">, </span><span style=\"font-size: 1.6em\">less so</span> word",
+        "<span style=\"color: #ff4136\"><span style=\"font-size: 0.65em\">Small print</span></span>",
+        // What a value says is as large as the place it stands in.
+        "<span style=\"font-size: 3em\">Ada</span>",
+        "As ever.",
+    ] {
+        assert!(html.contains(words), "{words} in {html}");
+    }
+    let xml = from(SIZES, &ExportFormat::Docx, Some("word/document.xml"));
+    for words in [
+        // A heading's letters are 18 points high, and the text's 11.
+        "<w:sz w:val=\"54\"/></w:rPr><w:t xml:space=\"preserve\">now",
+        "<w:sz w:val=\"44\"/></w:rPr><w:t xml:space=\"preserve\">large ",
+        "<w:b/><w:sz w:val=\"44\"/></w:rPr><w:t xml:space=\"preserve\">and bold",
+        "<w:sz w:val=\"14\"/></w:rPr><w:t xml:space=\"preserve\">Small print",
+        "<w:sz w:val=\"66\"/></w:rPr><w:t xml:space=\"preserve\">Ada",
+    ] {
+        assert!(xml.contains(words), "{words} in {xml}");
+    }
+    let tex = from(SIZES, &ExportFormat::Latex, Some("main.tex"));
+    for words in [
+        "\\DeclareRobustCommand{\\sized}",
+        "Rain \\sized{1.5}{now}",
+        "\\textcolor[HTML]{FF4136}{\\sized{0.65}{Small print}}",
+        "\\sized{3}{Ada\\par}",
+    ] {
+        assert!(tex.contains(words), "{words} in {tex}");
+    }
+    let slide = from(SIZES, &ExportFormat::Pptx, Some("ppt/slides/slide1.xml"));
+    for words in ["sz=\"4000\"", "sz=\"3200\"", "sz=\"6000\""] {
+        assert!(slide.contains(words), "{words} in {slide}");
     }
 }

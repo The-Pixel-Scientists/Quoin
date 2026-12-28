@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::lines::shade;
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
-use super::{MAX_DEPTH, Target, Word, equations};
+use super::{MAX_DEPTH, Target, Word, equations, sizes, words_in};
 use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
@@ -274,6 +274,10 @@ impl Word<'_> {
     }
 
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
+        if sizes::is_drop_cap(node) {
+            self.dropped = Some(words_in(node)).filter(|w| !w.is_empty());
+            return;
+        }
         let settings = child(node, "pPr");
         let style = settings
             .and_then(|p| child(p, "pStyle"))
@@ -298,7 +302,13 @@ impl Word<'_> {
         let words = matches!(role, Role::Body | Role::Own(_)) && self.depth <= 3;
         let keeps = words && self.list_of(style.as_deref(), settings).is_none();
         let outside = std::mem::replace(&mut self.keeps_tabs, keeps);
+        if let Some(letter) = self.dropped.take() {
+            line.push(Inline::Text(letter));
+        }
+        let among = sizes::round(node, &role, &self.styles, self.usual);
+        let among = std::mem::replace(&mut self.among, among);
         self.runs(node, &mut line, 0);
+        self.among = among;
         self.keeps_tabs = outside;
         line.signs_alone();
         line.close_to(0);

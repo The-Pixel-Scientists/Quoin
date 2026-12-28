@@ -8,7 +8,7 @@ use serde::Serialize;
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
-use crate::marks::only_colour;
+use crate::marks::{GIVEN, only_gives};
 use crate::reading::{Cell, cells};
 use crate::{Arg, BlockView, Document, EditError, Inline, Patch, PhraseError};
 use crate::{callee_name, escape_text, joins_call, string_literal};
@@ -95,11 +95,16 @@ const DRESS: &[&str] = &[
     "super",
 ];
 
-/// Whether a call to `text` with these arguments only colours its words.
-fn colours(args: &[Arg]) -> bool {
+/// Whether a call to `text` with these arguments only gives its words a
+/// colour, or only a size.
+fn only_one(args: &[Arg]) -> bool {
+    let mut given = 0;
     args.iter().all(|a| match a {
         Arg::Content { name: None, .. } => true,
-        Arg::Value { name, .. } | Arg::Call { name, .. } => name.as_deref() == Some("fill"),
+        Arg::Value { name, .. } | Arg::Call { name, .. } => {
+            given += 1;
+            given == 1 && name.as_deref().is_some_and(|n| GIVEN.contains(&n))
+        }
         _ => false,
     })
 }
@@ -524,14 +529,17 @@ impl Document {
         let name = parts.next().and_then(|c| callee_name(c.get()));
         name.is_some_and(|name| {
             self.dresses(&name)
-                || (name == "text" && parts.next_back().is_some_and(|a| only_colour(a.get())))
+                || (name == "text"
+                    && parts
+                        .next_back()
+                        .is_some_and(|a| only_gives(a.get()).is_some()))
         })
     }
 
     /// Whether the call to `name` with `args` only dresses the words it
-    /// holds, or gives them a colour.
+    /// holds, or gives them a colour or a size.
     pub(crate) fn only_dresses(&self, name: &str, args: &[Arg]) -> bool {
-        self.dresses(name) || (name == "text" && colours(args))
+        self.dresses(name) || (name == "text" && only_one(args))
     }
 
     /// Whether the call to `name` only dresses the words it holds.
