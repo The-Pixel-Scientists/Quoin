@@ -209,6 +209,27 @@ pub struct Counts {
     pub characters: usize,
     /// Paragraphs, headings and list items.
     pub blocks: usize,
+    /// Which of the words are no part of the text itself.
+    pub apart: Apart,
+}
+
+/// Words that a limit often leaves out (issue #490).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct Apart {
+    /// In the title and the headings.
+    pub headings: usize,
+    /// In footnotes, those of a table too.
+    pub notes: usize,
+    /// In tables, and the captions of figures.
+    pub tables: usize,
+}
+
+impl std::ops::AddAssign for Apart {
+    fn add_assign(&mut self, more: Self) {
+        self.headings += more.headings;
+        self.notes += more.notes;
+        self.tables += more.tables;
+    }
 }
 
 impl Document {
@@ -237,11 +258,26 @@ impl Counts {
             c.blocks += 1;
             let mut text = String::new();
             plain(&b.inlines, &mut text);
-            c.words += text.split_whitespace().count();
+            let words = words_in(&text);
+            c.words += words;
+            let mut apart = Apart::default();
+            apart_in(&b.inlines, &mut apart);
+            if matches!(b.kind, crate::BlockKindView::Heading { .. }) {
+                apart.headings = words - apart.notes - apart.tables;
+            }
+            c.apart += apart;
             c.characters += text.trim().chars().count();
         }
         c
     }
+}
+
+/// How many words `text` has. What only ends a sentence is none, such as the
+/// full stop after a footnote.
+fn words_in(text: &str) -> usize {
+    let ends = |c: char| ".,;:!?)]}”’»".contains(c);
+    let words = text.split_whitespace();
+    words.filter(|w| !w.chars().all(ends)).count()
 }
 
 fn plain(inlines: &[Inline], out: &mut String) {
@@ -254,6 +290,38 @@ fn plain(inlines: &[Inline], out: &mut String) {
             _ => {}
         }
     }
+}
+
+/// How many words of `inlines` are no part of the text itself.
+fn apart_in(inlines: &[Inline], out: &mut Apart) {
+    for i in inlines {
+        if let Inline::Call { name, args, .. } = i {
+            apart_of(name, args, out);
+        }
+    }
+}
+
+fn apart_of(name: &str, args: &[Arg], out: &mut Apart) {
+    let mut inside = Apart::default();
+    for a in args {
+        match a {
+            Arg::Content { inlines, .. } => apart_in(inlines, &mut inside),
+            Arg::Call { callee, args, .. } => apart_of(callee, args, &mut inside),
+            _ => {}
+        }
+    }
+    let words = || {
+        let mut said = String::new();
+        said_in(args, &mut said);
+        words_in(&said)
+    };
+    match name {
+        "footnote" => inside.notes = words(),
+        "title" => inside.headings = words() - inside.notes,
+        "figure" | "table" => inside.tables = words() - inside.notes,
+        _ => {}
+    }
+    *out += inside;
 }
 
 /// What a call says, also in the calls inside it: a figure has its table so.

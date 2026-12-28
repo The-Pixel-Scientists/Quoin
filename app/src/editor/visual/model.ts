@@ -386,7 +386,7 @@ export interface EditorView {
   /** The call of the frame just placed, as byte offsets (issue #34). */
   frame?: [number, number];
   /** Words and characters in the text a reader sees. */
-  counts?: { words: number; characters: number; blocks: number };
+  counts?: { words: number; characters: number; blocks: number; /** Which of the words are no part of the text itself. */ apart?: { headings: number; notes: number; tables: number } };
   /** The document's settings for its form (#124). */
   settings?: DocSettings;
   /** True when the pages have more than one column (issue #354). */
@@ -476,7 +476,7 @@ export type Edit =
   | { op: 'changeCells'; from: number; to: number; block: CellBlock; change: CellsChange }
   | { op: 'markCells'; from: number; to: number; block: CellBlock; look: CellsLook }
   /** Gives a table other lines or shades (issue #416). */
-  | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades }
+  | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades; room?: Room }
   /** Puts a colour behind the cells in `block`, or takes it off. */
   /** New words for cells of a table, by row and column, all in one go (issue #466). */
   | { op: 'writeCells'; from: number; to: number; cells: { row: number; column: number; text: string }[] }
@@ -504,6 +504,8 @@ export type Edit =
   | { op: 'insertTab'; at: number }
   /** What is on the page goes in the middle of it, top to bottom, or back (issue #478). */
   | { op: 'pageMiddle'; at: number }
+  | { op: 'stopAppendices' }
+  | { op: 'startAppendices'; at: number; /** What a new heading says, where the cursor is in none. */ title: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -680,6 +682,8 @@ export interface CellPlace {
   /** The lines and shades of the table. */
   lines: LinesNow;
   shades: Shades | 'own';
+  /** How much room its words have over and under them. */
+  room: Room | 'own';
   /** The colour behind this cell, when it has one of its own. */
   behind: string | null;
   /** It has no caption, and could have one (issue #372). */
@@ -919,9 +923,9 @@ export const schema = new Schema({
     },
     table: {
       content: 'row+',
-      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 }, lines: { default: 'document' }, widths: { default: null }, stands: { default: 'left' } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 }, lines: { default: 'document' }, room: { default: 'document' }, widths: { default: null }, stands: { default: 'left' } },
       // Seven columns or more get smaller letters, so that words fit whole in them.
-      toDOM: (n) => ['div', { class: `q-table q-lines-${n.attrs['lines'] as string}${(n.attrs['columns'] as number) > 6 ? ' q-table-many' : ''}`, role: 'table', style: columnsStyle(widthsOf(n.attrs as { widths: string | null; columns: number }), n.attrs['stands'] as Stands) }, 0],
+      toDOM: (n) => ['div', { class: `q-table q-lines-${n.attrs['lines'] as string} q-room-${n.attrs['room'] as string}${(n.attrs['columns'] as number) > 6 ? ' q-table-many' : ''}`, role: 'table', style: columnsStyle(widthsOf(n.attrs as { widths: string | null; columns: number }), n.attrs['stands'] as Stands) }, 0],
     },
     // Only there so that a screen reader can say which row and column the cursor is in (issue #265).
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
@@ -1492,6 +1496,8 @@ export type Lines = 'document' | 'all' | 'across' | 'top' | 'none';
 export type LinesNow = Lines | 'own' | 'signing';
 /** Which of its rows are shaded. */
 export type Shades = 'document' | 'top' | 'rows' | 'both';
+/** How much room is over and under its words: `write` is enough for a pen (issue #487). */
+export type Room = 'document' | 'more' | 'write';
 
 /** What the shell writes for each: `table/look.rs` in quoin-source has the same. */
 const LINES: Record<string, LinesNow> = {
@@ -1507,8 +1513,10 @@ const SHADES: Record<string, Shades> = {
   '(_, y) => if y == 0 { luma(225) } else if calc.even(y) { luma(242) }': 'both',
 };
 
-/** The lines and shades a table says it has. */
-function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; behind: (row: number) => string | null } {
+const ROOMS: Record<string, Room> = { '(y: 9pt)': 'more', '(y: 14pt)': 'write' };
+
+/** The lines, shades and room a table says it has. */
+function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; room: Room | 'own'; behind: (row: number) => string | null } {
   const known = <T>(name: string, all: Record<string, T>): T | 'document' | 'own' => {
     const is = named(args, name);
     return !is ? 'document' : ((is.type === 'value' && all[is.source]) || 'own');
@@ -1520,7 +1528,7 @@ function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; behind
     if (row === 0 && (shades === 'top' || shades === 'both')) return '#e1e1e1';
     return row > 0 && row % 2 === 0 && (shades === 'rows' || shades === 'both') ? '#f2f2f2' : every;
   };
-  return { lines: known('stroke', LINES), shades, behind };
+  return { lines: known('stroke', LINES), shades, room: known('inset', ROOMS), behind };
 }
 
 /** The sides in the `stroke:` of one cell, such as `(top: 0.5pt, bottom: 0.5pt)`. */
@@ -2047,7 +2055,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
       const columns = columnCount(widths);
       const laid = layCells(table.args, columns);
-      const { lines, shades, behind: shadeOf } = linesOf(table.args);
+      const { lines, shades, room, behind: shadeOf } = linesOf(table.args);
       const single = laid.cells.some((c) => c.edges !== '');
       const rows: PMNode[][] = [];
       let cellAt = at + 1;
@@ -2081,7 +2089,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           empty: content.range.start + 1,
           runs,
           editable: true,
-          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, behind, bare: fig.bare, ...across },
+          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, room, behind, bare: fig.bare, ...across },
         });
         rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
         cellAt = end + 1;
@@ -2090,7 +2098,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
         cellAt += 3;
       }
-      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns, lines, widths, stands: fig.stands }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
+      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns, lines, room, widths, stands: fig.stands }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
       // Past the ends of the last row and the table.
       at = cellAt + 2;
     }
@@ -2455,6 +2463,9 @@ const SET_NAMES: Record<string, string> = {
 
 /** Whether a locked block of Typst letters the headings after it, as Quoin writes it before the first appendix. */
 const startsAppendices = (source: string): boolean => /^#set heading\(numbering: "A/.test(source.trim());
+
+/** Whether the appendices of a file start somewhere in it. */
+export const hasAppendices = (view: EditorView): boolean => /^#set heading\(numbering: "A\.1", supplement: \[Appendix\]\)\n#counter\(heading\)\.update\(0\)$/m.test(view.source);
 
 /** Whether the headings at byte `at` of a file are lettered, as appendices. */
 export function letteredAt(view: EditorView, at: number): boolean {

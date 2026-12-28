@@ -288,6 +288,11 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 3,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 6,
     "characters": 65,
     "words": 16

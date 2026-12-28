@@ -10,7 +10,7 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{
-    BlockKind, Document, EditError, Patch, Restart, escape_markup, is_item, string_literal,
+    Block, BlockKind, Document, EditError, Patch, Restart, escape_markup, is_item, string_literal,
 };
 
 /// Which page the words after a page break go on.
@@ -282,6 +282,70 @@ impl Document {
             }
         }
         Ok((patch, caret))
+    }
+
+    /// Patch to have the headings of the appendices as they were before
+    /// [`Document::start_appendices`].
+    pub fn stop_appendices(&self) -> Result<Patch, EditError> {
+        let s = self.source();
+        let mut blocks = self.blocks().iter();
+        let start = blocks.find(|b| s[b.range.clone()].trim_end() == APPENDIX.trim_end());
+        let start = start.ok_or(EditError::Locked)?.range.start;
+        let rest = &s[start + APPENDIX.trim_end().len()..];
+        let end = s.len() - rest.trim_start_matches(['\n', '\r']).len();
+        Ok(Patch {
+            range: start..end,
+            text: String::new(),
+        })
+    }
+
+    /// Patch to have the headings from byte `at` on lettered as appendices
+    /// (#491). The heading at `at` is the first of them, or a new one that
+    /// says `title`, after what is there. Answers what to select: those
+    /// words, or nothing at where the cursor is.
+    pub fn start_appendices(
+        &self,
+        at: usize,
+        title: &str,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        if !self.letters_from().is_empty() {
+            return Err(EditError::LetteredAlready);
+        }
+        let s = self.source();
+        let here = |b: &&Block| b.range.start <= at && at <= b.range.end;
+        let on = self.blocks().iter().filter(here);
+        let first = |b: &&Block| b.kind == BlockKind::Heading(1);
+        let (patch, words) = match on.clone().find(first) {
+            Some(heading) => {
+                let start = s[..heading.range.start].rfind('\n').map_or(0, |i| i + 1);
+                let patch = Patch {
+                    range: start..start,
+                    text: APPENDIX.into(),
+                };
+                (patch, at + APPENDIX.len()..at + APPENDIX.len())
+            }
+            None => {
+                // Not between the words of a paragraph.
+                let mut on = on.filter(|b| b.kind != BlockKind::Break && b.range.start < at);
+                let at = on.next().map_or(at, |b| b.range.end);
+                let title = escape_markup(title);
+                let markup = format!("{APPENDIX}= {title}");
+                let patch = self.insert_block(at, &markup)?;
+                let there = patch.text.find(&markup).ok_or(EditError::BreaksSyntax)?;
+                let end = patch.range.start + there + markup.len();
+                (patch, end - title.len()..end)
+            }
+        };
+        let mut made = s.to_string();
+        made.replace_range(patch.range.clone(), &patch.text);
+        let made = Self::open(made, self.config.clone());
+        // In a box or a list they would be lettered no further than its end.
+        let holds = |b: &&Block| b.range.start <= words.start && words.end <= b.range.end;
+        let starts = made.blocks().iter().filter(first).any(|b| holds(&b));
+        match starts && made.appendices_before(words.start) {
+            true => Ok((patch, words)),
+            false => Err(EditError::NotHere),
+        }
     }
 
     /// Patch to change what is listed, the title and depth of the contents list in `block`.

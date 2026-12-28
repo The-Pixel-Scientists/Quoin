@@ -1,4 +1,5 @@
-//! The lines of a table and the shades of its rows and cells (issue #416).
+//! The lines of a table and the shades of its rows and cells (issue #416),
+//! and how much room its rows have (issue #487).
 //! Each choice is written as one short setting that anyone who knows Typst
 //! would write, and is known again by those same words.
 
@@ -34,6 +35,43 @@ pub enum Shades {
     /// Every other row.
     Rows,
     Both,
+}
+
+/// How much room is over and under the words of a table. A row still grows
+/// with them, which one of a set height would not.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Room {
+    #[default]
+    Document,
+    More,
+    /// Enough to write in by hand.
+    Write,
+}
+
+impl Room {
+    const WRITTEN: [Self; 2] = [Self::More, Self::Write];
+
+    /// The value of `inset:`.
+    pub fn typst(self) -> Option<&'static str> {
+        match self {
+            Self::Document => None,
+            Self::More => Some("(y: 9pt)"),
+            Self::Write => Some("(y: 14pt)"),
+        }
+    }
+
+    /// The nearest to that of a table with rows of these `heights`, in
+    /// points, where they say.
+    pub fn of(heights: &[Option<f64>]) -> Self {
+        let mut heights: Vec<f64> = heights.iter().map(|h| h.unwrap_or(0.0)).collect();
+        heights.sort_by(f64::total_cmp);
+        match heights.get(heights.len() / 2) {
+            Some(30.0..) => Self::Write,
+            Some(20.0..) => Self::More,
+            _ => Self::Document,
+        }
+    }
 }
 
 impl Lines {
@@ -90,6 +128,7 @@ pub(crate) fn is_known(value: &str) -> bool {
     let shades = Shades::WRITTEN.iter().filter_map(|s| s.typst());
     lines
         .chain(shades)
+        .chain(Room::WRITTEN.iter().filter_map(|r| r.typst()))
         .chain([SIGNING])
         .any(|known| known == value)
         || is_of_cell(value)
@@ -108,13 +147,14 @@ fn is_of_cell(value: &str) -> bool {
 }
 
 impl Document {
-    /// Patch to give the table at `call` other lines or other shades. What
-    /// is `None` stays as it is.
+    /// Patch to give the table at `call` other lines, other shades or other
+    /// room. What is `None` stays as it is.
     pub fn set_table_look(
         &self,
         call: Range<usize>,
         lines: Option<Lines>,
         shades: Option<Shades>,
+        room: Option<Room>,
     ) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
         let mut added = Vec::new();
@@ -122,6 +162,7 @@ impl Document {
         let changes = [
             ("stroke", lines.map(Lines::typst)),
             ("fill", shades.map(Shades::typst)),
+            ("inset", room.map(Room::typst)),
         ];
         for (name, value) in changes {
             let Some(value) = value else { continue };

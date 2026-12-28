@@ -754,6 +754,11 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 4
+    },
     "blocks": 8,
     "characters": 72,
     "words": 17

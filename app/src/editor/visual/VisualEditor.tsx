@@ -20,7 +20,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { cellAround, cellBeside, CellsSelection, columnOf, leaving, saidBeside } from './cells.ts';
+import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
 import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
@@ -37,6 +37,7 @@ import { written as columnsOf } from './columns.ts';
 import { fitGaps } from './gaps.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
+import { carryOn } from './series.ts';
 import { givesWay, productsOf, sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
@@ -187,6 +188,8 @@ export interface VisualEditorHandle {
   addUp: (language: string, average?: boolean) => Promise<Sum | null>;
   /** Multiplies the two columns before the one the cursor is in, and answers for how many rows (issue #466). */
   multiply: (language: string) => Promise<number>;
+  /** Goes on with the days, dates or numbers of the column or row the cursor is in, and answers in how many cells (issue #489). */
+  carryOn: (language: string, along: boolean) => Promise<number>;
   /** Starts a new line in the same paragraph, as Shift+Enter does. */
   breakLine: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
@@ -268,7 +271,7 @@ function wordsFrom(doc: PMNode, from: number, to: number): number {
     if (['fixed', 'piece', 'edge', 'data'].includes(node.type.name) || node.attrs['prompt'] === true) return false;
     if (!node.isTextblock) return true;
     const said = node.textBetween(Math.max(0, from - pos - 1), Math.min(node.content.size, to - pos - 1), ' ', ({ type, attrs: { kind, note } }) => (type.name === 'sign' ? ' ' : kind === 'math' ? ' x ' : kind === 'footnote' ? ` ${note as string} ` : kind === 'linebreak' || kind === 'parbreak' ? ' ' : ''));
-    words += said.split(/\s+/).filter(Boolean).length;
+    words += said.split(/\s+/).filter((w) => !/^[.,;:!?)\]}”’»]*$/.test(w)).length;
     return false;
   });
   return words;
@@ -2619,6 +2622,25 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         });
         pm.current?.focus();
         return why === null ? rows : 0;
+      },
+      carryOn: async (language, along) => {
+        let filled = 0;
+        const why = await run((_, state) => {
+          const at = cellAround(state.selection.$from);
+          if (at === null) return [];
+          const { table, said, empty } = onwards(state.doc, at, along);
+          const words = said.length > 0 ? carryOn(said, empty.length, language) : [];
+          const cells = empty.slice(0, words?.length ?? 0).map((cell, n) => ({ ...cell, text: words![n]! }));
+          filled = cells.length;
+          if (filled > 0) return [{ op: 'writeCells', from: table.attrs['from'] as number, to: table.attrs['to'] as number, cells }];
+          const [last] = said.slice(-1);
+          if (last === undefined) latest.current.onRefused(`Type the first one ${along ? 'in this row' : 'in this column, under its heading'}, such as Monday, 4 January, 09:00 or 1.`);
+          else if (empty.length === 0) latest.current.onRefused(`There are no empty cells ${along ? 'beside' : 'under'} “${last}” to fill. Add some ${along ? 'columns' : 'rows'} first.`);
+          else latest.current.onRefused(`What comes after “${last}” is not clear. Type the next one as well, or for names that take turns, all of them and then the first again.`);
+          return [];
+        });
+        pm.current?.focus();
+        return why === null ? filled : 0;
       },
       breakLine: () => void run(newLine),
       makePlain: () => {

@@ -5,8 +5,8 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
 use crate::{
-    Block, BlockKind, Document, EditError, Patch, is_item, is_setting, joins_call, mark_at_start,
-    nothing_but_a_marker, sign_len,
+    APPENDIX, Block, BlockKind, Document, EditError, Patch, is_item, is_setting, joins_call,
+    mark_at_start, nothing_but_a_marker, sign_len,
 };
 
 /// See [`Document::left_of`].
@@ -530,7 +530,11 @@ impl Document {
                     let (open, close) = (g.open == b.range, g.close == b.range);
                     open && g.close.end > range.end || close && g.open.start < range.start
                 });
-                if half || is_setting(code) && (!turn || stays.as_ref() == Some(&b.range)) {
+                // Where the appendices start goes as a heading does.
+                let letters = code == APPENDIX.trim_end();
+                if half
+                    || !letters && is_setting(code) && (!turn || stays.as_ref() == Some(&b.range))
+                {
                     kept.push(code);
                 }
                 continue;

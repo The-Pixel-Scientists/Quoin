@@ -25,7 +25,7 @@ const NOTHING = /^[-−–—]?$/;
 const SIGN = /[%\p{Sc}]/u;
 
 /** The sign before the decimals in `language`, and the one between thousands. */
-function signsOf(language: string): [decimal: string, group: string] {
+export function signsOf(language: string): [decimal: string, group: string] {
   try {
     const parts = new Intl.NumberFormat(language).formatToParts(1234567.8);
     const of = (type: string) => parts.find((p) => p.type === type)?.value;

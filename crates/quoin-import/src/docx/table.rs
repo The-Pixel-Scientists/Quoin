@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Tables, whose merged cells Word spreads over the grid.
 
+use quoin_source::Room;
 use roxmltree::Node;
 
 use super::Word;
@@ -28,6 +29,8 @@ impl Word<'_> {
             /// column it starts in.
             looks: Vec<(usize, lines::Cell)>,
             width: usize,
+            /// In points, where it is higher than its words may need.
+            high: Option<f64>,
         }
         let mut rows: Vec<Row> = Vec::new();
         let mut stack: Vec<Node> = vec![node];
@@ -124,6 +127,9 @@ impl Word<'_> {
                 cells,
                 looks,
                 width: at,
+                high: settings
+                    .and_then(|s| child(s, "trHeight"))
+                    .and_then(|h| Some(twips(h, "val")? / 2.54 * 72.0)),
             });
         }
         self.usual = usual;
@@ -185,7 +191,11 @@ impl Word<'_> {
                 }
             }
         }
-        let mut table = Table::default();
+        let heights: Vec<_> = rows.iter().map(|r| r.high).collect();
+        let mut table = Table {
+            room: Room::of(&heights),
+            ..Table::default()
+        };
         let mut placed = Vec::new();
         for (i, mut row) in rows.into_iter().enumerate() {
             for (at, cell, _) in &row.cells {

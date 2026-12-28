@@ -896,6 +896,13 @@
   border-inline-end: 1px solid var(--color-divider);
   border-bottom: 1px solid var(--color-divider);
 }
+/* Rows with more room (issue #487). */
+.q-visual .q-room-more .q-cell {
+  padding-block: 0.7em;
+}
+.q-visual .q-room-write .q-cell {
+  padding-block: 1.2em;
+}
 /* The items of a list in a cell (issue #441). Each sign stands in the room
    to the left of its line. */
 .q-visual .q-line {

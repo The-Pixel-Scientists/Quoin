@@ -124,6 +124,11 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 1,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 3,
     "characters": 9,
     "words": 2

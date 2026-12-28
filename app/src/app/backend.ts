@@ -375,6 +375,8 @@ export interface Rest {
   /** How many other files it is written in, and the words in them. */
   files: number;
   words: number;
+  /** Which of those are no part of the text itself. */
+  apart?: { headings: number; notes: number; tables: number };
   targets: RefTarget[];
   /** The headings in its other files, in the order of the document. */
   sections?: (Heading & { file: string })[];

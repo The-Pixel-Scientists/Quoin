@@ -211,9 +211,14 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 1,
     "characters": 56,
-    "words": 10
+    "words": 9
   },
   "running": {
     "footer": "",

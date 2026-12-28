@@ -2,7 +2,9 @@
 //
 //! Contents lists and page breaks (#199).
 
-use quoin_source::{BlockKind, Config, Document, EditError, Listed, NextPage, Patch, Restart};
+use quoin_source::{
+    APPENDIX, BlockKind, Config, Document, EditError, Listed, NextPage, Patch, Restart,
+};
 
 fn open(source: &str) -> Document {
     Document::open(source, Config::default())
@@ -466,4 +468,61 @@ fn a_page_break_stays_out_of_what_is_beside_it() {
         made.replace_range(patch.range, &patch.text);
         assert!(made.contains("\n#pagebreak()\n"), "{made:?}");
     }
+}
+
+#[test]
+fn appendices_start_at_a_heading_or_with_a_new_one() {
+    // Issue #491.
+    let mut doc = open("= One\n\nWords here.\n\n= Tables\n\nMore.\n");
+    let (patch, words) = doc.start_appendices(25, "Title").unwrap();
+    doc.apply_locked(&patch).unwrap();
+    let lettered = format!("= One\n\nWords here.\n\n{APPENDIX}= Tables\n\nMore.\n");
+    assert_eq!(doc.source(), lettered);
+    assert_eq!(doc.source()[words.start..].split('\n').next(), Some("les"));
+    let again = doc.start_appendices(2, "Title");
+    assert_eq!(again.unwrap_err(), EditError::LetteredAlready);
+    doc.apply_locked(&doc.stop_appendices().unwrap()).unwrap();
+    assert_eq!(doc.source(), "= One\n\nWords here.\n\n= Tables\n\nMore.\n");
+    assert!(doc.stop_appendices().is_err());
+    // From the middle of a paragraph it goes under all of that.
+    for (source, at, made) in [
+        (
+            "= One\n\nWords here.\n",
+            10,
+            "= One\n\nWords here.\n\n@= Title\n",
+        ),
+        (
+            "= One\n\nWords here.\n\n",
+            20,
+            "= One\n\nWords here.\n\n@= Title\n",
+        ),
+        ("== Two\n\nWords.\n", 4, "== Two\n\n@= Title\n\nWords.\n"),
+        (
+            "- a\n- b\n\nWords.\n",
+            3,
+            "- a\n- b\n\n@= Title\n\nWords.\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        let (patch, words) = doc.start_appendices(at, "Title").unwrap();
+        doc.apply_locked(&patch).unwrap();
+        assert_eq!(
+            doc.source().trim_end(),
+            made.replace('@', APPENDIX).trim_end()
+        );
+        assert_eq!(&doc.source()[words], "Title");
+    }
+}
+
+#[test]
+fn where_the_appendices_start_is_one_block_that_goes_whole() {
+    // Kept in part, it left a rule at the top with nowhere to write.
+    let source = format!("One x\n\n{APPENDIX}= Tables\n\nMore words.\n");
+    let mut doc = open(&source);
+    let locked = doc.blocks().iter().filter(|b| b.kind == BlockKind::Locked);
+    assert_eq!(locked.count(), 1);
+    let to = source.find("words").unwrap();
+    let patch = doc.delete_range(4..to).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), "One words.\n");
 }

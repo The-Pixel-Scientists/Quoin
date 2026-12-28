@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 
-use quoin_source::{Config, DocSettings, Nameless, PageSets, Running, Section, Target, reads};
+use quoin_source::{
+    Apart, Config, DocSettings, Nameless, PageSets, Running, Section, Target, reads,
+};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -60,6 +62,8 @@ pub struct Rest {
     pub files: usize,
     /// The words in them.
     pub words: usize,
+    /// Which of those are no part of the text itself.
+    pub apart: Apart,
     /// The names in them, in the order of the document.
     pub targets: Vec<Named>,
     /// What could be pointed at in every file, the one asked about too.
@@ -119,7 +123,9 @@ fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, config: &Config
             continue;
         }
         out.files += 1;
-        out.words += doc.counts().words;
+        let counts = doc.counts();
+        out.words += counts.words;
+        out.apart += counts.apart;
         let sections = doc.sections(&doc.counted()).into_iter();
         out.sections.extend(sections.map(|section| Headed {
             file: file.clone(),

@@ -172,6 +172,32 @@ export function saidBeside(doc: PMNode, pos: number): { above: string[]; before:
 /** What `cell` says. Live data and the like are one node each, and show what they say. */
 const says = (cell: Found) => cell.node.textBetween(0, cell.node.content.size, ' ', (leaf) => String(leaf.attrs['label'] ?? ''));
 
+/**
+ * What the last filled cells up to the one at `pos` say, down its column or
+ * along its row, and the empty ones that come right after them.
+ */
+export function onwards(doc: PMNode, pos: number, along: boolean): { table: PMNode; said: string[]; empty: { row: number; column: number }[] } {
+  const here = spot(doc.nodeAt(pos)!);
+  const table = tableOf(doc, pos);
+  // The headings over a column are not of it, and those beside a row are.
+  const line = cellsOf(doc, table)
+    .filter((c) => c.span === 1 && c.deep === 1 && (along ? c.row === here.row : c.column === here.column && !c.node.attrs['header']))
+    .sort((a, b) => a.row - b.row || a.column - b.column);
+  const words = line.map((c) => says(c).trim());
+  const at = (c: Found) => (along ? c.column : c.row);
+  let last = line.findLastIndex((c, i) => at(c) <= (along ? here.column : here.row) && words[i] !== '');
+  const beside = (i: number) => i > 0 && at(line[i]!) === at(line[i - 1]!) + 1;
+  let first = last;
+  while (beside(first) && words[first - 1] !== '') first -= 1;
+  const said = last < 0 ? [] : words.slice(first, last + 1);
+  const empty: { row: number; column: number }[] = [];
+  while (last >= 0 && last + 1 < line.length && beside(last + 1) && words[last + 1] === '') {
+    last += 1;
+    empty.push({ row: line[last]!.row, column: line[last]!.column });
+  }
+  return { table: doc.nodeAt(table)!, said, empty };
+}
+
 /** The cells of the column of the one at `pos` that are not headings or merged, with what the two before each say. */
 export function columnOf(doc: PMNode, pos: number): { table: PMNode; column: number; rows: { row: number; said: string; before: [string, string] }[] } {
   const { column } = spot(doc.nodeAt(pos)!);

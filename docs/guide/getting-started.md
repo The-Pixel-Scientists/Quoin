@@ -192,6 +192,14 @@ they will in the finished document.
   one under the top row or none, and shades the top row, every other row or both.
   **Colour behind** is for the cell you are in, or for all that you have selected.
   Exports keep both.
+- For a rota or a form to fill in by hand, press Ctrl+K, type `row height` and choose
+  **High enough to write in by hand**. It is in the same window as the lines, and rows
+  still grow with what is typed in them. Word, LaTeX and web pages get rows as high.
+- For a column of days, dates, times or numbers, type the first one, press Ctrl+K, type
+  `fill` and choose **Fill the cells below with what comes next**. After Monday comes
+  Tuesday, and after Week 1 comes Week 2. Type two to say how far apart they are, such as
+  09:00 and 09:30. Names can take turns: type them all once and then the first one again.
+  **Fill the cells beside** does the same along a row. Only empty cells are filled.
 - For a total, put the cursor in its cell, press Ctrl+K, type `sum` and choose **Add up
   the numbers above**. The sum is written as they are, with the same currency sign and
   decimals, and Quoin says when a cell above is no number. Where there are none above, it adds up
@@ -217,7 +225,13 @@ they will in the finished document.
   cross-references, citations and the word count take in the whole document,
   whichever chapter you are in.
 - For an appendix, tick **It is an appendix** when you add the chapter. It is
-  Appendix A, and the chapters after it are B, C and so on.
+  Appendix A, and the chapters after it are B, C and so on. In a document of one file,
+  put the cursor in its heading, press Ctrl+K, type `appendix` and choose **Start the
+  appendices here**. Away from a heading it starts a new one for you to name. The same
+  search takes the letters off again.
+- The words at the foot of the window are those of the whole document. Click them to see
+  how many are in headings, footnotes, tables and captions, and to set a word limit. The
+  foot then says how much of it you have used, with or without those.
 - **Cross-reference** lists every heading, figure, table, equation and numbered item in
   the whole document. Choose one, and it reads as on the page, such as "Table 1". The number
   follows any change, and stands before the table's caption as well.

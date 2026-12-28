@@ -629,6 +629,24 @@ fn the_colour_of_the_headings_comes_back() {
 }
 
 #[test]
+fn room_to_write_in_the_rows_comes_back() {
+    // Issue #487.
+    for room in ["(y: 14pt)", "(y: 9pt)"] {
+        let text = format!(
+            "#table(\n  columns: 2,\n  inset: {room},\n  [Monday], [],\n  [Tuesday], [],\n)\n"
+        );
+        for format in [ExportFormat::Docx, ExportFormat::Latex] {
+            let made = by_way_of(&format, &text).main;
+            assert!(
+                made.contains(&format!("inset: {room},")),
+                "{format:?} {made}"
+            );
+            assert!(!made.contains("align: horizon"), "{format:?} {made}");
+        }
+    }
+}
+
+#[test]
 fn a_column_break_comes_back() {
     // Issue #458.
     let text = "#set page(paper: \"a4\", columns: 2)\n\n= Plan\n\nLeft.\n\n#colbreak()\n\nRight.\n\n#colbreak()\n\n#table(\n  columns: 2,\n  [Ada], [4],\n)\n\nUnder.\n";

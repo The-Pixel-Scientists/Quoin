@@ -350,6 +350,11 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 1,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 6,
     "characters": 46,
     "words": 8

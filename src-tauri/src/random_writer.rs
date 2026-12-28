@@ -7,8 +7,8 @@ use std::ops::Range;
 
 use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{
-    Arg, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines, NextPage, Place,
-    Restart, RowChange, Shades, TOGETHER, TableChange as Table,
+    APPENDIX, Arg, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines, NextPage,
+    Place, Restart, Room, RowChange, Shades, TOGETHER, TableChange as Table,
 };
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -175,8 +175,9 @@ fn calls(source: &str) -> Vec<(usize, usize)> {
 /// The letters of the document, without spaces, signs and numbers: a number
 /// may turn into that of an item.
 fn letters(doc: &EditorDoc) -> String {
-    let source = doc.source();
-    let all = Document::open(source, Config::default()).plain_text(0..source.len());
+    // What an appendix is called is no word of the writer's.
+    let source = doc.source().replace(", supplement: [Appendix]", "");
+    let all = Document::open(&source, Config::default()).plain_text(0..source.len());
     all.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
@@ -405,6 +406,7 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
             to,
             lines,
             shades,
+            room: Some(*dice.of(&[Room::More, Room::Write, Room::Document])),
         };
         return (edit, true);
     }
@@ -610,6 +612,15 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
         }
         if dice.upto(20) == 0 {
             edits = vec![Edit::InsertTab { at }];
+            keeps = true;
+        }
+        if dice.upto(40) == 0 {
+            // No letters, as those there are what is compared.
+            let title = "1".into();
+            edits = vec![Edit::StartAppendices { at, title }];
+            if doc.source().contains(APPENDIX) {
+                edits = vec![Edit::StopAppendices];
+            }
             keeps = true;
         }
         if dice.upto(20) == 0 {

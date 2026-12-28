@@ -12,7 +12,7 @@ mod lines;
 mod look;
 mod turn;
 pub use cells::{Block as CellBlock, CellWords, CellsChange};
-pub use look::{Lines, Shades};
+pub use look::{Lines, Room, Shades};
 pub(crate) use look::{SIGNING, is_known};
 
 use std::collections::HashMap;

@@ -1,6 +1,6 @@
 //! Find and replace over the document's own text.
 
-use quoin_source::{Config, Document, EditError};
+use quoin_source::{Apart, Config, Document, EditError};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -125,4 +125,22 @@ fn signs_with_a_backslash_and_words_partly_bold_are_found() {
 fn counts_the_words_of_a_table_in_a_figure() {
     let src = "#figure(\n  table(\n    columns: 2,\n    [One two], [Three],\n  ),\n  caption: [Four five],\n)\n";
     assert_eq!(open(src).counts().words, 5);
+}
+
+#[test]
+fn says_which_words_are_no_part_of_the_text() {
+    // Issue #490.
+    let src = "#title[The wall]\n\n= One *heading*#footnote[Not this.]\n\nFive words are in \
+               here#footnote[A note of five words.]\\, or six.\n\n#figure(table(columns: 2, [a], \
+               [b c#footnote[More]]), caption: [What it is])\n\n#table([x], [y])\n";
+    let c = open(src).counts();
+    assert_eq!(
+        c.apart,
+        Apart {
+            headings: 4,
+            notes: 8,
+            tables: 8,
+        }
+    );
+    assert_eq!(c.words, 4 + 8 + 8 + 7);
 }

@@ -418,9 +418,14 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 3,
+      "notes": 0,
+      "tables": 3
+    },
     "blocks": 5,
     "characters": 66,
-    "words": 14
+    "words": 13
   },
   "data": [
     {

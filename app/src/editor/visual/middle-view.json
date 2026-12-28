@@ -130,6 +130,11 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 1,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 2,
     "characters": 17,
     "words": 3

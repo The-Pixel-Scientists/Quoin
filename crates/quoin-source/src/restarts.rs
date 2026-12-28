@@ -18,7 +18,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Block, BlockKind, Document, EditError, NextPage};
+use crate::{APPENDIX, Block, BlockKind, Document, EditError, NextPage};
 
 /// The number that the pages count on from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +125,31 @@ pub(crate) fn join(blocks: &mut Vec<Block>, text: &str) {
         };
         blocks.splice(first..=last, [whole]);
     }
+}
+
+/// Makes one block of the rule that letters the appendices and the count that
+/// starts again there (issue #491), so that neither goes without the other.
+pub(crate) fn join_letters(blocks: &mut Vec<Block>, text: &str) {
+    let starts = |b: &Block| {
+        let rest = &text[b.range.start..];
+        rest.starts_with(APPENDIX) || rest == APPENDIX.trim_end()
+    };
+    let Some(first) = blocks.iter().position(starts) else {
+        return;
+    };
+    let start = blocks[first].range.start;
+    let end = start + APPENDIX.trim_end().len();
+    let last = blocks.iter().position(|b| b.range.end >= end);
+    let Some(last) = last.filter(|l| text[blocks[*l].range.clone()].len() <= end - start) else {
+        return;
+    };
+    let whole = Block {
+        kind: BlockKind::Locked,
+        range: start..blocks[last].range.end.max(end),
+        locked: Vec::new(),
+        depth: 0,
+    };
+    blocks.splice(first..=last, [whole]);
 }
 
 impl Document {
