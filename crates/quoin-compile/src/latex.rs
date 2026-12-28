@@ -106,6 +106,7 @@ pub(crate) fn latex(
             .map(|title: String| escape(&title)),
         world: Some(world),
         mark: mark.to_owned(),
+        title_side: look.title_side.as_deref(),
         figures: [edges.look.unwrap_or("arabic"); 2],
         edges,
         sure_room: SURE_ROOM,
@@ -188,6 +189,8 @@ struct Writer<'a> {
     /// Marks for the index in the heading being written, which go after it:
     /// LaTeX would index the contents list too.
     for_index: String,
+    /// Where the document has its title, if not where lines start.
+    title_side: Option<&'a str>,
     /// Inside the document's title, whose footnotes are LaTeX's thanks.
     in_title: bool,
     /// Each style of the document's own that is round something, with the
@@ -200,6 +203,8 @@ struct Writer<'a> {
     keeps: bool,
     /// In words set in the middle or to one side, where nothing lines up.
     to_a_side: bool,
+    /// In a table's cell whose words are in its middle or at its right.
+    cell_to_a_side: bool,
     /// Inside a figure, a table or underlined words, which lose footnotes:
     /// they wait here until after it.
     floating: bool,
@@ -900,7 +905,12 @@ impl<'a> Writer<'a> {
                 if self.started() {
                     // LaTeX has its title start a page. A letter's subject
                     // is under who it is from and to.
-                    let _ = writeln!(self.out, "\\section*{{{words}}}\n");
+                    let way = match self.title_side {
+                        Some("center") => "\\centering ",
+                        Some("right") => "\\raggedleft ",
+                        _ => "",
+                    };
+                    let _ = writeln!(self.out, "\\section*{{{way}{words}}}\n");
                     return;
                 }
                 self.titled = true;
@@ -1374,7 +1384,18 @@ impl<'a> Writer<'a> {
                     "u" | "ins" => self.line_through("uline", el),
                     "mark" => self.line_through("hl", el),
                     // A line break only means something in the middle of a line.
-                    "br" if !self.at_line_start() => self.out.push_str("\\newline "),
+                    // `\newline` fills the line with room of its own, so that
+                    // one in the middle would not be (issue #480).
+                    "br" if !self.at_line_start() => {
+                        let sides = match self.in_cell {
+                            true => self.cell_to_a_side,
+                            false => self.to_a_side || self.in_title,
+                        };
+                        self.out.push_str(match sides {
+                            true => "\\linebreak ",
+                            false => "\\newline ",
+                        });
+                    }
                     "br" => {}
                     "img" => self.picture(el),
                     "math" => {
@@ -1755,6 +1776,7 @@ impl<'a> Writer<'a> {
                     });
                 }
                 self.cell_starts = self.out.len();
+                self.cell_to_a_side = own.is_some();
                 let mut held = c.cell.children.iter();
                 let bold = held.all(|n| match n {
                     HtmlNode::Element(e) => tag(e) == "strong",

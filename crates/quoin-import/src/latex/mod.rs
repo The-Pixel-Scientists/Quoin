@@ -96,6 +96,7 @@ pub fn read(
         lists: Vec::new(),
         thanks: Vec::new(),
         made_title: false,
+        centred_title: false,
         numbers_headings: true,
         chapters: false,
         contents: None,
@@ -231,6 +232,8 @@ struct Reader<'a> {
     lists: Vec<(String, u64)>,
     thanks: Vec<Vec<Inline>>,
     made_title: bool,
+    /// Whether a heading with the title's words says it is in the middle.
+    centred_title: bool,
     /// `secnumdepth` leaves room for at least the first kind of section.
     numbers_headings: bool,
     chapters: bool,
@@ -713,6 +716,12 @@ impl Reader<'_> {
                 self.push(Inline::LineBreak);
                 if let Some(high) = apart {
                     self.space(&high, false);
+                }
+            }
+            // With a number under 4 it says where a line may end.
+            "linebreak" => {
+                if self.input.option().is_none_or(|sure| sure.trim() == "4") {
+                    self.push(Inline::LineBreak);
                 }
             }
             "par" | "endgraf" => self.end_paragraph(),
@@ -1727,6 +1736,10 @@ impl Reader<'_> {
             return;
         }
         let body = self.runs(&title);
+        if let Some(of) = &self.doc.title {
+            self.centred_title |=
+                title.trim_start().starts_with("\\centering") && plain(of) == plain(&body);
+        }
         let level = match name {
             "part" => 0,
             "chapter" | "addchap" => 1,
@@ -2938,7 +2951,11 @@ impl Reader<'_> {
         } else {
             doc.blocks.splice(0..0, notes);
         }
+        let title = self.title_among(&mut doc);
         self.level_headings(&mut doc);
+        if let Some((at, title)) = title {
+            doc.blocks.insert(at, title);
+        }
         self.works.settle(&mut doc, self.pictures, self.notes);
         self.settle(&mut doc);
         letters::settle(&mut doc);
@@ -3018,6 +3035,23 @@ impl Reader<'_> {
             }
         }
         Some(out)
+    }
+
+    /// Takes out the heading that is the title, where the document has no
+    /// other: it says the same, and only empty space is before it, as
+    /// `\maketitle` would start a page (issue #479).
+    fn title_among(&self, doc: &mut Doc) -> Option<(usize, Block)> {
+        let name = doc.name.as_ref().filter(|_| doc.title.is_none())?;
+        let at = (doc.blocks.iter()).position(|b| !matches!(b, Block::Space(_)))?;
+        let Block::Heading { level, body, .. } = doc.blocks.get_mut(at).filter(|_| at > 0)? else {
+            return None;
+        };
+        if plain(body) != *name {
+            return None;
+        }
+        *level = 0;
+        doc.centred_title = self.centred_title;
+        Some((at, doc.blocks.remove(at)))
     }
 
     /// The first level a document uses is Typst's first.

@@ -80,9 +80,12 @@ they will in the finished document.
 - For empty space down the page, press Ctrl+K and type `space`. **Add empty space** takes
   a number of lines or centimetres, or all that the page has left, which puts what
   follows at the foot of the page. **Put what comes next at the foot of the page** does
-  that in one go. For a certificate or a title page, put one of those
-  above the words and one below, and they are in the middle. Click the space in the
-  writing to change it or take it out. Word, LaTeX and web pages get it too.
+  that in one go. Click the space in the writing to change it or take it out. Word, LaTeX
+  and web pages get it too.
+- For a page with its words in the middle from top to bottom, such as a title page or a
+  dedication, press Ctrl+K on it, type `middle` and choose **Put this page in the
+  middle, top to bottom**. It puts empty space above and below what is on that page.
+  Choose it again to take them out.
 - To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. Select several
   paragraphs first, with any headings, lists, pictures and tables between them, and one
   box goes round them all. The cursor in a list or a table puts the whole of it in one.
@@ -150,7 +153,8 @@ they will in the finished document.
   is in **Find anything** too. Backspace just after it takes it out.
 - For a wide table, put a page break before it, click the break and tick **Turn the
   pages after it on their side**. Do the same after the table to turn them upright
-  again. To have the whole document on its side, choose that in **Settings**.
+  again. To have the whole document on its side, press Ctrl+K, type `landscape` and
+  choose **Turn the pages on their side, or upright**.
 - A long table goes on over the pages, with its header row at the top of each. A short
   one stays in one piece. In a document from before this, Quoin says when rows are
   lost at the foot of a page, and **Let it go on over the pages** puts it right. It
@@ -515,8 +519,9 @@ such as "export" or "zoom", or something to do to the writing, such as "footnote
 "word count" and "clear formatting" find what you mean, with the keys for it
 beside it. You can ask in your own words too, such as "how do I add page numbers",
 and a small slip in the typing does no harm. Some things have no button in Basic, to
-keep it uncluttered, but you can still find them here. Press Ctrl+/ for a list of
-every keyboard shortcut.
+keep it uncluttered, but you can still find them here. While the pages show, choosing
+something for the writing goes back to it first, with the cursor where you left it.
+Press Ctrl+/ for a list of every keyboard shortcut.
 
 Right-click in the writing for what goes with the thing under the pointer: cut, copy
 and paste, rows and columns in a table, the size and alt text of a picture, a comment

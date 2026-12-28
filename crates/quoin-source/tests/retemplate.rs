@@ -199,6 +199,7 @@ fn no_words_are_lost_between_any_two_templates() {
         "article",
         "letter",
         "invoice",
+        "certificate",
         "cv",
         "minutes",
         "thesis",

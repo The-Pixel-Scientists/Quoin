@@ -1,7 +1,7 @@
 # Templates
 
 A template sets how a document looks and names the places its writing goes.
-Quoin comes with eleven starters:
+Quoin comes with twelve starters:
 
 - **Plain**: a title and a blank page.
 - **Report**: a title block, a summary, contents and numbered pages.
@@ -9,6 +9,9 @@ Quoin comes with eleven starters:
 - **Letter**: both addresses, a date, a subject and a sign-off.
 - **Invoice**: a table of items with a total, and how to pay. It does for a quote
   or a receipt too.
+- **Certificate**: a page on its side with a line round it, a name in large letters
+  and places to sign and date. With [a list of names](data.md#a-letter-or-certificate-for-each-person)
+  it makes one for each person.
 - **CV**: your work, study and skills in one column.
 - **Minutes**: who was there, numbered items and the actions.
 - **Thesis**: a title page, abstract, contents and numbered chapters.

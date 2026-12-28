@@ -107,6 +107,33 @@ fn a_line_before_the_writing_has_the_templates_letters() {
     assert!(!text(&files, "word/styles.xml").contains("Own-template-title"));
 }
 
+#[test]
+fn a_template_can_have_it_all_in_the_middle() {
+    // #479.
+    let word = template("certificate", &ExportFormat::Docx);
+    let document = text(&word, "word/document.xml");
+    let line = |words: &str| {
+        let mut lines = document.split("<w:p>");
+        lines.find(|p| p.contains(words)).unwrap()
+    };
+    for words in ["Certificate of", "Ada Barrow", "took part", "Rosa Vale"] {
+        assert!(line(words).contains("<w:jc w:val=\"center\"/>"), "{words}");
+    }
+    // The name is as large as on the page.
+    assert!(line("Ada Barrow").contains("w:val=\"Own-template-name\""));
+    assert!(style(&word, "Own-template-name").contains("<w:sz w:val=\"73\"/>"));
+
+    // LaTeX has the title in the middle itself, and a line that ends early
+    // is no further to the left (#480).
+    let latex = text(&template("certificate", &ExportFormat::Latex), "main.tex");
+    let words = latex.split("\\maketitle").nth(1).unwrap();
+    assert!(words.trim_start().starts_with("\\begin{center}"), "{latex}");
+    assert!(
+        words.contains("Rosa Vale\\linebreak Harbour master"),
+        "{latex}"
+    );
+}
+
 /// What is in the first tables with a colour behind them in `document`, each
 /// with its colour.
 fn panels(document: &str) -> Vec<(&str, &str)> {

@@ -59,7 +59,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         frenchspacing nonfrenchspacing sloppy fussy raggedbottom flushbottom singlespacing \
         onehalfspacing doublespacing leavevmode protect relax bgroup egroup begingroup endgroup \
         phantomsection samepage null \
-        strut nolinebreak linebreak nopagebreak goodbreak filbreak break allowbreak unskip \
+        strut nolinebreak nopagebreak goodbreak filbreak break allowbreak unskip \
         ignorespaces ignorespacesafterend selectfont rmfamily sffamily mdseries upshape \
         normalfont rm sf listoftheorems \
         onecolumn landscape balance clubpenalty widowpenalty hline \

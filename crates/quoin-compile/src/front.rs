@@ -17,6 +17,7 @@ use typst_layout::PagedDocument;
 use crate::across;
 use crate::dom::{attr, tag};
 use crate::dress::{self, Part};
+use crate::laid_out;
 use crate::look::{self, Look};
 use crate::own_styles;
 use crate::panels::{self, Panel};
@@ -153,6 +154,46 @@ pub(crate) fn settle(document: &mut HtmlDocument, world: &dyn World, looks: &Loo
     let Some(body) = body(document.root_mut()) else {
         return;
     };
+    let side = out_of_side(body);
+    settle_in(body, world, &slots, looks, how);
+    if let Some(side) = side {
+        back_in_side(body, side, how);
+    }
+}
+
+/// Where a template sets all of it in the middle or to one side, such as a
+/// certificate (issue #479), takes the pieces out of the block that does.
+fn out_of_side(body: &mut HtmlElement) -> Option<HtmlElement> {
+    let is_element = |c: &HtmlNode| matches!(c, HtmlNode::Element(_));
+    let at = body.children.iter().position(is_element)?;
+    if body.children.iter().skip(at + 1).any(is_element) {
+        return None;
+    }
+    let HtmlNode::Element(side) = &mut body.children.make_mut()[at] else {
+        return None;
+    };
+    laid_out::side(side)?;
+    let mut side = side.clone();
+    body.children = std::mem::take(&mut side.children);
+    Some(side)
+}
+
+/// Puts them back. LaTeX sets a title in the middle itself.
+fn back_in_side(body: &mut HtmlElement, mut side: HtmlElement, how: As) {
+    let mut pieces = std::mem::take(&mut body.children).into_iter().peekable();
+    let is_title = |c: &HtmlNode| matches!(c, HtmlNode::Element(e) if tag(e) == "h1");
+    if how == As::Marks {
+        while let Some(piece) =
+            pieces.next_if(|c| is_title(c) || !matches!(c, HtmlNode::Element(_)))
+        {
+            body.children.push(piece);
+        }
+    }
+    side.children = pieces.collect();
+    body.children.push(HtmlNode::Element(side));
+}
+
+fn settle_in(body: &mut HtmlElement, world: &dyn World, slots: &[Slot], looks: &Looks, how: As) {
     let mut pieces: Vec<(usize, Option<&Slot>)> = Vec::new();
     for (n, child) in body.children.iter().enumerate() {
         let HtmlNode::Element(e) = child else {

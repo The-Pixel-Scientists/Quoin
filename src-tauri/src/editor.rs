@@ -646,6 +646,11 @@ pub enum Edit {
     InsertTab {
         at: usize,
     },
+    /// Puts what is on the page that `at` is on in the middle of it, from top
+    /// to bottom, or back at the top (#478).
+    PageMiddle {
+        at: usize,
+    },
     /// Puts a contents list at `at` (#199). No title is Typst's own, and an
     /// empty one is none.
     InsertContents {
@@ -2325,6 +2330,14 @@ impl EditorDoc {
             }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
             Edit::InsertTab { at } => with_caret(d.insert_tab(*at), &mut set_caret),
+            Edit::PageMiddle { at } => {
+                match d.middle(*at).map(|(patch, caret, _)| (patch, caret)) {
+                    Err(EditError::SeveralSlots) => {
+                        return Err("The template has a place of its own for what is on this page.".into());
+                    }
+                    made => with_caret(made, &mut set_caret),
+                }
+            }
             Edit::InsertColumnBreak { at } => with_caret(d.insert_column_break(*at), &mut set_caret),
             Edit::InsertLine { at, stars } => with_caret(d.insert_line(*at, *stars), &mut set_caret),
             Edit::InsertSpace { at, high } => {

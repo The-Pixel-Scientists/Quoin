@@ -604,6 +604,10 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             edits = vec![Edit::InsertTab { at }];
             keeps = true;
         }
+        if dice.upto(20) == 0 {
+            edits = vec![Edit::PageMiddle { at }];
+            keeps = true;
+        }
         let aside = block.filter(|b| view.source[b.range.clone()].starts_with("#align("));
         if let Some(b) = aside.filter(|_| dice.upto(3) == 0) {
             edits = vec![Edit::GoOnSide { block: b.index }];
