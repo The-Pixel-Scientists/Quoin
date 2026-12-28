@@ -160,6 +160,16 @@
   user-select: none;
 }
 
+/* A drag that begins on the bars around the writing selects none of their
+   words (issue #462). What went wrong can still be copied. */
+:is([data-part='files'], [data-part='document'], [data-part='here'], [data-part='status'], [role='toolbar']) {
+  user-select: none;
+}
+[data-part='status'] > ul,
+:is([data-part='files'], [data-part='document'], [data-part='here']) :is(input, textarea) {
+  user-select: text;
+}
+
 /* The visual editor (issue #12): the same reading font, with headings,
    list markers and chips for the Typst it leaves alone. */
 .q-visual {
@@ -737,17 +747,73 @@
   /* Many pictures are dark lines on nothing, so the paper stays white. */
   background: #ffffff;
 }
-.q-visual .q-picture-shown > img {
+.q-visual .q-picture-frame {
   display: block;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
   margin-inline: auto;
+}
+.q-visual .q-picture-frame > img {
+  display: block;
   max-width: 100%;
   max-height: 16em;
 }
-.q-visual .q-picture-shown[data-stands='left'] > img {
+.q-visual .q-picture-frame[data-sized] > img {
+  width: 100%;
+  max-height: none;
+}
+.q-visual .q-picture-shown[data-stands='left'] > .q-picture-frame {
   margin-left: 0;
 }
-.q-visual .q-picture-shown[data-stands='right'] > img {
+.q-visual .q-picture-shown[data-stands='right'] > .q-picture-frame {
   margin-right: 0;
+}
+/* The handles to pull it by (issue #462), once the pointer is on it. */
+.q-visual .q-picture-corner {
+  position: absolute;
+  bottom: -0.4rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+  opacity: 0;
+}
+.q-visual .q-picture:is(:hover, .ProseMirror-selectednode) .q-picture-corner,
+.q-visual .q-picture-frame[data-width] > .q-picture-corner {
+  opacity: 1;
+}
+.q-visual .q-picture-corner[data-side='left'] {
+  left: -0.4rem;
+}
+.q-visual .q-picture-corner[data-side='right'] {
+  right: -0.4rem;
+}
+.q-visual .q-picture-corner[data-side='left'],
+.q-sizing-left,
+.q-sizing-left * {
+  cursor: nesw-resize !important;
+}
+.q-visual .q-picture-corner[data-side='right'],
+.q-sizing-right,
+.q-sizing-right * {
+  cursor: nwse-resize !important;
+}
+/* How wide it is while it is pulled. */
+.q-visual .q-picture-frame[data-width]::after {
+  content: attr(data-width);
+  position: absolute;
+  inset-block-end: 0.5rem;
+  inset-inline-start: 50%;
+  translate: -50%;
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  background: #111827;
+  color: #ffffff;
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 /* One among words, such as in a step, is on lines of its own (issue #420). */
 .q-visual .q-shot {

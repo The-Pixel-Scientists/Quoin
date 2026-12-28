@@ -5,7 +5,7 @@
 // once and the pages are drawn again; there is no wait timer, so the page
 // follows the typing as fast as Typst can draw it (principle 5).
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
@@ -282,7 +282,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend],
   );
 
-  useEffect(() => applyPrefs(prefs), [prefs]);
+  useLayoutEffect(() => applyPrefs(prefs), [prefs]);
 
   const setPrefs = useCallback((change: Partial<Prefs>) => {
     setPrefsState((old) => {

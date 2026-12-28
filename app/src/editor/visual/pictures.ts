@@ -92,6 +92,14 @@ const WIDEST = 2000;
 export class PictureView implements NodeView {
   readonly dom = document.createElement('div');
   private readonly shown = document.createElement('div');
+  /** As wide as the picture is, with a handle at each lower corner to pull (issue #462). */
+  private readonly frame = document.createElement('span');
+  private readonly corners = (['left', 'right'] as const).map((side) => {
+    const corner = document.createElement('span');
+    corner.className = 'q-picture-corner';
+    corner.dataset['side'] = side;
+    return corner;
+  });
   private readonly name = document.createElement('span');
   /** What stands under one among words. Any other has a caption to write in. */
   private readonly caption = document.createElement('span');
@@ -112,6 +120,8 @@ export class PictureView implements NodeView {
     this.caption.className = 'q-shot-caption';
     this.dom.setAttribute('contenteditable', 'false');
     this.shown.className = 'q-picture-shown';
+    this.frame.className = 'q-picture-frame';
+    this.shown.append(this.frame);
     this.shown.hidden = true;
     this.name.className = 'q-picture-file';
     for (const [button, does] of [
@@ -164,22 +174,22 @@ export class PictureView implements NodeView {
           this.name.hidden = false;
         };
         image.src = look.url;
-        this.shown.replaceChildren(image);
+        this.frame.replaceChildren(image, ...this.corners);
         this.shown.hidden = false;
         this.name.hidden = true;
         this.image = image;
       }
       // As on the pages, where a share is of the width of the text.
       const sized = width !== null && /^[\d.]+(%|cm|mm|in|pt)$/.test(width);
-      this.image.style.width = sized ? width : '';
-      this.image.style.maxHeight = sized ? 'none' : '';
+      this.frame.style.width = sized ? width : '';
+      this.frame.toggleAttribute('data-sized', sized);
       this.shown.dataset['stands'] = stands;
       this.image.alt = alt ?? '';
       this.image.title = path.split('/').pop() ?? path;
     } else {
       this.image = null;
       this.shown.hidden = true;
-      this.shown.replaceChildren();
+      this.frame.replaceChildren();
       this.name.hidden = false;
     }
     const problem = look && 'problem' in look ? look.problem : null;
@@ -196,8 +206,10 @@ export class PictureView implements NodeView {
     this.caption.textContent = words ?? '';
     this.caption.hidden = !words;
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
-    // One beside others is as wide as they leave it.
+    // One beside others is as wide as they leave it, and one on the line is
+    // too small to have a handle in the way.
     this.size.hidden = (this.node.attrs['of'] as number) > 1;
+    for (const corner of this.corners) corner.hidden = this.size.hidden || Boolean(this.node.attrs['within']) || corner.dataset['side'] === stands;
     this.crop.hidden = this.image === null || !canCrop(path);
     for (const button of this.row) button.remove();
     this.row = cardActions(this.node).map(([does, words]) => {

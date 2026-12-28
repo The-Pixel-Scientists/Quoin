@@ -262,9 +262,10 @@ they will in the finished document.
   alt text puts one under it to write in, and gives the picture a number. In a
   table it is in the table's tools. To take a caption off again, delete its words
   and press Backspace once more.
-- **Size** beside that makes the picture a share of the width of the text, or an
-  exact width. A picture with no caption can also go to the left or right. Word
-  files, web pages and the rest keep the size.
+- To make a picture larger or smaller, pull one of its lower corners. Its size shows as
+  it changes, and Escape puts it back. **Size** beside the alt text makes it a share of
+  the width of the text, or an exact width. A picture with no caption can also go to
+  the left or right. Word files, web pages and the rest keep the size.
 - **Crop** beside that cuts off what you do not want. Drag the edges, or type how much
   to take off each side. What is left stays as large as it was, and is a file of its
   own: the whole picture stays in the document's folder, and **Crop** can show it again.
@@ -493,3 +494,16 @@ beside it. You can ask in your own words too, such as "how do I add page numbers
 and a small slip in the typing does no harm. Some things have no button in Basic, to
 keep it uncluttered, but you can still find them here. Press Ctrl+/ for a list of
 every keyboard shortcut.
+
+Right-click in the writing for what goes with the thing under the pointer: cut, copy
+and paste, rows and columns in a table, the size and alt text of a picture, a comment
+or a link on some words. The Menu key, or Shift+F10, opens the same where the cursor
+is.
+
+## Make it larger on the screen
+
+Press Ctrl+= to make the writing larger, Ctrl+- to make it smaller and Ctrl+0 to put it
+back. Turning the mouse wheel with Ctrl held down does the same. When you are looking
+at the pages, it is the pages that grow. None of this changes the document or how it
+prints. Quoin remembers the size of the writing, and it is under **Size** in
+Preferences too.
