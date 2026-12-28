@@ -63,7 +63,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         ignorespaces ignorespacesafterend normalsize small footnotesize scriptsize tiny large \
         Large LARGE huge Huge selectfont rmfamily sffamily mdseries upshape \
         normalfont rm sf listoftheorems \
-        onecolumn landscape columnbreak balance clubpenalty widowpenalty hline \
+        onecolumn landscape balance clubpenalty widowpenalty hline \
         toprule midrule bottomrule endhead endfirsthead endfoot endlastfoot arraybackslash \
         makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \

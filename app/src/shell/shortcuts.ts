@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'go-to-page' | 'bold' | 'italic' | 'underline' | 'highlight' | 'strike' | 'superscript' | 'subscript' | 'capitals' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version' | 'next-part' | 'previous-part';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'go-to-page' | 'bold' | 'italic' | 'underline' | 'highlight' | 'strike' | 'superscript' | 'subscript' | 'capitals' | 'copy-look' | 'give-look' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version' | 'next-part' | 'previous-part';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -53,6 +53,8 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   superscript: { chord: 'Mod+Shift+P', does: 'Superscript, for the selection or what you type next', inEditor: true },
   subscript: { chord: 'Mod+Shift+B', does: 'Subscript, for the selection or what you type next', inEditor: true },
   capitals: { chord: 'Shift+F3', does: 'Capitals or small letters, for the selection or the word you are in', inEditor: true },
+  'copy-look': { chord: 'Mod+Shift+C', does: 'Copy the look of the words, such as bold or a colour', inEditor: true },
+  'give-look': { chord: 'Mod+Alt+V', does: 'Give that look to the selection, or the word you are in', inEditor: true },
   quotation: { chord: 'Mod+Shift+9', does: 'Set the paragraph apart as a quotation, or back', inEditor: true },
   'heading-1': { chord: 'Mod+Alt+1', does: 'Make the paragraph a heading', inEditor: true },
   'heading-2': { chord: 'Mod+Alt+2', does: 'Make it a smaller heading', inEditor: true },
@@ -102,7 +104,7 @@ const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'M
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'next-part', 'previous-part', 'focus', 'preferences', 'shortcuts'] },
-  { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'copy-look', 'give-look', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Pages', commands: ['go-to-page', 'zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 
@@ -119,6 +121,8 @@ const TAB_KEYS = [
 
 /** Word's keys for it, on every system: Cmd+Space is the Mac's own. */
 export const PLAIN_KEYS = ['Ctrl', 'Space'];
+/** Word's too, for a space that keeps the words beside it on one line. */
+export const FIRM_SPACE_KEYS = ['Ctrl', 'Shift', 'Space'];
 
 interface Chord {
   mod: boolean;
@@ -277,6 +281,7 @@ export function shortcutGroups(desktop: boolean, chords: Record<ShortcutCommand,
     { keys: moveKeys(false), does: 'Move it down' },
     { keys: chordKeys('Mod+Shift+V'), does: 'Paste only the words, without their formatting' },
     { keys: PLAIN_KEYS, does: 'Take bold, colours and the like off the selection, or the word you are in' },
+    { keys: FIRM_SPACE_KEYS, does: 'A space that keeps the words beside it on one line' },
   );
   groups.splice(2, 0, { title: 'Tables and lists', shortcuts: TAB_KEYS });
   return groups;

@@ -297,7 +297,8 @@ work on it:
   columns and the colour of the headings are the template's.
 - The paper, its margins, the header, the footer and the page numbers are yours or
   the template's, with a letterhead where it has one.
-- Columns are kept, though LaTeX has no more than two, and so are numbered lines.
+- Columns are kept, though LaTeX has no more than two, and so are column breaks and
+  numbered lines.
   What runs across the columns is a `figure*` or a `table*`.
 
 Some things LaTeX would do differently, and those are written out as words: a

@@ -54,6 +54,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertContents { at, .. }
         | Edit::InsertEntry { at, .. }
         | Edit::InsertPageBreak { at, .. }
+        | Edit::InsertColumnBreak { at }
         | Edit::InsertLine { at, .. }
         | Edit::InsertSpace { at, .. }
         | Edit::InsertBlanks { at, .. }
@@ -75,6 +76,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::ChangeCase { from, to, .. }
         | Edit::SetBlockKinds { from, to, .. }
         | Edit::MakePlain { from, to, .. }
+        | Edit::MakeAlike { from, to, .. }
         | Edit::Colour { from, to, .. }
         | Edit::MakeStrong { from, to }
         | Edit::MakeEmph { from, to }

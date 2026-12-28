@@ -27,6 +27,8 @@ it('looks past the words round what is looked for, and slips of the finger', () 
   expect(found(commands, 'add').map((c) => c.title)).toEqual([names[1], names[2], names[4], names[6]]);
   for (const [typed, title] of [['tables', 1], ['fotnote', 2], ['footntoe', 2], ['foootnote', 2], ['footnate', 2], ['glosary', 4]] as const) expect(first(typed)).toBe(names[title]);
   expect(first('start on a new page')).toBe(names[6]);
+  // A number that is in no name does not get in the way.
+  expect(first('go to page 12')).toBe(names[7]);
   // More than one is no slip, and what a sample says of itself comes after.
   expect(found([{ id: 's', group: '', title: 'Open the sample', detail: 'with footnotes', run: () => {} }, ...commands], 'footnotes')[0]?.title).toBe(names[2]);
   // What needs a click elsewhere first comes after what does not, unless it fits better.

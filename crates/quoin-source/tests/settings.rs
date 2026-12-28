@@ -65,7 +65,7 @@ fn settings_read_and_change_as_a_form() {
     doc.apply_locked(&p).unwrap();
     assert_eq!(doc.source(), "#set text(lang: \"cy\")\n\nHello.\n");
     // Only the form's own settings, and only whole values.
-    assert!(doc.set_doc_setting("page", "fill", Some("red")).is_err());
+    assert!(doc.set_doc_setting("page", "bleed", Some("3mm")).is_err());
     assert!(
         doc.set_doc_setting("text", "size", Some("12pt) #evil("))
             .is_err()
@@ -150,13 +150,15 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
         ("par", "spacing", "1.65em"),
         ("par", "first-line-indent", "1.5em"),
         ("par", "justify", "true"),
+        ("text", "hyphenate", "false"),
+        ("page", "fill", "rgb(\"#fdf6e3\")"),
     ] {
         let p = doc.set_doc_setting(rule, name, Some(value)).unwrap();
         doc.apply_locked(&p).unwrap();
     }
     assert_eq!(
         doc.source(),
-        "#set text(lang: \"en\", font: \"Georgia\")\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, first-line-indent: 1.5em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
+        "#set text(lang: \"en\", font: \"Georgia\", hyphenate: false)\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, first-line-indent: 1.5em, justify: true)\n#set page(fill: rgb(\"#fdf6e3\"))\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
     );
     let s = doc.doc_settings();
     let all = [
@@ -166,6 +168,8 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
         s.spacing,
         s.indent,
         s.justify,
+        s.hyphenate,
+        s.fill,
     ];
     let all: Vec<_> = all.iter().flatten().map(String::as_str).collect();
     assert_eq!(
@@ -176,7 +180,9 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
             "1.1em",
             "1.65em",
             "1.5em",
-            "true"
+            "true",
+            "false",
+            "rgb(\"#fdf6e3\")"
         ]
     );
     let p = doc.set_doc_setting("heading text", "font", None).unwrap();

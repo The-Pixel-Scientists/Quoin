@@ -204,6 +204,18 @@ pub enum Edit {
         #[serde(default)]
         word: Option<usize>,
     },
+    /// Has the text look as other text that was pointed out: these marks, this
+    /// colour and this character style, and nothing else (#458). `word` is as
+    /// in `ChangeCase`.
+    MakeAlike {
+        from: usize,
+        to: usize,
+        marks: Vec<MarkKind>,
+        colour: Option<[u8; 3]>,
+        style: Option<String>,
+        #[serde(default)]
+        word: Option<usize>,
+    },
     /// Puts a mark on the text, or takes it off where all of it has it.
     MakeMarked {
         from: usize,
@@ -655,6 +667,10 @@ pub enum Edit {
         /// The pages count from the start again after it (#447).
         #[serde(default)]
         restart: Option<Restart>,
+    },
+    /// Has what comes next start the next column (#458).
+    InsertColumnBreak {
+        at: usize,
     },
     /// Puts a line across the page (#374).
     InsertLine {
@@ -1770,6 +1786,18 @@ impl EditorDoc {
                     None => return self.unchanged(&before),
                 }
             }
+            Edit::MakeAlike { from, to, marks, colour, style, word } => {
+                let mut like: Vec<Dressing> = marks.iter().map(|m| (*m).into()).collect();
+                like.extend(colour.map(|c| Dressing::Colour(Some(c))));
+                match d.make_alike(range(*from, *to), &like, style.as_deref()).map_err(describe)? {
+                    Some((patch, now)) => {
+                        set_caret = word.map(|at| now.start + d.text_len(*from..at.max(*from)));
+                        marked = word.is_none().then_some([now.start, now.end]);
+                        Ok(patch)
+                    }
+                    None => return self.unchanged(&before),
+                }
+            }
             Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
             Edit::SetQuotation {
                 first,
@@ -2244,6 +2272,7 @@ impl EditorDoc {
             }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
             Edit::InsertTab { at } => with_caret(d.insert_tab(*at), &mut set_caret),
+            Edit::InsertColumnBreak { at } => with_caret(d.insert_column_break(*at), &mut set_caret),
             Edit::InsertLine { at, stars } => with_caret(d.insert_line(*at, *stars), &mut set_caret),
             Edit::InsertSpace { at, high } => {
                 with_caret(d.insert_space(*at, high), &mut set_caret)
@@ -2600,10 +2629,9 @@ impl EditorDoc {
                 style: Some(name), ..
             }
             | Edit::SetCharacterStyle { style: name, .. }
-                if name != quoin_source::TOGETHER =>
-            {
-                self.doc.import_style(name)
-            }
+            | Edit::MakeAlike {
+                style: Some(name), ..
+            } if name != quoin_source::TOGETHER => self.doc.import_style(name),
             // The first box to tick, or one the pages show beside a bullet.
             _ if self.doc.ticks() > ticks || matches!(edit, Edit::SetTick { .. }) => {
                 self.doc.ready_ticks()
@@ -4160,6 +4188,14 @@ mod tests {
         let insert = serde_json::json!({"op": "insertPageBreak", "at": 4});
         let broken = "One\n\n#pagebreak()\n\ntwo.\n";
         assert_eq!(run(&mut doc, insert), (broken.into(), Some(19)));
+        // The same to the next column (#458).
+        let column = serde_json::json!({"op": "insertColumnBreak", "at": 4});
+        let mut other = EditorDoc::open("One two.\n", None);
+        let (made, at) = run(&mut other, column);
+        assert_eq!(made, broken.replace("page", "col"));
+        assert_eq!(at, made.find("two"));
+        let out = serde_json::json!({"op": "removePiece", "block": 2});
+        assert_eq!(run(&mut other, out).0, "One\n\ntwo.\n");
         // At its end, which the page draws as the start of the words after it.
         let set = serde_json::json!({"op": "setPageBreak", "block": 2, "next": "odd"});
         let odd = "One\n\n#pagebreak(to: \"odd\")\n\ntwo.\n";

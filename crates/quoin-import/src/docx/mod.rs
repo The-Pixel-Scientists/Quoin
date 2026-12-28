@@ -41,6 +41,7 @@ use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::xml::{attr, child, elements, is_on};
 
+use blocks::is_hex;
 use package::{Package, Relation};
 use remarks::without_signs;
 pub use remarks::{Remark, Said};
@@ -143,6 +144,7 @@ fn read_with(
         tabs: Default::default(),
         keeps_tabs: false,
         size: Page::default().size,
+        columns: 1,
         from_right: letters::from_right(language.as_deref()),
         english: language.as_ref().is_none_or(|l| l.starts_with("en")),
     };
@@ -165,12 +167,15 @@ fn read_with(
         word.index.get_or_insert(1);
     }
     word.size = page.size.clone();
+    word.columns = page.columns;
     word.find_clauses(body);
+    let hyphens = word.setting("autoHyphenation");
     let mut doc = Doc {
         blocks: word.story(body),
         page,
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
+        hyphens,
         indent: first_line(&word.starts, word.styles.text_size()),
         language,
         index: word.index.is_some(),
@@ -363,6 +368,8 @@ struct Word<'a> {
     keeps_tabs: bool,
     /// The document's paper.
     size: PageSize,
+    /// How many columns the text is in, from 1.
+    columns: usize,
     /// The label that what each bookmark is on got.
     labels: HashMap<String, (String, Target)>,
     equations: equations::Counted,
@@ -423,8 +430,11 @@ impl Word<'_> {
             // Typst breaks pages only between them, not in a cell or a note,
             // and the works cited go at the end instead.
             blocks.retain(|b| {
-                use Block::{Bibliography, NewPage, PageBreak, Turn};
-                !matches!(b, PageBreak | NewPage(..) | Turn(_) | Bibliography { .. })
+                use Block::{Bibliography, ColumnBreak, NewPage, PageBreak, Turn};
+                !matches!(
+                    b,
+                    PageBreak | ColumnBreak | NewPage(..) | Turn(_) | Bibliography { .. }
+                )
             });
         }
         blocks
@@ -649,18 +659,31 @@ impl Word<'_> {
             columns: most,
             title_across: false,
             lines: child(*last, "lnNumType").is_some(),
+            fill: self.paper_colour(body),
         }
+    }
+
+    /// The colour of the paper, where Word shows it.
+    fn paper_colour(&mut self, body: Node) -> Option<String> {
+        let background = child(body.parent()?, "background")?;
+        let colour = attr(background, "color").filter(|c| c.len() == 6 && is_hex(c))?;
+        let white = colour.eq_ignore_ascii_case("ffffff");
+        (!white && self.has_setting("displayBackgroundShape")).then(|| colour.to_string())
     }
 
     /// Whether the document's settings say `name`.
     fn has_setting(&mut self, name: &str) -> bool {
+        self.setting(name) == Some(true)
+    }
+
+    /// What the document's settings say of `name`, if anything.
+    fn setting(&mut self, name: &str) -> Option<bool> {
         let settings = self.relations.values().find(|r| r.kind == "settings");
         let settings = settings.map(|r| r.target.clone());
         let settings = settings.and_then(|t| self.package.part(&t));
-        settings
-            .as_deref()
-            .and_then(|t| Document::parse(t).ok())
-            .is_some_and(|t| is_set(t.root_element(), name))
+        let settings = settings?;
+        let settings = Document::parse(&settings).ok()?;
+        child(settings.root_element(), name).map(is_on)
     }
 
     /// The header, the footer and the page number of section `at`, which

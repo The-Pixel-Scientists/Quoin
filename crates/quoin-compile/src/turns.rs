@@ -16,7 +16,7 @@ use typst::foundations::{
     IntoValue, NativeElement, Recipe, Selector, Smart, Transformation, Value,
 };
 use typst::introspection::MetadataElem;
-use typst::layout::{Abs, PagebreakElem, Paper as Known, Parity};
+use typst::layout::{Abs, ColbreakElem, PagebreakElem, Paper as Known, Parity};
 use typst::syntax::{FileId, Source, Span};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
@@ -175,6 +175,14 @@ const PAGE_BREAKS: [(&str, NextPage); 3] = [
     ("quoin-page-break even", NextPage::Even),
 ];
 
+/// The same of a break to the next column (#458).
+const COLUMN_BREAK: &str = "quoin-column-break";
+
+/// Whether a break to the next column left this element.
+pub(crate) fn is_column_break(el: &HtmlElement) -> bool {
+    attr(el, "class").is_some_and(|c| c == COLUMN_BREAK)
+}
+
 /// Where a page break goes on to, for the element that one left.
 pub(crate) fn page_break(el: &HtmlElement) -> Option<NextPage> {
     let class = attr(el, "class")?;
@@ -221,7 +229,7 @@ fn name_what_follows(el: &mut HtmlElement) {
     }
 }
 
-/// Adds a rule to `library` for each mark, and for page breaks.
+/// Adds a rule to `library` for each mark, and for page and column breaks.
 pub(crate) fn keep(library: &mut Library) {
     let class = |name: &'static str| {
         let mark = HtmlElem::new(typst_html::tag::div);
@@ -242,6 +250,11 @@ pub(crate) fn keep(library: &mut Library) {
             Span::detached(),
         ));
     }
+    library.styles.push(Recipe::new(
+        Some(Selector::Elem(ColbreakElem::ELEM, None)),
+        class(COLUMN_BREAK),
+        Span::detached(),
+    ));
     let Some(value) = MetadataElem::ELEM.field_id("value") else {
         return;
     };

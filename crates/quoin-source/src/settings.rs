@@ -58,6 +58,13 @@ pub struct DocSettings {
     /// Whether both edges of the text line up, as Typst.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub justify: Option<String>,
+    /// Whether long words are broken at the ends of lines, as Typst. Left
+    /// out, they are where both edges line up (issue #458).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hyphenate: Option<String>,
+    /// The colour of the pages, as Typst (issue #458).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
     /// How many columns the text is in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<String>,
@@ -138,6 +145,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("par", "spacing"),
     ("par", "first-line-indent"),
     ("par", "justify"),
+    ("text", "hyphenate"),
+    ("page", "fill"),
     ("page", "columns"),
     ("par.line", "numbering"),
     STARTS_PAGE,
@@ -397,6 +406,12 @@ impl Document {
                         (&mut d.indent, Some(raw.to_string()))
                     }
                     ("par", "justify") if rule.leading => (&mut d.justify, Some(raw.to_string())),
+                    ("text", "hyphenate") if rule.leading && raw != "auto" => {
+                        (&mut d.hyphenate, Some(raw.to_string()))
+                    }
+                    ("page", "fill") if rule.leading && !matches!(raw, "none" | "auto") => {
+                        (&mut d.fill, Some(raw.to_string()))
+                    }
                     ("page", "columns") if rule.leading => (&mut d.columns, Some(raw.to_string())),
                     ("par.line", "numbering") if rule.leading && raw != "none" => {
                         (&mut d.lines, Some(raw.to_string()))
@@ -458,7 +473,7 @@ impl Document {
         }
         // Headings that change their numbers part way are an appendix.
         let whole = matches!(func, "heading" | HEADING_TEXT | "par" | "par.line")
-            || matches!(name, "font" | "flipped");
+            || matches!(name, "font" | "flipped" | "hyphenate" | "fill");
         self.argument_patch(func, name, value, whole)
     }
 

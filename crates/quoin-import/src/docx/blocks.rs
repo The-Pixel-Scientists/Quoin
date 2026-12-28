@@ -350,7 +350,26 @@ impl Word<'_> {
             self.index(out);
             line.done.clear();
         }
-        let page_break = line.page_break;
+        // The words before a new page stay on the one before.
+        let (mut later, mut gone) = (Vec::new(), 0);
+        for (at, next) in std::mem::take(&mut line.breaks) {
+            let at = at.saturating_sub(gone).min(line.done.len());
+            let (before, after) = line.done.split_at(at);
+            if is_empty(after) || !is_empty(before) && !matches!(role, Role::Body | Role::Own(_)) {
+                later.push(Piece::Block(next));
+                continue;
+            }
+            if !is_empty(before) {
+                let after = line.done.split_off(at);
+                let before = Line {
+                    done: std::mem::replace(&mut line.done, after),
+                    ..Default::default()
+                };
+                gone += at;
+                self.place(before, role.clone(), style.as_deref(), settings, out);
+            }
+            out.push(Piece::Block(next));
+        }
         let (over, under) = self.ruled(node, &line, &role, style.as_deref());
         if over {
             out.push(Piece::Block(Block::Rule));
@@ -363,9 +382,7 @@ impl Word<'_> {
         if under {
             out.push(Piece::Block(Block::Rule));
         }
-        if page_break {
-            out.push(Piece::Block(Block::PageBreak));
-        }
+        out.extend(later);
         out.extend(boxes.into_iter().map(Piece::Block));
         self.section_end(settings, out);
     }
@@ -728,8 +745,12 @@ impl Word<'_> {
             self.title_across = true;
             blocks = rest;
         }
-        let breaks =
-            |b: &&mut Block| matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_));
+        let breaks = |b: &&mut Block| {
+            matches!(
+                b,
+                Block::PageBreak | Block::ColumnBreak | Block::NewPage(..) | Block::Turn(_)
+            )
+        };
         let mut all = blocks.iter_mut().filter(|b| !breaks(b));
         let (one, more) = (all.next(), all.next());
         let one = match one {
@@ -1242,7 +1263,7 @@ fn line_of(lines: Node, name: &str) -> Option<Option<String>> {
     Some(Some(colour.unwrap_or("000000").to_string()))
 }
 
-fn is_hex(text: &str) -> bool {
+pub(super) fn is_hex(text: &str) -> bool {
     text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

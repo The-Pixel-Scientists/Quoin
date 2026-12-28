@@ -11,7 +11,7 @@ use super::remarks::without_signs;
 use super::styles::Look;
 use super::tabs::Tab;
 use super::{MAX_DEPTH, Word, remarks};
-use crate::model::{BOXES, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
+use crate::model::{BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -51,7 +51,9 @@ pub(super) struct Line {
     /// The name and number at the start of a caption, and how many runs
     /// they take up.
     pub(super) caption: Option<(String, usize)>,
-    pub(super) page_break: bool,
+    /// Where it goes on to another page or column, by how many runs come
+    /// before that.
+    pub(super) breaks: Vec<(usize, Block)>,
     /// The index begins after this many runs.
     pub(super) index: Option<usize>,
     /// The field of a table of contents that begins in it, and may end in it
@@ -382,8 +384,16 @@ impl Word<'_> {
                 }
             }
             "br" | "cr" => match attr(n, "type") {
-                Some("page") => line.page_break = true,
-                Some("column") => {}
+                Some(on @ ("page" | "column")) => {
+                    flush(line, runs, look, own);
+                    // Word itself goes on to a new page where there is but
+                    // one column.
+                    let next = match on == "column" && self.columns > 1 {
+                        true => Block::ColumnBreak,
+                        false => Block::PageBreak,
+                    };
+                    line.breaks.push((line.done.len(), next));
+                }
                 _ => runs.push(Inline::LineBreak),
             },
             "noBreakHyphen" => runs.push(text("\u{2011}")),

@@ -77,9 +77,10 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
     let headings = look.heading_font().unwrap_or(words);
     let size = (TEXT * look.points() / 11.0).clamp(1.0, 1.75);
     let mut out = String::from(":root { color-scheme: light; }\n");
+    let paper = look.paper.as_deref().unwrap_or("fff").to_lowercase();
     let _ = writeln!(
         out,
-        "body {{ max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; background: #fff; color: {INK}; font: {}rem/1.6 {}; overflow-wrap: break-word; }}",
+        "body {{ max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; background: #{paper}; color: {INK}; font: {}rem/1.6 {}; overflow-wrap: break-word; }}",
         trim(size),
         fonts(words, world)
     );
@@ -147,6 +148,9 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
     );
     out.push_str(PAGE);
     out.push_str(&look.in_css());
+    if look.hyphens == Some(true) {
+        out.push_str("p, li { hyphens: auto; }\n");
+    }
     out.push_str(&lines(look));
     out.push_str(&round(docx_edges::running(world, None).frame));
     out.push_str(PRINTED);

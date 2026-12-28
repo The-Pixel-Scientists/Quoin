@@ -737,6 +737,18 @@ describe('the visual editor (issue #12)', () => {
     expect((find() as HTMLInputElement).value).toBe('');
   });
 
+  it('is not opened over a dialog, where what it does would be done behind that', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.keyboard('{Control>}k{/Control}page border{Enter}');
+    const settings = await screen.findByRole('dialog', { name: 'Document settings' });
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.getAllByRole('dialog')).toEqual([settings]);
+  });
+
   it('finds what Quoin does by what other programs call it', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();
@@ -770,6 +782,24 @@ describe('the visual editor (issue #12)', () => {
       'page setup': 'Document settings…',
       color: 'Highlight',
       glossary: 'Mark a word for the index or glossary…',
+      'restart page numbers at 3': 'Start counting the pages again…',
+      'column break': 'Add a column break',
+      'page break before': 'Start chapters on a new page…',
+      hyphenation: 'Break long words at the ends of lines, or not…',
+      envelope: 'Make an envelope…',
+      'page colour': 'Colour of the page…',
+      'smart quotes': 'Curly or straight quotation marks',
+      'non breaking space': 'A space that keeps two words on one line',
+      'format painter': 'Copy the look of these words',
+      'reading time': 'How many words',
+      'sub bullet': 'Make a list with more than one level',
+      endnote: 'Add a footnote…',
+      'euro sign': 'Add a special character…',
+      'find and replace': 'Find in the writing…',
+      'duplicate a page': 'Make a copy of a page',
+      'email link': 'Add a link…',
+      harvard: 'Add a citation…',
+      'behind words': 'Highlight',
     })) {
       await user.keyboard(`{Control>}a{/Control}${words}`);
       expect(choices()[0], words).toBe(title);

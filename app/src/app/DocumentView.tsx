@@ -7,7 +7,7 @@
 // one never moves another.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Button } from '../fairfold/Button.tsx';
@@ -34,7 +34,7 @@ import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { dayIn, isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
-import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, isIndented, isItem, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
@@ -95,7 +95,7 @@ import { CopyBar } from '../preview/CopyBar.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { runEditCommand } from '../shell/editCommands.ts';
-import { PLAIN_KEYS, chordKeys, keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
+import { FIRM_SPACE_KEYS, PLAIN_KEYS, chordKeys, keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon, isMac } from '../ui/icons.tsx';
@@ -143,11 +143,11 @@ const HUNG = { name: 'hanging-indent', label: 'Hanging indent', look: { hang: HA
 const KIND_WORDS: Readonly<Record<string, string>> = {
   title: 'name of the document style',
   paragraph: 'plain normal text body style',
-  h1: 'section chapter main style',
+  h1: 'section chapter main style abstract introduction preface foreword acknowledgements dedication conclusion',
   h2: 'section subsection subheading style',
   h3: 'section subsection subheading style',
   bullet: 'bullets bullet points unordered list dots',
-  numbered: 'numbering ordered list 1 2 3 steps',
+  numbered: 'numbering ordered list 1 2 3 steps outline continue restart',
   tick: 'tick list checklist check list to do todo task tasks checkbox check box tickbox action',
 };
 
@@ -177,6 +177,12 @@ const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
 /** How long the next caret question waits for the letters still being typed, in milliseconds. */
 const CARET_WAIT = 150;
+/** How long `words` take to read: quietly, or as a talk. */
+function sayReading(words: number): string {
+  const minutes = (each: number) => Math.max(1, Math.round(words / each));
+  const [quiet, aloud] = [minutes(240), minutes(130)];
+  return `About ${quiet === 1 ? 'a minute' : `${quiet.toLocaleString()} minutes`} to read${aloud > quiet ? `, or ${aloud.toLocaleString()} aloud` : ''}`;
+}
 /** How long the writing is: this file's words, and the whole document's where it has more files (#212). With some `chosen`, how many of them. */
 function sayWords(here: number, rest: Rest | null, main: boolean, chosen: number): string {
   if (chosen > 0) return `${chosen.toLocaleString()} of ${sayWords(here, rest, main, 0)}`;
@@ -226,13 +232,15 @@ const DEEP = 3;
 const SETTINGS = [
   ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal landscape on its side portrait margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
   ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
+  ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
   ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page', 'Put the main heading that each page is under in the header'],
-  ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book', 'Main headings'],
+  ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing pages mirror margins two sided bound book thesis', 'Margins'],
   ['Change the font or the size of the text…', 'fonts typeface text size letters bigger larger smaller', 'Text font'],
-  ['Change the space between lines…', 'line spacing double single one and a half', 'Space between lines'],
+  ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
+  ['Change the space between lines…', 'line spacing double single one and a half 1.5', 'Space between lines'],
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
   ['Indent the first line of each paragraph…', 'first line indent manuscript novel story space between paragraphs', 'Between paragraphs'],
   ['Line up both edges of the text…', 'justify justified align left right margins straight', 'Line up both edges of the text'],
@@ -400,6 +408,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [wordsAdded, setWordsAdded] = useState(0);
   /** The document's language, which a chapter leaves to the main file. */
   const headingSides = useMemo(() => ({ ...rest?.main?.settings?.headingSides, ...shown?.view.settings?.headingSides }), [rest?.main?.settings?.headingSides, shown?.view.settings?.headingSides]);
+  // Drawn as the pages are where it is a plain colour, as Settings writes it (#458).
+  const paper = /^rgb\("(#[\da-f]{6})"\)$/i.exec(shown?.view.settings?.fill ?? rest?.main?.settings?.fill ?? '')?.[1];
   const written = languageOf(shown?.view.settings) ?? languageOf(rest?.main?.settings);
   /** The side that lines do not start on. */
   const far = isFromRight(written) ? 'left' : 'right';
@@ -698,6 +708,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const addPageBreak = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertPageBreak', at: sel.to });
+    pane.current?.focus();
+  }, [cursor]);
+  const addColumnBreak = useCallback(() => {
+    const sel = cursor();
+    if (sel) void pane.current?.apply({ op: 'insertColumnBreak', at: sel.to });
     pane.current?.focus();
   }, [cursor]);
   const addLine = useCallback(() => {
@@ -1828,11 +1843,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const keepable = place?.kept || place?.role === 'caption' || place?.role === 'part' || (!place?.several && place?.kind.type === 'heading') ? null : whole;
     const keep = (on: boolean) => () => void pane.current?.keepTogether(on).then((why) => why && say(why, 'danger'));
     const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
+    const inItem = place !== null && isItem((place.cell && place.line) || place.kind);
+    const reading = shown?.view.counts && sayReading(chosenWords || shown.view.counts.words + (rest?.words ?? 0));
     const list: (Entry | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
       ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
       ['Underline', 'line under', mark('underline'), 'underline'],
-      ['Highlight', 'marker yellow colour color', mark('highlight'), 'highlight'],
+      ['Highlight', 'marker yellow colour color behind words background', mark('highlight'), 'highlight'],
       ['Strikethrough', 'cross out', mark('strike'), 'strike'],
       ['Superscript', 'raised power', mark('super'), 'superscript'],
       ['Subscript', 'lowered', mark('sub'), 'subscript'],
@@ -1842,17 +1859,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['A capital for each word', 'change title case capitalise', () => pane.current?.changeCase('words')],
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
-      ['Text colour…', 'color font red', () => ask('colour')],
+      ['Copy the look of these words', 'format painter copy formatting style paintbrush brush same', () => pane.current?.copyLook(), 'copy-look'],
+      ['Give these words the look you copied', 'format painter paste formatting style apply match same', () => pane.current?.giveLook(), 'give-look'],
+      ['Text colour…', 'color font red color of the words', () => ask('colour')],
       backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
       place?.box !== undefined && !place.style && ['Take the box off', 'text box callout remove plain shading background', () => putStyle(null)],
-      keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid', keep(true)],
+      keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid widow orphan', keep(true)],
       place?.kept && ['Let it run over two pages', 'keep together on one page remove split break', keep(false)],
       place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => putStyle(null)],
       backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph list of references bibliography works cited harvard apa', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
-      backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')],
+      backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named modify change', () => ask('style')],
       ...KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
-      ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
+      ['Quotation', 'quote block indent pull quote', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
       place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => putSide(place.side!)],
@@ -1887,17 +1906,20 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
+      ['Add a column break', 'insert start go to the next column newsletter', Number(shown?.view.settings?.columns ?? rest?.main?.settings?.columns ?? 1) > 1 ? addColumnBreak : () => say('The writing is in one column, so there is no next one to go to.', 'neutral', false, { label: 'Put it in columns', run: () => openSettings('Columns') })],
       ['Start counting the pages again…', 'restart start page numbers again numbering from 1 first page number roman numerals i ii iii front matter preface contents section different insert', () => addList('pages')],
-      ['Delete a page', 'remove empty blank page take out', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
-      ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert', () => addList('space')],
+      ['Make a copy of a page', 'duplicate a page repeat again', () => say('Select what is on it and copy it. Then add a page break where the copy is to go, and paste.')],
+      ['Curly or straight quotation marks', 'smart quotes speech marks apostrophe inverted commas quote marks', () => say('Type them straight: the pages have them curly, as the document’s language does. Each kind is among the special characters too.')],
+      ['Delete a page', 'remove empty blank page take out page break', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
+      ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert vertical align alignment half title dedication cover', () => addList('space')],
       ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       ['Add a scene break', 'three stars asterisks ornament section break novel story fiction insert', addStars],
-      backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
+      backend.chapters && ['Add a chapter…', 'file part section insert appendix annex split the document into files combine join merge documents together', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],
       section && ['Move the section down', 'heading chapter part reorder arrange after', () => void moveHeading(section, 'down')],
       section && ['Put the section inside the one above', 'heading level demote lower smaller indent subsection', () => void moveHeading(section, 'in')],
@@ -1907,32 +1929,37 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       block?.type === 'tick_item' && [block.done ? 'Take the tick off the item' : 'Tick the item off', 'check uncheck box checkbox mark as done complete to do', () => rowEdit({ op: 'setTick', block: place!.index, done: !block.done })],
       ['Move up', 'move paragraph picture reorder arrange', () => pane.current?.move(true)],
       ['Move down', 'move paragraph picture reorder arrange', () => pane.current?.move(false)],
-      ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],
-      ['Add a cross-reference…', 'link see heading figure insert', () => ask('reference'), 'reference'],
-      ['Add a citation…', 'source reference bibliography cite doi zotero insert', () => ask('citation'), 'citation'],
+      ['Add a footnote…', 'note insert endnote foot of the page', () => ask('footnote'), 'footnote'],
+      ['Add a cross-reference…', 'link see heading figure insert bookmark jump to', () => ask('reference'), 'reference'],
+      ['Add a citation…', 'source reference bibliography cite doi zotero insert reference list of references works cited apa harvard vancouver chicago mla ieee style', () => ask('citation'), 'citation'],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
       backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
-      ['Add a link…', 'hyperlink web address url insert', () => ask('link'), 'link'],
+      ['Add a link…', 'hyperlink web address url insert email address mailto', () => ask('link'), 'link'],
+      inItem && ['Put the item under the one above', 'increase indent sub bullet sublist nested multilevel list level demote tab in', () => pane.current?.shiftItems(true), ['Tab']],
+      inItem && ['Bring the item back out', 'decrease indent outdent list level promote shift tab', () => pane.current?.shiftItems(false), ['Shift', 'Tab']],
+      !inItem && ['Make a list with more than one level', 'increase decrease indent sub bullet sublist nested multilevel', () => say('Start a list, then press Tab in an item to put it under the one above, and Shift+Tab to bring it back out.')],
       counting !== null && counting.form !== CLAUSES && ['Count the clauses under their heading', 'legal contract agreement policy rules multilevel 1.1 1.2 numbered paragraphs section', () => countAs(CLAUSES)],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
-      ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
+      ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert euro pound yen em dash en dash hyphen ellipsis copyright registered trademark fraction half quarter tick cross section sign paragraph sign pilcrow', () => ask('symbol')],
+      ['A space that keeps two words on one line', 'non breaking nonbreaking space hard nbsp insert add', () => pane.current?.type('\u00a0'), FIRM_SPACE_KEYS],
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
       ['Paste without the formatting', 'only words plain text unformatted match', () => say(`Press ${chordKeys('Mod+Shift+V').join('+')} to paste only the words.`), chordKeys('Mod+Shift+V')],
       ['Start a new line in the same paragraph', 'line break soft return shift enter', () => pane.current?.breakLine(), chordKeys('Shift+Enter')],
       ['Comment on the words here…', 'selected remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
-      ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
+      ['Find in the writing…', 'search replace find and replace', () => setFinding(true), 'find-text'],
       ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
       ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
-      counted !== undefined && ['How many words', 'word count length number', () => say(`${counted}. The foot of the window keeps count.`), undefined, counted],
+      counted !== undefined && ['How many words', 'word count number reading time minutes speech talk length', () => say(`${counted}. ${reading}. The foot of the window keeps count.`), undefined, counted],
       ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
+      ['Colour of the page…', 'paper background colour color cream yellow tint shade dyslexia', () => openSettings('Colour of the page')],
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings('Words across the page')],
       // Under the names people look for, each at its own place in the settings. A template has most of them itself.
       ...(hasLook ? [] : SETTINGS).map(([title, words, at]): Entry => [title, words, () => openSettings(at)]),
-      ['Change the document’s language…', 'english welsh french german spelling', () => openSettings('Language')],
-      ['Document settings…', `page setup number lines line numbers first page cover title author authors date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
+      ['Change the document’s language…', 'english welsh french german spelling spelling dictionary proofing', () => openSettings('Language')],
+      ['Document settings…', `page setup number lines line numbers first page cover title author authors name date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)
@@ -2350,7 +2377,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                     <div data-part="here" className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">{tools}</div>
                   </div>
                 )}
-                <div data-page-mode={expert ? undefined : ''} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
+                <div data-page-mode={expert ? undefined : ''} style={{ '--q-paper': paper } as CSSProperties} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
@@ -2490,7 +2517,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             ) : errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
-          {visual && shown?.file === file && shown.view.counts && <span>{sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords)}</span>}
+          {visual && shown?.file === file && shown.view.counts && <span title={sayReading(chosenWords || shown.view.counts.words + (rest?.words ?? 0))}>{sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords)}</span>}
           {/* There from the start, so that a screen reader says it as it comes. */}
           <span role="status">{slow && (expert ? 'Still drawing the pages. If this goes on, look for a loop with no end' : 'Still drawing the pages')}</span>
           {expert && !slow && millis !== null && <span>Drawn in {ms(millis)}</span>}

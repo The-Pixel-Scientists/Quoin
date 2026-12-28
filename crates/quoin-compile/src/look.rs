@@ -28,6 +28,11 @@ pub(crate) struct Look {
     /// From one line to the next, in ems.
     line: Option<f64>,
     justify: bool,
+    /// Whether long words are broken at the ends of lines, where the document
+    /// says (#458).
+    pub(crate) hyphens: Option<bool>,
+    /// The colour of the pages, as six digits.
+    pub(crate) paper: Option<String>,
     /// How far in a paragraph that follows another starts, in ems (#374),
     /// and whether there is no more between the two than between lines.
     indent: Option<(f64, bool)>,
@@ -51,6 +56,14 @@ pub(crate) struct Look {
 fn number(value: Option<String>, unit: &str) -> Option<f64> {
     let n: f64 = value?.trim().strip_suffix(unit)?.trim().parse().ok()?;
     (n.is_finite() && n > 0.0 && n < 200.0).then_some(n)
+}
+
+/// The six digits of `rgb("#fdf6e3")`, which is how Quoin writes a colour.
+fn digits(value: &str) -> Option<String> {
+    let inside = value.strip_prefix("rgb(\"")?.strip_suffix("\")")?;
+    let digits = inside.strip_prefix('#').unwrap_or(inside);
+    let six = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    six.then(|| digits.to_ascii_uppercase())
 }
 
 /// How far in a first line starts, in ems: `1.5em`, or that as the `amount`
@@ -109,6 +122,27 @@ impl Look {
         }
         look.dress = Some(dress);
         look
+    }
+
+    /// Whether long words are broken at the ends of lines. Typst does it where
+    /// both edges line up, if nothing else is said.
+    fn breaks_words(&self) -> bool {
+        self.hyphens.unwrap_or(self.justify)
+    }
+
+    /// Word's settings, where the pages have a colour or words are broken.
+    pub(crate) fn in_settings(&self, settings: &str) -> String {
+        let tab = "<w:defaultTabStop w:val=\"720\"/>";
+        let shown = match self.paper {
+            Some(_) => "<w:displayBackgroundShape/>",
+            None => "",
+        };
+        let broken = match (self.breaks_words(), self.hyphens) {
+            (true, _) => "<w:autoHyphenation/>",
+            (false, Some(_)) => "<w:autoHyphenation w:val=\"0\"/>",
+            _ => "",
+        };
+        settings.replacen(tab, &format!("{shown}{tab}{broken}"), 1)
     }
 
     /// Whether a template has a say in it.
@@ -174,6 +208,8 @@ impl Look {
                 )
             }),
             justify: s.justify.as_deref() == Some("true"),
+            hyphens: s.hyphenate.and_then(|h| h.parse().ok()),
+            paper: s.fill.as_deref().and_then(digits),
             columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
             title_across: document.title_across(),
             title_side: s.title_side,
@@ -210,6 +246,9 @@ impl Look {
             } else if heading {
                 if let Some(f) = &self.heading_font {
                     line = line.replacen("<w:rPr>", &format!("<w:rPr>{}", fonts(f)), 1);
+                }
+                if self.breaks_words() {
+                    line = line.replacen("<w:spacing", "<w:suppressAutoHyphens/><w:spacing", 1);
                 }
                 if self.justify {
                     line = line.replace("<w:outlineLvl", "<w:jc w:val=\"left\"/><w:outlineLvl");
@@ -355,6 +394,13 @@ impl Look {
         if self.columns > 1 {
             // It has no more than two of its own.
             out = out.replacen("pt]{article}", "pt,twocolumn]{article}", 1);
+        }
+        if let Some(paper) = &self.paper {
+            let _ = writeln!(out, "\\pagecolor[HTML]{{{paper}}}");
+        }
+        if self.hyphens == Some(false) {
+            // Lines may be a little looser, or words would stand out of them.
+            out.push_str("\\hyphenpenalty=10000\n\\emergencystretch=3em\n");
         }
         if self.lines {
             // On the outer side of each of two columns.

@@ -350,11 +350,11 @@
 .q-visual .q-piece-space > * {
   font-size: 0.8rem;
 }
-.q-visual .q-piece-pagebreak {
+.q-visual :is(.q-piece-pagebreak, .q-piece-column) {
   align-items: center;
 }
-.q-visual .q-piece-pagebreak::before,
-.q-visual .q-piece-pagebreak::after {
+.q-visual :is(.q-piece-pagebreak, .q-piece-column)::before,
+.q-visual :is(.q-piece-pagebreak, .q-piece-column)::after {
   content: '';
   flex: 1;
   border-top: 1px dashed var(--color-muted);

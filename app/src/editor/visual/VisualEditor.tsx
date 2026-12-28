@@ -121,7 +121,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'returnInCell', 'leaveList', 'listInCell', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'putInOrder', 'linesToTable', 'tableToLines', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'returnInCell', 'leaveList', 'listInCell', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertColumnBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'putInOrder', 'linesToTable', 'tableToLines', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -166,6 +166,13 @@ export interface VisualEditorHandle {
   changeCase: (how: Case) => void;
   /** Takes bold, colours and the like off the selection, or the word the cursor is in. */
   makePlain: () => void;
+  /** Remembers how the words at the cursor or selected look, for `giveLook` to give to others. */
+  copyLook: () => void;
+  giveLook: () => void;
+  /** Puts the list item the cursor is in, or those selected, under the one above or back out. */
+  shiftItems: (inwards: boolean) => boolean;
+  /** Types `text` where the cursor is, over what is selected. */
+  type: (text: string) => void;
   /** Selects all of the rows, or of the columns, of what is selected in a table, or the whole table. */
   selectCells: (what: 'rows' | 'columns' | 'table') => void;
   /** Writes the sum of the numbers above the cell the cursor is in, or before it, and answers what it is of (issue #426). Null if there is none. */
@@ -746,7 +753,7 @@ function lineAt(b: Built, state: EditorState): { from: number; to: number } | nu
   return ['---', '***'].includes(state.doc.textBetween(block.pmFrom, block.pmTo, undefined, '\ufffc').trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
 }
 
-const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter', space: 'Empty space', box: 'Box' };
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', column: 'Column break', chapter: 'Chapter', space: 'Empty space', box: 'Box' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
@@ -776,6 +783,13 @@ function marksAt(state: EditorState): Dressing[] {
   });
   return DRESSINGS.filter((d) => words.length > 0 && words.every((marks) => has(marks, d)));
 }
+
+/** The character style of the words at the cursor or selected. */
+const styleAt = (state: EditorState) => (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
+
+/** How some words look, to give to others (issue #458). It is for all documents, as what is copied is. */
+type Look = { marks: Dressing[]; colour: [number, number, number] | null; style: string | null };
+let copiedLook: Look | null = null;
 
 /** The colour given to the words at the cursor or selected; `mixed` when they differ. */
 function colourAt(state: EditorState): string | null {
@@ -971,7 +985,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   }, []);
   /** Opens a table of contents or a page break for changing, or a chapter to write in. */
   const openPiece = useCallback((node: PMNode) => {
-    if (node.type.name !== 'piece' || node.attrs['name'] === 'line' || !latest.current.onPiece) return false;
+    if (node.type.name !== 'piece' || ['line', 'column'].includes(node.attrs['name'] as string) || !latest.current.onPiece) return false;
     latest.current.onPiece(node.attrs['index'] as number);
     return true;
   }, []);
@@ -1037,7 +1051,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (place.role === 'block' && place.kind.type === 'heading') place.side = latest.current.headingSides[place.kind.level];
       place.marks = [...here];
       place.colour = colourAt(state);
-      place.wordStyle = (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
+      place.wordStyle = styleAt(state);
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
       if (state.selection instanceof CellsSelection) place.cells = state.selection.block;
@@ -1332,13 +1346,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** Changes the selection, or the word the cursor is in, which the cursor stays in. */
   const changeWords = useCallback(
-    (edit: { op: 'changeCase'; case: Case } | { op: 'makePlain' }) =>
+    (edit: { op: 'changeCase'; case: Case } | { op: 'makePlain' } | ({ op: 'makeAlike' } & Look)) =>
       void run((bb, state) => {
         const { empty, from, to, head } = state.selection;
         const cells = blockIn(state);
         if (cells && edit.op === 'makePlain') return [{ op: 'markCells', ...cells, look: { type: 'plain' } }];
         if (cells) {
-          latest.current.onRefused('Capitals change in one cell at a time. Select the words in it first.');
+          latest.current.onRefused(`${edit.op === 'changeCase' ? 'Capitals change' : 'A look goes'} in one cell at a time. Select the words in it first.`);
           return [];
         }
         const range = empty ? wordAt(state.doc, head) : { from, to };
@@ -1355,6 +1369,43 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     pendingMark.current = null;
     changeWords({ op: 'makePlain' });
   }, [changeWords]);
+
+  /** Remembers how the selected words look, or those at the cursor. */
+  const copyLook = useCallback(() => {
+    const state = pm.current?.state;
+    if (!state) return;
+    const colour = /^#(..)(..)(..)$/.exec(colourAt(state) ?? '');
+    copiedLook = { marks: marksAt(state), colour: colour && [parseInt(colour[1]!, 16), parseInt(colour[2]!, 16), parseInt(colour[3]!, 16)], style: styleAt(state) };
+  }, []);
+  const giveLook = useCallback(() => {
+    if (!copiedLook) return latest.current.onRefused('Copy the look of some words first, then select the words to give it to.');
+    pendingMark.current = null;
+    // Another document may not have the style.
+    const known = shownView.current.styles?.character.some((s) => s.name === copiedLook?.style);
+    changeWords({ op: 'makeAlike', ...copiedLook, style: known ? copiedLook.style : null });
+  }, [changeWords]);
+
+  /** Puts the item the cursor is in, or those selected, under the one above or back out. False when it is in none. */
+  const shiftItems = useCallback(
+    (inwards: boolean): boolean => {
+      const state = pm.current?.state;
+      if (!state) return false;
+      const { from, to, head } = state.selection;
+      const items = from === to ? [] : built.current.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && isItem(b.kind));
+      if (items.length > 1) {
+        void run((bb, now) => {
+          const r = toSourceRange(bb, now.selection.from, lastOf(now.selection));
+          return r ? [{ op: 'shiftItems', first: items[0]!.index, last: items.at(-1)!.index, inwards, ...r }] : [];
+        });
+        return true;
+      }
+      const block = blockAt(built.current, head);
+      if (!block || !isItem(block.kind)) return false;
+      void run(() => [{ op: inwards ? 'indentItem' : 'outdentItem', block: block.index }]);
+      return true;
+    },
+    [run],
+  );
 
   /** The paragraphs of the selection as one quotation, or the one the cursor is in as plain paragraphs (issue #198). */
   const toggleQuotation = useCallback(
@@ -1979,7 +2030,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
           // A line and the end of a box have nothing to open, so Enter goes on under it.
-          if (sel instanceof NodeSelection && (sel.node.attrs['name'] === 'line' || (sel.node.type.name === 'edge' && !sel.node.attrs['starts']))) {
+          if (sel instanceof NodeSelection && (['line', 'column'].includes(sel.node.attrs['name'] as string) || (sel.node.type.name === 'edge' && !sel.node.attrs['starts']))) {
             const block = sel.node.attrs['index'] as number;
             void run(() => [{ op: 'startAfter', block }]);
             return true;
@@ -2134,7 +2185,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // A page break or a line goes in one press, as it came. A table of contents
             // is selected first, and the next press takes it out.
             const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
-            if (beside?.piece === 'pagebreak' || beside?.piece === 'line') return [{ op: 'removePiece', block: beside.index }];
+            if (beside?.piece === 'pagebreak' || beside?.piece === 'line' || beside?.piece === 'column') return [{ op: 'removePiece', block: beside.index }];
             // So is a picture, a table or a chart.
             const card = beside && !block.blank ? state.doc.resolve(beside.pmFrom) : null;
             let figure = card?.nodeAfter?.type.name === 'figure' ? card.pos : null;
@@ -2204,6 +2255,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.superscript)) return toggleMark('super'), true;
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
         if (matches(e, keys.capitals)) return changeCase('next'), true;
+        if (matches(e, keys['copy-look'])) return copyLook(), true;
+        if (matches(e, keys['give-look'])) return giveLook(), true;
+        // Word's keys for a space that keeps the words beside it together.
+        if (e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey && key === ' ') return void run(replaceSelection('\u00a0')), true;
         // Word's keys for it, on a Mac too, where Cmd+Space is the system's.
         if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === ' ') return makePlain(), true;
         if (matches(e, keys.quotation)) return toggleQuotation(), true;
@@ -2241,19 +2296,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             }).then((refused) => n === cells.length && !refused && go());
             return true;
           }
+          if (shiftItems(!e.shiftKey)) return true;
           const { from, to } = v.state.selection;
-          const items = from === to ? [] : built.current.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && isItem(b.kind));
-          if (items.length > 1) {
-            run((bb, state) => {
-              const r = toSourceRange(bb, state.selection.from, lastOf(state.selection));
-              return r ? [{ op: 'shiftItems', first: items[0]!.index, last: items.at(-1)!.index, inwards: !e.shiftKey, ...r }] : [];
-            });
-            return true;
-          }
-          if (block && isItem(block.kind)) {
-            run(() => [{ op: e.shiftKey ? 'outdentItem' : 'indentItem', block: block.index }]);
-            return true;
-          }
           const slot = besideSlot(view.state, e.shiftKey);
           if (typeof slot === 'string') {
             void run(() => [{ op: 'openSlot', name: slot }]);
@@ -2483,6 +2527,23 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       breakLine: () => void run(newLine),
       makePlain: () => {
         makePlain();
+        pm.current?.focus();
+      },
+      copyLook: () => {
+        copyLook();
+        pm.current?.focus();
+      },
+      giveLook: () => {
+        giveLook();
+        pm.current?.focus();
+      },
+      shiftItems: (inwards) => {
+        const done = shiftItems(inwards);
+        pm.current?.focus();
+        return done;
+      },
+      type: (text) => {
+        void run(replaceSelection(text));
         pm.current?.focus();
       },
       toggleQuotation: () => {
