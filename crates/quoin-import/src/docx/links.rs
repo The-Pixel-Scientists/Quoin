@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Target, Word};
 use crate::model::{
-    Block, Doc, Equations, Form, Inline, Pattern, Reference, each_label, each_runs, plain,
+    Block, Doc, Equations, Form, Inline, Pattern, Reference, each_label, each_runs, on_page, plain,
 };
 use crate::notes::Kind;
 
@@ -188,7 +188,7 @@ impl<'a> Headings<'a> {
 fn numbers(doc: &Doc) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let mut headings = Headings::of(doc);
-    for block in &doc.blocks {
+    for block in on_page(&doc.blocks) {
         let numbered = headings.pass(block);
         if let (true, Block::Heading { label: Some(l), .. }) = (numbered, block) {
             let called = match headings.letters {
@@ -250,7 +250,7 @@ fn item_numbers(
                     item_numbers(item, headings, &whole, out);
                 }
             }
-            Block::Quote(inner) | Block::Aligned(_, inner) => {
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
                 item_numbers(inner, headings, above, out);
             }
             _ => {}

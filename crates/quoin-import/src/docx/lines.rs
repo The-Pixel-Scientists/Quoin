@@ -80,7 +80,7 @@ impl Cell {
 }
 
 /// The colour that `w:shd` puts behind words. White is the paper.
-fn shade(shd: Node) -> Option<[u8; 3]> {
+pub(super) fn shade(shd: Node) -> Option<[u8; 3]> {
     let fill = attr(shd, "fill").filter(|f| f.len() == 6)?;
     let n = u32::from_str_radix(fill, 16).ok()?;
     let [_, r, g, b] = n.to_be_bytes();
@@ -163,7 +163,9 @@ fn lighten(blocks: &mut [Block]) {
                 *runs = out;
             }
             Block::List { items, .. } => items.iter_mut().for_each(|i| lighten(i)),
-            Block::Quote(inner) | Block::Aligned(_, inner) => lighten(inner),
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
+                lighten(inner)
+            }
             _ => {}
         }
     }

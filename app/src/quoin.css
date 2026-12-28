@@ -236,6 +236,7 @@
 .q-visual .q-item {
   position: relative;
   margin-block: 0 0.25em;
+  margin-inline-start: var(--q-in);
 }
 /* What follows a list stands as far from it as from a paragraph. */
 .q-visual .q-item + .q-paragraph {
@@ -374,6 +375,65 @@
   font-size: 0.7rem;
   color: var(--color-muted);
   white-space: nowrap;
+}
+/* A box round several blocks (issue #454). The document is one row of blocks,
+   so each has a piece of the box behind it. The pieces overlap, for no gap
+   to show between two, and the ends are strips that close the box. */
+.q-visual {
+  isolation: isolate;
+  --q-pad: calc(var(--reading-size) * 0.9);
+}
+.q-visual .q-held {
+  position: relative;
+  margin-inline: calc(var(--q-in, 0em) + var(--q-pad) + var(--q-out, 0em)) var(--q-pad);
+}
+.q-visual .q-held::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block: calc(var(--reading-size) * -1);
+  inset-inline: calc(-1 * (var(--q-in, 0em) + var(--q-pad))) calc(-1 * var(--q-pad));
+  background: var(--q-fill, none);
+  border-inline-start: var(--q-bar, 3px solid var(--color-divider));
+  pointer-events: none;
+}
+.q-visual .q-edge {
+  height: var(--q-pad);
+  margin-block: 0;
+  margin-inline-start: var(--q-out, 0em);
+  background: var(--q-fill, none);
+  border-inline-start: var(--q-bar, 3px solid var(--color-divider));
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  line-height: var(--q-pad);
+  text-align: end;
+  cursor: pointer;
+  user-select: none;
+}
+.q-visual .q-edge-end {
+  margin-block-end: 0.75em;
+}
+.q-visual .q-edge-label {
+  padding-inline-end: 0.6em;
+}
+.q-visual .q-edge:is(:hover, .ProseMirror-selectednode) .q-edge-label {
+  opacity: 1;
+}
+/* What is kept on one page has no look on it, so only a thin line says so (issue #455). */
+.q-visual [data-box='block'] {
+  --q-bar: 1px dashed var(--color-muted);
+}
+.q-visual .q-edge-start + .q-held {
+  margin-block-start: 0;
+}
+.q-visual .q-edge-start + .q-held::after {
+  inset-block-start: 0;
+}
+.q-visual .q-held:has(+ .q-edge-end) {
+  margin-block-end: 0;
+}
+.q-visual .q-held:has(+ .q-edge-end)::after {
+  inset-block-end: 0;
 }
 .q-visual .q-cstyle {
   text-decoration: underline dotted var(--color-muted);

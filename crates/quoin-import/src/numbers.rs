@@ -211,7 +211,9 @@ fn holds(block: &Block, is: &mut dyn FnMut(&Block) -> bool) -> bool {
     match block {
         Block::List { items, .. } => items.iter().flatten().any(|b| holds(b, is)),
         Block::Terms(items) => items.iter().flat_map(|i| &i.1).any(|b| holds(b, is)),
-        Block::Quote(body) | Block::Aligned(_, body) => body.iter().any(|b| holds(b, is)),
+        Block::Quote(body) | Block::Aligned(_, body) | Block::Boxed(_, body) => {
+            body.iter().any(|b| holds(b, is))
+        }
         Block::Table(t) => {
             let mut cells = t.header.iter().chain(&t.rows).flatten();
             cells.any(|c| c.blocks.iter().any(|b| holds(b, is)))
@@ -289,7 +291,9 @@ fn inside(block: &mut Block, now: &Pattern, mixed: &mut Mixed) {
                 within(meaning, now.clone(), mixed);
             }
         }
-        Block::Quote(body) | Block::Aligned(_, body) => within(body, now.clone(), mixed),
+        Block::Quote(body) | Block::Aligned(_, body) | Block::Boxed(_, body) => {
+            within(body, now.clone(), mixed)
+        }
         Block::Table(table) => cells(table, now, mixed),
         Block::Figure {
             content, caption, ..

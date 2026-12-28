@@ -160,14 +160,13 @@ impl Document {
         }
         let whole = self.source()[b.range.clone()].trim_end();
         let end = b.range.start + whole.trim_end_matches(';').len();
-        let root = LinkedNode::new(self.syntax());
-        let call = root
-            .children()
+        let call = self
+            .tops()
             .find(|n| n.kind() == SyntaxKind::FuncCall && n.range().start == b.range.start + 1)?;
         // Its name may stand behind it.
         let named = |n: &LinkedNode| n.kind() == SyntaxKind::Label && n.range().end == end;
         let gap = call.range().end..end;
-        let alone = match root.children().find(named).map(|n| n.range().start) {
+        let alone = match self.tops().find(named).map(|n| n.range().start) {
             Some(name) => self.source().get(gap.start..name)?.trim().is_empty(),
             None => gap.is_empty(),
         };
@@ -180,7 +179,7 @@ impl Document {
             let whole = self.source()[b.range.clone()].trim_end();
             let whole = whole.trim_end_matches(';');
             let range = b.range.start + 1..b.range.start + whole.len();
-            LinkedNode::new(self.syntax()).children().any(|n| {
+            self.tops().any(|n| {
                 n.kind() == SyntaxKind::ModuleInclude
                     && n.range() == range
                     && n.children().any(|c| c.kind() == SyntaxKind::Str)

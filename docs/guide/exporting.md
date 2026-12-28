@@ -171,7 +171,9 @@ A document made from a template looks like it in Word: the same fonts, sizes and
 colours, margins, columns, table lines and width of pictures. Tables keep the lines
 and the colours you gave them. What stands on a coloured
 panel, such as a report's summary, is in a shaded box. Lines that a template draws round
-or between things stay behind, and so do panels in the main text.
+or between things stay behind, and so do panels in the main text. A box of your own is
+there with all that is in it. In Word, headings and list items in one keep their own look
+where the style also changes the letters.
 The styles in Word have the look, so whatever is written there gets it too. The two
 fonts that come with Quoin, Source Serif 4 and Source Sans 3, go along inside the
 file, which makes it a little under a megabyte larger. Any other font has to be on the

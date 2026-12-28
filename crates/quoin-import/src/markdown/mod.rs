@@ -24,7 +24,7 @@ use crate::html::{Piece, pieces};
 use crate::letters;
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Picture, Table, each_run, each_runs,
-    plain, tick_box,
+    on_page_mut, plain, tick_box,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
@@ -446,18 +446,23 @@ impl<'a> Reader<'a> {
             }
             Tag::BlockQuote(kind) => {
                 let mut body = self.blocks();
-                let name = kind.map(|k| match k {
-                    BlockQuoteKind::Note => "Note",
-                    BlockQuoteKind::Tip => "Tip",
-                    BlockQuoteKind::Important => "Important",
-                    BlockQuoteKind::Warning => "Warning",
-                    BlockQuoteKind::Caution => "Caution",
+                let kind = kind.map(|k| match k {
+                    BlockQuoteKind::Note => "note",
+                    BlockQuoteKind::Tip => "tip",
+                    BlockQuoteKind::Important => "important",
+                    BlockQuoteKind::Warning => "warning",
+                    BlockQuoteKind::Caution => "caution",
                 });
-                if let Some(name) = name {
-                    let name = Inline::Marked(Mark::Strong, vec![Inline::Text(name.into())]);
+                let Some(kind) = kind else {
+                    out.push(Block::Quote(body));
+                    return;
+                };
+                if !lines::take_title(&mut body) {
+                    let name = Inline::Text(gather::capital(kind));
+                    let name = Inline::Marked(Mark::Strong, vec![name]);
                     body.insert(0, Block::Paragraph(vec![name]));
                 }
-                out.push(Block::Quote(body));
+                out.push(Block::Boxed(kind.into(), body));
             }
             Tag::CodeBlock(kind) => {
                 let mut text = self.words();
@@ -1067,9 +1072,7 @@ fn settle_title(doc: &mut Doc) -> u8 {
     } else if doc.title.is_none() {
         return 0;
     }
-    let mut levels: Vec<&mut u8> = doc
-        .blocks
-        .iter_mut()
+    let mut levels: Vec<&mut u8> = on_page_mut(&mut doc.blocks)
         .filter_map(|b| match b {
             Block::Heading { level, .. } if *level > 0 => Some(level),
             _ => None,
@@ -1245,7 +1248,7 @@ fn each_name(blocks: &mut [Block], f: &mut dyn FnMut(&mut String, bool)) {
             Block::Math {
                 label: Some(label), ..
             } => f(label, true),
-            Block::Quote(body) => each_name(body, f),
+            Block::Quote(body) | Block::Boxed(_, body) => each_name(body, f),
             Block::List { items, .. } => items.iter_mut().for_each(|i| each_name(i, f)),
             Block::Terms(items) => items.iter_mut().for_each(|(_, m)| each_name(m, f)),
             _ => {}
@@ -1266,7 +1269,7 @@ fn each_heading(blocks: &mut [Block], f: &mut OfHeading) {
                 unnumbered,
                 ..
             } => f(body, label, *unnumbered),
-            Block::Quote(body) => each_heading(body, f),
+            Block::Quote(body) | Block::Boxed(_, body) => each_heading(body, f),
             Block::List { items, .. } => items.iter_mut().for_each(|i| each_heading(i, f)),
             _ => {}
         }

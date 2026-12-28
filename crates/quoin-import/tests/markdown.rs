@@ -29,7 +29,14 @@ fn converts(markdown: &str, typst: &str) {
     let folder = Folder::new();
     folder.write("a.md", markdown.as_bytes());
     let got = quoin_import::import(&folder.path("a.md")).unwrap();
-    assert_eq!(body(&got.main), format!("{typst}\n"), "from {markdown:?}");
+    let main = body(&got.main);
+    let (first, rest) = main.split_once("\n\n").unwrap_or_default();
+    let main = if first.starts_with("#import ") {
+        rest
+    } else {
+        main
+    };
+    assert_eq!(main, format!("{typst}\n"), "from {markdown:?}");
     check(&got);
 }
 
@@ -74,7 +81,7 @@ fn lists() {
 fn quotes_code_and_rules() {
     converts(
         "> One\n\n---\n\n> [!NOTE]\n> Two",
-        "#quote(block: true)[One]\n\n#line(length: 100%)\n\n#quote(block: true)[\n  *Note*\n\n  Two\n]",
+        "#quote(block: true)[One]\n\n#line(length: 100%)\n\n#note[\n\n*Note*\n\nTwo\n\n]",
     );
     converts(
         "```C++ title=x\na `b` ```\n```",
@@ -285,7 +292,7 @@ fn settings_and_boxes_of_quarto() {
     );
     assert_eq!(
         text,
-        "#title[The _sea_: a look]\n\n*Abstract*\n\nWe looked.\n\nIt held.\n\n#outline()\n\n#quote(block: true)[\n  *Mind the step*\n\n  Wet.\n]\n\nH#sub[2]O and x#super[2] – #smallcaps[low]#footnote[Not _high_.]\n\n#pagebreak()\n\nFrom _another_ file.\n\n#set page(flipped: true)\n\nWide."
+        "#import \"/quoin-styles.typ\": warning\n\n#title[The _sea_: a look]\n\n*Abstract*\n\nWe looked.\n\nIt held.\n\n#outline()\n\n#warning[\n\n*Mind the step*\n\nWet.\n\n]\n\nH#sub[2]O and x#super[2] – #smallcaps[low]#footnote[Not _high_.]\n\n#pagebreak()\n\nFrom _another_ file.\n\n#set page(flipped: true)\n\nWide."
     );
 }
 
@@ -324,7 +331,7 @@ fn notes_of_obsidian() {
     );
     assert_eq!(
         text,
-        "See the harbours, Walls and #link(<low-tide>)[Low tide].\n\n#image(\"assets/tide.png\", width: 5.29cm)\n\n#quote(block: true)[\n  *Bring boots*\n\n  It is *wet*.\n]\n\n#highlight[Mind] the gap.\n\n= Low tide <low-tide>"
+        "#import \"/quoin-styles.typ\": note\n\nSee the harbours, Walls and #link(<low-tide>)[Low tide].\n\n#image(\"assets/tide.png\", width: 5.29cm)\n\n#note[\n\n*Bring boots*\n\nIt is *wet*.\n\n]\n\n#highlight[Mind] the gap.\n\n= Low tide <low-tide>"
     );
     assert_eq!(notes, Vec::<String>::new());
 }
@@ -374,4 +381,28 @@ fn a_file_that_names_itself_ends() {
     let start = std::time::Instant::now();
     quoin_import::import(&folder.path("a.qmd")).unwrap();
     assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn callouts_are_boxes_in_their_own_colours() {
+    let (text, notes) = reads(
+        "a.md",
+        "> [!TIP]\n> Go early.\n\n> [!CAUTION]\n> **Mind** the step:\n> - wet\n>\n> > Old words\n\n- Pack\n\n  > [!NOTE]\n  > Boots",
+    );
+    assert_eq!(
+        text,
+        "#import \"/quoin-styles.typ\": tip, caution\n\n#tip[\n\n*Tip*\n\nGo early.\n\n]\n\n#caution[\n\n*Caution*\n\n*Mind* the step:\n\n- wet\n\n#quote(block: true)[Old words]\n\n]\n\n- Pack\n\n  #quote(block: true)[\n    *Note*\n\n    Boots\n  ]"
+    );
+    assert_eq!(notes, Vec::<String>::new());
+    // Obsidian has more kinds, and words somebody said are no box.
+    let (text, _) = reads(
+        "b.md",
+        "See [[a]].\n\n> [!bug]+ Holes\n> In the hull.\n\n> [!quote] Pepys\n> And so to bed.",
+    );
+    assert!(
+        text.contains(
+            "#caution[\n\n*Holes*\n\nIn the hull.\n\n]\n\n#quote(block: true)[\n  *Pepys*"
+        ),
+        "{text}"
+    );
 }

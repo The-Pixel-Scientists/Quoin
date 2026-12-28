@@ -12,15 +12,20 @@ const STYLES: &str = "#let key-finding(body) = block(width: 100%, inset: 8pt, fi
     #let term(body) = text(style: \"italic\", fill: rgb(\"#a03020\"), underline(body))\n\
     #let caption-style(body) = pad(left: 1cm, block(width: 100%, body))\n\
     #let hung(body) = pad(left: 1cm, block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() }))\n\
-    #let turned(body) = box(rotate(3deg, body))\n";
+    #let turned(body) = box(rotate(3deg, body))\n\
+    #let plain-box(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#eef2f7\"), body)\n";
 const TEXT: &str = "#import \"/quoin-styles.typ\": key-finding, term, hung, turned\n\
     #set text(size: 10pt)\n\n\
     Plain words.\n\n#key-finding[Dry for *nine* days.]\n\nSome #term[mooring] words, #turned[odd].\n\n\
     #hung[Smith, J. (1998).]\n";
 
 fn made(format: &ExportFormat, part: Option<&str>) -> String {
+    written(TEXT, format, part)
+}
+
+fn written(source: &str, format: &ExportFormat, part: Option<&str>) -> String {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join("main.typ"), TEXT).unwrap();
+    std::fs::write(folder.path().join("main.typ"), source).unwrap();
     std::fs::write(folder.path().join("quoin-styles.typ"), STYLES).unwrap();
     let mut compiler = Compiler::open(&Location::find(folder.path()).unwrap()).unwrap();
     let file = compiler.export(format).unwrap().remove(0);
@@ -88,4 +93,103 @@ fn a_web_page_and_latex_look_like_it() {
         ),
         "{tex}"
     );
+}
+
+/// A heading, a paragraph and a list in one box (#454).
+const BOXED: &str = "#import \"/quoin-styles.typ\": key-finding, plain-box\n\n\
+    Before.\n\n#plain-box[\n\n== What you need\n\nBring this.#footnote[Or that.]\n\n- A coat\n\n\
+    #figure(table(columns: 1, [a]), caption: [In it])\n\n]\n\n\
+    #key-finding[\n\nOne.\n\n- Two\n\n]\n\nAfter.\n";
+
+#[test]
+fn a_box_round_several_blocks_is_one_box_in_word() {
+    let body = written(BOXED, &ExportFormat::Docx, Some("word/document.xml"));
+    let boxes: Vec<&str> = body.split("<w:tbl><w:tblPr><w:tblW w:w=\"").collect();
+    assert!(boxes[1].contains("w:fill=\"EEF2F7\""), "{body}");
+    let (first, after) = boxes[1].split_once("After.").unwrap_or((boxes[1], ""));
+    for one in ["What you need", "Bring this.", "A coat", "In it"] {
+        assert!(first.contains(one), "{one}\n{body}");
+    }
+    assert!(first.contains("<w:pStyle w:val=\"Heading2\"/>"), "{body}");
+    assert_eq!(after, "");
+    // Its words are as any others, so they have no style of their own.
+    assert!(!first.contains("Own-plain-box"), "{body}");
+    // Those with letters of their own have a style without the box.
+    assert!(boxes[2].contains("<w:tcBorders><w:left w:val=\"single\" w:sz=\"16\" w:space=\"0\" w:color=\"1F5FA8\"/></w:tcBorders><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF4FB\"/>"), "{body}");
+    assert!(
+        boxes[2].contains("<w:pStyle w:val=\"Own-key-finding-within\"/>"),
+        "{body}"
+    );
+    let styles = written(BOXED, &ExportFormat::Docx, Some("word/styles.xml"));
+    assert!(styles.contains("w:styleId=\"Own-key-finding-within\"><w:name w:val=\"Key finding (words in a box)\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"center\"/></w:pPr>"), "{styles}");
+    assert!(!styles.contains("Own-plain-box-within"), "{styles}");
+}
+
+#[test]
+fn a_box_round_several_blocks_is_one_box_in_latex_and_a_web_page() {
+    let tex = written(BOXED, &ExportFormat::Latex, Some("main.tex"));
+    for one in [
+        "\\usepackage[skins,breakable]{tcolorbox}\n\\definecolor{plain-box-box}{HTML}{EEF2F7}\n\\newtcolorbox{plain-box-box}{",
+        "borderline west={2pt}{0pt}{key-finding-box-line}",
+        "\\begin{plain-box-box}\n\n\\subsection{What you need}",
+        // Nothing floats in a box, and a footnote goes under the page.
+        "\\begin{center}\n\n\\noindent\\begin{tabular}",
+        "\\captionof{table}{In it}\n\\end{center}\n\\end{plain-box-box}\n\\footnotetext[1]{Or that.}",
+        "\\item \\textbf{Two}",
+    ] {
+        assert!(tex.contains(one), "{one}\n{tex}");
+    }
+    let page = written(BOXED, &ExportFormat::Html, None);
+    let (_, boxed) = page.split_once("<div class=\"key-finding\"").unwrap();
+    // No list in a span, which no web page may have.
+    for one in [
+        "<li><span style=\"font-family",
+        "<p><span style=\"font-family",
+    ] {
+        assert!(boxed.contains(one), "{one}\n{boxed}");
+    }
+}
+
+#[test]
+fn what_is_kept_on_one_page_is_in_every_export() {
+    let source = "#import \"/quoin-styles.typ\": plain-box\n\n#outline()\n\n= Quiz\n\n\
+        #block(breakable: false)[\n\n== First <first>\n\nWhich?#footnote[Of two.]\n\n\
+        #figure(table(columns: 1, [a]), caption: [Tides]) <tides>\n\n\
+        #plain-box[\n\nOne.\n\nTwo.\n\n]\n\nLast of it.\n\n]\n\n\
+        After, see @tides.\n\n#figure(table(columns: 1, [b]), caption: [Free])\n";
+    let fits = quoin_source::TOGETHER_FITS;
+    for source in [source.to_string(), format!("{fits}{source}")] {
+        let word = written(&source, &ExportFormat::Docx, Some("word/document.xml"));
+        let (_, kept) = word.split_once("\"Heading2\"/>").unwrap();
+        let (kept, after) = kept.split_once("Last of it.").unwrap();
+        // All but the last, from the heading on.
+        let paragraphs = kept.matches("<w:p>").count();
+        assert_eq!(kept.matches("<w:keepNext/>").count(), paragraphs, "{kept}");
+        assert!(
+            kept.ends_with("<w:p><w:pPr><w:keepLines/></w:pPr><w:r><w:t xml:space=\"preserve\">"),
+            "{kept}"
+        );
+        assert!(!after.contains("keepLines"), "{after}");
+
+        let latex = written(&source, &ExportFormat::Latex, Some("main.tex"));
+        let (_, kept) = latex.split_once("\\begin{onepage}\n").unwrap();
+        let (kept, after) = kept
+            .split_once("\\end{onepage}\n\\footnotetext[1]{Of two.}")
+            .unwrap();
+        // Nothing floats in it, and the others still do.
+        assert!(kept.contains("\\captionof{table}{Tides}"), "{kept}");
+        assert!(kept.contains("\\begin{plain-box-box}"), "{kept}");
+        assert!(after.contains("\\begin{table}[htbp]"), "{after}");
+        assert_eq!(latex.matches("\\begin{onepage}").count(), 1);
+        assert!(latex.contains("\\newenvironment{onepage}"));
+        assert!(latex.contains("\\tableofcontents"), "{latex}");
+
+        let page = written(&source, &ExportFormat::Html, None);
+        assert!(
+            page.contains("<div style=\"break-inside: avoid\">"),
+            "{page}"
+        );
+    }
+    let without = written("= One\n\nTwo.\n", &ExportFormat::Latex, Some("main.tex"));
+    assert!(!without.contains("onepage"));
 }

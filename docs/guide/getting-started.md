@@ -83,9 +83,18 @@ they will in the finished document.
   that in one go. For a certificate or a title page, put one of those
   above the words and one below, and they are in the middle. Click the space in the
   writing to change it or take it out. Word, LaTeX and web pages get it too.
-- To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. The first one
-  makes a style called Boxed, which Word gets too, and which you can change for all of
-  them in [Styles](styles.md).
+- To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. Select several
+  paragraphs first, with any headings, lists, pictures and tables between them, and one
+  box goes round them all. The cursor in a list or a table puts the whole of it in one.
+  Enter in the box goes on in it, and Enter again on the empty line leaves it. **Take the
+  box off** in Ctrl+K leaves the words. The first box makes a style called Boxed, which
+  you can change for all of them in [Styles](styles.md). Word, LaTeX, web pages and
+  e-books get the box too.
+- To keep a question with its answers, or some words with the table they are about, select
+  them, press Ctrl+K, type `keep together` and choose **Keep what is selected on one
+  page**. They go to the next page together when they do not fit on this one. Something
+  higher than a page still goes on over the next. **Let it run over two pages** takes it
+  off. It is the same in Word and LaTeX files, and when a web page is printed.
 - Two hyphens between words become a long dash, and with a space on each side, or
   between figures as in 1990--1995, a short one. Three dots and a space become an
   ellipsis. Undo once gives back what you typed.

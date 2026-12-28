@@ -152,7 +152,7 @@ pub fn turn_sides(blocks: &mut [Block]) {
             }
             Block::List { items, .. } => items.iter_mut().for_each(|i| turn_sides(i)),
             Block::Terms(items) => items.iter_mut().for_each(|(_, m)| turn_sides(m)),
-            Block::Quote(inner) => turn_sides(inner),
+            Block::Quote(inner) | Block::Boxed(_, inner) => turn_sides(inner),
             Block::Figure { content, .. } => turn_sides(std::slice::from_mut(content)),
             _ => {}
         }

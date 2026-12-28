@@ -555,6 +555,10 @@ pub enum Edit {
         #[serde(default)]
         selected: Option<[usize; 2]>,
         style: Option<String>,
+        /// Once round all of them, or off again all that it is round, and not
+        /// each paragraph on its own (#454).
+        #[serde(default)]
+        around: bool,
     },
     /// Gives the text at `from..to` a character style.
     SetCharacterStyle {
@@ -1230,6 +1234,9 @@ struct Step {
 struct Change {
     patch: Patch,
     locked: bool,
+    /// Made elsewhere in the file for the change the person made to work,
+    /// such as an import. The cursor does not go to it.
+    along: bool,
 }
 
 /// The most edits kept for undo.
@@ -1246,6 +1253,7 @@ impl EditorDoc {
         first: Option<Patch>,
         titled: Option<String>,
         tabs: bool,
+        kept: usize,
     ) -> Vec<Patch> {
         let title = |d: &Document| d.title_again(titled.as_deref()?);
         let needs = edit.needs();
@@ -1254,7 +1262,8 @@ impl EditorDoc {
             _ => &[],
         };
         let stray = self.doc.stray_labels();
-        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs {
+        let kept = self.doc.together() > kept;
+        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs && !kept {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
         let mut doc = self.doc.clone();
@@ -1270,6 +1279,10 @@ impl EditorDoc {
         add(&mut doc, first);
         if tabs {
             let patch = doc.ready_tabs();
+            add(&mut doc, patch);
+        }
+        if kept {
+            let patch = doc.together_fits();
             add(&mut doc, patch);
         }
         for need in needs {
@@ -1399,6 +1412,7 @@ impl EditorDoc {
         let change = Change {
             patch,
             locked: false,
+            along: false,
         };
         let back = apply_all(&mut self.doc, &[change])?;
         self.keep(Step {
@@ -1437,6 +1451,7 @@ impl EditorDoc {
                     Some(patch) => vec![Change {
                         patch,
                         locked: false,
+                        along: false,
                     }],
                     None => {
                         step.changes.append(&mut before.changes);
@@ -1464,6 +1479,7 @@ impl EditorDoc {
             .map(|patch| Change {
                 patch,
                 locked: false,
+                along: false,
             })
             .collect();
         let back = apply_all(&mut self.doc, &changes).map_err(describe)?;
@@ -1514,6 +1530,7 @@ impl EditorDoc {
         let calls = Change {
             patch,
             locked: false,
+            along: false,
         };
         let Ok(back) = apply_all(&mut self.doc, &[calls]) else {
             return Err(why);
@@ -1588,6 +1605,7 @@ impl EditorDoc {
                     Some((now, _)) => Some(now),
                     None => caret_after(&step.changes),
                 };
+                let caret = caret.map(|at| self.doc.into_box(at));
                 let mut view = self.view(caret);
                 view.assistant = step.assistant;
                 return Ok(view);
@@ -1808,6 +1826,9 @@ impl EditorDoc {
                 Err(EditError::Locked) => {
                     return Err("The document’s settings stay where they are.".into());
                 }
+                Err(EditError::WrongKind) => {
+                    return Err("There is nothing on this line to move.".into());
+                }
                 made => made.map(|(patch, by)| {
                     moved = Some((*from, from.saturating_add_signed(by)));
                     let [from, to] = [from, to].map(|at| at.saturating_add_signed(by));
@@ -1980,6 +2001,21 @@ impl EditorDoc {
                 last,
                 selected,
                 style,
+                around: true,
+            } => {
+                match d.set_box(*block, last.unwrap_or(*block), style.as_deref()) {
+                    Err(EditError::Locked) => {
+                        return Err("A page break or a setting cannot go in a box or be kept on a page. Choose what comes before or after it.".into());
+                    }
+                    made => made.inspect(|patch| marked = still_selected(d, patch, *selected)),
+                }
+            }
+            Edit::SetParagraphStyle {
+                block,
+                last,
+                selected,
+                style,
+                ..
             } => d
                 .set_paragraph_styles(*block, last.unwrap_or(*block), style.as_deref())
                 .inspect(|patch| marked = still_selected(d, patch, *selected)),
@@ -2451,7 +2487,7 @@ impl EditorDoc {
         });
         // Bold, italic and the like keep the same words selected, wherever
         // the markup moved them (#119).
-        let selection = match edit {
+        let mut selection = match edit {
             // The first cell, with its "Heading 1" selected to type over.
             Edit::InsertTable { .. } => patch.text.split_once('[').map(|(before, cells)| {
                 let start = patch.range.start + before.len() + 1;
@@ -2465,6 +2501,7 @@ impl EditorDoc {
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
                 | Edit::SetPageBreak { .. }
+                | Edit::SetParagraphStyle { around: true, .. }
                 | Edit::InsertPageBreak {
                     restart: Some(_),
                     ..
@@ -2522,8 +2559,17 @@ impl EditorDoc {
         };
         let titled = self.doc.title_in_both();
         let (ticks, tabs) = (self.doc.ticks(), self.doc.tabs());
-        let mut changes = vec![Change { patch, locked }];
+        let mut changes = vec![Change {
+            patch,
+            locked,
+            along: false,
+        }];
+        let (misplaced, kept) = (self.doc.misplaced(), self.doc.together());
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
+        if self.doc.misplaced() > misplaced {
+            let _ = put_back(&mut self.doc, &back.changes);
+            return Err("A new page cannot start in a box, or in what is kept on one page. Click above or below it first, or take that off.".into());
+        }
         back.moved = moved;
         let mut caret = caret;
         // What the edit needs elsewhere in the file to work.
@@ -2553,7 +2599,11 @@ impl EditorDoc {
             Edit::SetParagraphStyle {
                 style: Some(name), ..
             }
-            | Edit::SetCharacterStyle { style: name, .. } => self.doc.import_style(name),
+            | Edit::SetCharacterStyle { style: name, .. }
+                if name != quoin_source::TOGETHER =>
+            {
+                self.doc.import_style(name)
+            }
             // The first box to tick, or one the pages show beside a bullet.
             _ if self.doc.ticks() > ticks || matches!(edit, Edit::SetTick { .. }) => {
                 self.doc.ready_ticks()
@@ -2561,11 +2611,12 @@ impl EditorDoc {
             _ => None,
         };
         let mut needed: Vec<Change> = self
-            .needed_after(edit, needed, titled, self.doc.tabs() > tabs)
+            .needed_after(edit, needed, titled, self.doc.tabs() > tabs, kept)
             .into_iter()
             .map(|patch| Change {
                 patch,
                 locked: true,
+                along: true,
             })
             .collect();
         // Read before the change, so it moves with what came before it.
@@ -2575,6 +2626,7 @@ impl EditorDoc {
             needed.push(Change {
                 patch,
                 locked: false,
+                along: false,
             });
         }
         if !needed.is_empty() {
@@ -2588,6 +2640,7 @@ impl EditorDoc {
             };
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
+            selection = selection.map(|ends| ends.map(|at| moved_by(at, &changes[1..])));
             if let Some(run) = &mut run {
                 run.at = moved_by(run.at, &changes[1..]);
             }
@@ -2601,6 +2654,7 @@ impl EditorDoc {
             let change = Change {
                 patch,
                 locked: false,
+                along: false,
             };
             let titled = self.doc.title_in_both();
             let ticks = self.doc.ticks();
@@ -2615,6 +2669,7 @@ impl EditorDoc {
                     let set = [Change {
                         patch,
                         locked: true,
+                        along: true,
                     }];
                     if let Ok(first) = apply_all(&mut self.doc, &set) {
                         back.changes.splice(0..0, first.changes);
@@ -2627,6 +2682,7 @@ impl EditorDoc {
                     let again = [Change {
                         patch,
                         locked: true,
+                        along: true,
                     }];
                     if let Ok(first) = apply_all(&mut self.doc, &again) {
                         back.changes.splice(0..0, first.changes);
@@ -2648,6 +2704,7 @@ impl EditorDoc {
         let change = Change {
             patch: patch.clone(),
             locked: false,
+            along: false,
         };
         let back = apply_all(&mut self.doc, &[change]).map_err(describe)?;
         self.keep(back);
@@ -2686,7 +2743,7 @@ fn still_selected(
 ) -> Option<[usize; 2]> {
     let [from, to] = selected?;
     let mut now = doc.clone();
-    now.apply(patch).ok()?;
+    now.apply_locked(patch).ok()?;
     let at = doc.still_selected(&now, from..to)?;
     Some([at.start, at.end])
 }
@@ -2705,7 +2762,12 @@ fn selecting(
 /// what takes that back.
 fn put_back(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
     let mut back: Vec<Change> = Vec::new();
-    for Change { patch, locked } in changes {
+    for Change {
+        patch,
+        locked,
+        along,
+    } in changes
+    {
         let patch = match doc.put_back(patch) {
             Ok(patch) => patch,
             Err(e) => {
@@ -2713,8 +2775,15 @@ fn put_back(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
                 return Err(e);
             }
         };
-        let locked = *locked;
-        back.insert(0, Change { patch, locked });
+        let (locked, along) = (*locked, *along);
+        back.insert(
+            0,
+            Change {
+                patch,
+                locked,
+                along,
+            },
+        );
     }
     Ok(Step {
         changes: back,
@@ -2744,7 +2813,12 @@ fn heading_after(doc: &Document, patch: &Patch, block: usize) -> Option<(usize, 
 /// On error nothing changes.
 fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
     let mut back: Vec<Change> = Vec::new();
-    for Change { patch, locked } in changes {
+    for Change {
+        patch,
+        locked,
+        along,
+    } in changes
+    {
         let applied = if *locked {
             doc.apply_locked(patch)
         } else {
@@ -2756,6 +2830,7 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
                 Change {
                     patch,
                     locked: *locked,
+                    along: *along,
                 },
             ),
             Err(e) => {
@@ -2791,7 +2866,7 @@ fn in_one(a: &Patch, b: &Patch) -> Option<Patch> {
 /// Where the cursor goes after undo or redo: the end of the person's own
 /// change, not of an import that went with it.
 fn caret_after(changes: &[Change]) -> Option<usize> {
-    let own = changes.iter().position(|c| !c.locked).unwrap_or(0);
+    let own = changes.iter().position(|c| !c.along).unwrap_or(0);
     let patch = &changes.get(own)?.patch;
     let end = patch.range.start + patch.text.len();
     Some(moved_by(end, &changes[own + 1..]))
@@ -4540,6 +4615,7 @@ mod tests {
                 last: None,
                 selected: None,
                 style: None,
+                around: false,
             },
         );
         assert_eq!(v.source, "Hello world\n");
@@ -4548,6 +4624,7 @@ mod tests {
             last: None,
             selected: None,
             style: Some("aside".into()),
+            around: false,
         };
         assert_eq!(
             doc.edit(&refused).unwrap_err(),
@@ -4572,6 +4649,35 @@ mod tests {
         assert_eq!(v.source, "One two three four.");
         let [a, b] = v.selection.unwrap();
         assert_eq!(&v.source[a..b], "four");
+    }
+
+    /// The style's name goes in at the top of the file as well (#454).
+    #[test]
+    fn the_first_use_of_a_style_keeps_the_same_words_selected() {
+        let mut config = Config::default();
+        config.add_own_styles("#let boxed(body) = block(fill: luma(240), body)\n");
+        let mut doc = EditorDoc::with("= One\n\nTwo three.\n\n- Four\n", config);
+        let style = |last, selected| Edit::SetParagraphStyle {
+            block: 0,
+            last: Some(last),
+            selected: Some(selected),
+            style: Some("boxed".into()),
+            around: true,
+        };
+        let v = doc.edit(&style(4, [2, 26])).unwrap();
+        assert!(
+            v.source
+                .starts_with("#import \"/quoin-styles.typ\": boxed\n"),
+            "{}",
+            v.source
+        );
+        let [from, to] = v.selection.unwrap();
+        assert_eq!(&v.source[from..to], "One\n\nTwo three.\n\n- Four");
+        let v = edit(&mut doc, Edit::Undo);
+        // Back to the blocks, not to the import at the top.
+        assert_eq!(v.caret, Some("= One\n\nTwo three.\n\n- Four".len()));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.caret, v.source.find("\n\n]"));
     }
 
     /// The caption was asked for with the picture, so what is typed next

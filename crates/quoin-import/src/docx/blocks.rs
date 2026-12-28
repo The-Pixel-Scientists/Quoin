@@ -7,18 +7,20 @@ use std::collections::HashMap;
 use roxmltree::Node;
 
 use super::cite::Works;
+use super::lines::shade;
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
 use super::{MAX_DEPTH, Target, Word, equations};
+use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
-    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, boxed_item, named,
+    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, Style, boxed_item, named,
     own_name, plain, settle_gaps, settle_tabs, take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
-use quoin_source::NextPage;
+use quoin_source::{NextPage, StyleLook, TOGETHER};
 
 /// How far in what goes on under a list item stands, in centimetres.
 const SET_IN: f64 = 0.6;
@@ -69,97 +71,133 @@ impl Word<'_> {
         self.depth += 1;
         if self.depth <= MAX_DEPTH * 3 {
             for n in elements(node) {
-                match n.tag_name().name() {
-                    "p" => self.paragraph(n, out),
-                    "tbl" => {
-                        // One before a table waits for the paragraph in its
-                        // first cell, which has no use for it.
-                        let mut bookmarks = std::mem::take(&mut self.waiting);
-                        let counted = self.equations.clone();
-                        let in_works = self.in_works();
-                        let lists = self.works.lists;
-                        let table = self.table(n);
-                        // Word lays out a numbered list of works as one.
-                        let new = self.works.lists > lists;
-                        if (in_works || new) && is_blank(&table) {
-                            if new {
-                                out.push(Piece::Block(Works::list()));
-                            }
-                            continue;
-                        }
-                        let table = match unboxed(table, n) {
-                            Ok(blocks) => {
-                                self.notes.add(Kind::Boxes, "");
-                                self.waiting = bookmarks;
-                                out.extend(blocks.into_iter().map(Piece::Block));
-                                continue;
-                            }
-                            Err(table) => table,
-                        };
-                        if let Block::Table(t) = &table
-                            && let Some(found) = equations::in_table(t)
-                        {
-                            self.equations = counted;
-                            for ((typst, numbered), row) in found.into_iter().zip(all(n, "tr")) {
-                                bookmarks.extend(bookmarks_in(row));
-                                let equation = self.equation(typst, numbered, &bookmarks);
-                                bookmarks.clear();
-                                out.push(Piece::Block(equation));
-                            }
-                        } else {
-                            // Word has nowhere better than the first cell for
-                            // one on the whole table.
-                            bookmarks.extend(all(n, "tc").take(1).flat_map(bookmarks_in));
-                            out.push(Piece::Table(table, bookmarks));
-                        }
-                    }
-                    "sdt" => {
-                        let contents = child(n, "sdtPr")
-                            .and_then(|p| child(p, "docPartObj"))
-                            .and_then(|p| child(p, "docPartGallery"))
-                            .and_then(|g| attr(g, "val"))
-                            == Some("Table of Contents");
-                        if contents {
-                            let first = all(n, "p").next();
-                            if first.is_some_and(|p| self.starts_page(p)) {
-                                out.push(Piece::Block(Block::PageBreak));
-                            }
-                            self.contents(out);
-                        } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
-                            out.push(Piece::Block(Works::list()));
-                        } else if let Some(inside) = child(n, "sdtContent") {
-                            self.pieces(inside, out);
-                        }
-                    }
-                    "AlternateContent" => {
-                        if let Some(inside) = child(n, "Choice").or_else(|| child(n, "Fallback")) {
-                            self.pieces(inside, out);
-                        }
-                    }
-                    "ins" | "moveTo" => {
-                        self.notes.add(Kind::TrackedChanges, "");
-                        self.pieces(n, out);
-                    }
-                    "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
-                    name @ ("commentRangeStart" | "commentRangeEnd") => {
-                        let sign = self.sign(n, name == "commentRangeEnd");
-                        self.signs_waiting.push_str(&sign);
-                    }
-                    "bookmarkStart" => {
-                        self.waiting.extend(attr(n, "name").map(str::to_string));
-                    }
-                    "customXml" | "smartTag" => self.pieces(n, out),
-                    "oMathPara" | "oMath" => {
-                        if let Some(m) = omml::convert(n) {
-                            let equation = self.equation(m, omml::has_number(n), &[]);
-                            out.push(Piece::Block(equation));
-                        }
-                    }
-                    _ => {}
+                // Only on the page itself, and not in a cell or a note.
+                let (starts, ends) = keeps(n);
+                if starts && self.depth == 2 && !self.keeping {
+                    self.keeping = true;
+                    out.push(Piece::Block(Block::Boxed(TOGETHER.into(), Vec::new())));
+                }
+                let kept = std::mem::take(&mut self.keeping);
+                self.piece(n, out);
+                self.keeping = kept && !ends;
+                if kept && ends {
+                    out.push(Piece::Block(Block::Boxed(String::new(), Vec::new())));
                 }
             }
         }
         self.depth -= 1;
+    }
+
+    /// Reads `n`, which stands on its own.
+    fn piece(&mut self, n: Node, out: &mut Vec<Piece>) {
+        match n.tag_name().name() {
+            "p" => self.paragraph(n, out),
+            "tbl" => {
+                // One before a table waits for the paragraph in its
+                // first cell, which has no use for it.
+                let mut bookmarks = std::mem::take(&mut self.waiting);
+                let counted = self.equations.clone();
+                let in_works = self.in_works();
+                let lists = self.works.lists;
+                let mut table = self.table(n);
+                // Word lays out a numbered list of works as one.
+                let new = self.works.lists > lists;
+                if (in_works || new) && is_blank(&table) {
+                    if new {
+                        out.push(Piece::Block(Works::list()));
+                    }
+                    return;
+                }
+                if let Some(look) = box_look(n)
+                    && let Block::Table(t) = &mut table
+                    && let Some(cell) = t.header.iter_mut().chain(&mut t.rows).flatten().next()
+                    && !cell.blocks.is_empty()
+                {
+                    let inside = std::mem::take(&mut cell.blocks);
+                    let style = self.box_style(look);
+                    self.waiting = bookmarks;
+                    out.push(Piece::Block(Block::Boxed(style, inside)));
+                    return;
+                }
+                let table = match unboxed(table, n) {
+                    Ok(blocks) => {
+                        self.notes.add(Kind::Boxes, "");
+                        self.waiting = bookmarks;
+                        out.extend(blocks.into_iter().map(Piece::Block));
+                        return;
+                    }
+                    Err(table) => table,
+                };
+                if let Block::Table(t) = &table
+                    && let Some(found) = equations::in_table(t)
+                {
+                    self.equations = counted;
+                    for ((typst, numbered), row) in found.into_iter().zip(all(n, "tr")) {
+                        bookmarks.extend(bookmarks_in(row));
+                        let equation = self.equation(typst, numbered, &bookmarks);
+                        bookmarks.clear();
+                        out.push(Piece::Block(equation));
+                    }
+                } else {
+                    // Word has nowhere better than the first cell for
+                    // one on the whole table.
+                    bookmarks.extend(all(n, "tc").take(1).flat_map(bookmarks_in));
+                    out.push(Piece::Table(table, bookmarks));
+                }
+            }
+            "sdt" => {
+                let contents = child(n, "sdtPr")
+                    .and_then(|p| child(p, "docPartObj"))
+                    .and_then(|p| child(p, "docPartGallery"))
+                    .and_then(|g| attr(g, "val"))
+                    == Some("Table of Contents");
+                if contents {
+                    let first = all(n, "p").next();
+                    if first.is_some_and(|p| self.starts_page(p)) {
+                        out.push(Piece::Block(Block::PageBreak));
+                    }
+                    self.contents(out);
+                } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
+                    out.push(Piece::Block(Works::list()));
+                } else if let Some(inside) = child(n, "sdtContent") {
+                    self.pieces(inside, out);
+                }
+            }
+            "AlternateContent" => {
+                if let Some(inside) = child(n, "Choice").or_else(|| child(n, "Fallback")) {
+                    self.pieces(inside, out);
+                }
+            }
+            "ins" | "moveTo" => {
+                self.notes.add(Kind::TrackedChanges, "");
+                self.pieces(n, out);
+            }
+            "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
+            name @ ("commentRangeStart" | "commentRangeEnd") => {
+                let sign = self.sign(n, name == "commentRangeEnd");
+                self.signs_waiting.push_str(&sign);
+            }
+            "bookmarkStart" => {
+                self.waiting.extend(attr(n, "name").map(str::to_string));
+            }
+            "customXml" | "smartTag" => self.pieces(n, out),
+            "oMathPara" | "oMath" => {
+                if let Some(m) = omml::convert(n) {
+                    let equation = self.equation(m, omml::has_number(n), &[]);
+                    out.push(Piece::Block(equation));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The style of the document's own for a box that looks like `look`.
+    fn box_style(&mut self, look: StyleLook) -> String {
+        let same = |(_, s): &&(String, Style)| s.look == look && !s.character;
+        match self.styled.iter().find(same) {
+            Some((_, style)) => style.name.clone(),
+            None => self.new_style("", NAME.into(), false, look),
+        }
     }
 
     /// Typst makes the lists of figures and tables too, from `field`, such
@@ -1138,6 +1176,74 @@ fn rows(block: &Block) -> usize {
         Block::Figure { content, .. } => rows(content),
         _ => 0,
     }
+}
+
+/// Whether a paragraph or a table is to be on the same page as what comes
+/// after it with all of its lines, as Quoin says it of what is kept together,
+/// and whether that ends with it.
+fn keeps(node: Node) -> (bool, bool) {
+    let is = |p: Option<Node>, name: &str| {
+        let settings = p.and_then(|p| child(p, "pPr"));
+        settings.is_some_and(|s| child(s, name).is_some_and(is_on))
+    };
+    let (first, last) = match node.tag_name().name() {
+        "p" => (Some(node), Some(node)),
+        "tbl" => (all(node, "p").next(), all(node, "p").last()),
+        _ => return (false, false),
+    };
+    let starts = is(first, "keepNext") && is(first, "keepLines");
+    (starts, !is(last, "keepNext"))
+}
+
+/// How the box looks that `table` is, when it has one cell with a colour
+/// behind it, or a line down its left side alone.
+fn box_look(table: Node) -> Option<StyleLook> {
+    let of = |node, name| elements(node).filter(move |n: &Node| n.tag_name().name() == name);
+    let mut cells = of(table, "tr").flat_map(|row| of(row, "tc"));
+    let cell = child(cells.next()?, "tcPr");
+    if cells.next().is_some() {
+        return None;
+    }
+    let settings = child(table, "tblPr");
+    let fill = [cell, settings]
+        .into_iter()
+        .find_map(|p| child(p?, "shd").and_then(shade));
+    let line = |names: [&str; 2]| {
+        let own = cell.and_then(|p| child(p, "tcBorders"));
+        let all = settings.and_then(|p| child(p, "tblBorders"));
+        let of = |lines: Node<'_, '_>| names.iter().find_map(|n| line_of(lines, n));
+        own.and_then(of).or_else(|| all.and_then(of)).flatten()
+    };
+    let around = [["top"; 2], ["bottom"; 2], ["right", "end"]];
+    let bar =
+        line(["left", "start"]).filter(|_| around.into_iter().all(|side| line(side).is_none()));
+    if fill.is_none() && bar.is_none() {
+        return None;
+    }
+    let fill = fill.map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}"));
+    let mut look = look(fill.as_deref(), bar.as_deref());
+    let indent = settings.and_then(|p| child(p, "tblInd"));
+    look.indent = indent
+        .and_then(|n| attr(n, "w"))
+        .and_then(|w| w.parse::<f64>().ok())
+        .map(|twips| (twips / 1440.0 * 2.54 * 100.0).round() / 100.0)
+        .filter(|cm| (0.3..=8.0).contains(cm));
+    Some(look)
+}
+
+/// What is said of the line called `name` in `lines`: its colour, or that
+/// there is none.
+fn line_of(lines: Node, name: &str) -> Option<Option<String>> {
+    let line = child(lines, name)?;
+    if matches!(attr(line, "val"), None | Some("nil" | "none")) {
+        return Some(None);
+    }
+    let colour = attr(line, "color").filter(|c| c.len() == 6 && is_hex(c));
+    Some(Some(colour.unwrap_or("000000").to_string()))
+}
+
+fn is_hex(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// What is in `table`, drawn as `node`, when it is no table but a box: one

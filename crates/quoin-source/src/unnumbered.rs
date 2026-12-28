@@ -224,9 +224,8 @@ impl Document {
         let s = self.source();
         let (_, block) = self.block_at(at).filter(|(_, b)| b.range.start == at)?;
         let at = at + s[at..].starts_with('#').then_some(1)?;
-        let root = LinkedNode::new(self.src.root());
-        let node = root
-            .children()
+        let node = self
+            .tops()
             .find(|n| n.range().start == at && n.kind() == SyntaxKind::FuncCall)?;
         let call = node.cast::<ast::FuncCall>()?;
         if !matches!(call.callee(), Expr::Ident(name) if name.as_str() == "heading") {

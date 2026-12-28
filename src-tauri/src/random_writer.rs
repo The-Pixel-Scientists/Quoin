@@ -8,7 +8,7 @@ use std::ops::Range;
 use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{
     Arg, CellBlock, CellsChange, Config, Document, Inline, Lines, NextPage, Place, Restart,
-    RowChange, Shades, TableChange as Table,
+    RowChange, Shades, TOGETHER, TableChange as Table,
 };
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -43,6 +43,8 @@ const PROMPTS: &[&str] = &[
 /// Paragraphs with a style (#435).
 const STYLED: &[&str] = &[
     "#let note(body) = block(body)\n\nOne *two*.\n\n#note[Three _four_ five.]\n\n#note[Six.]\n\nSeven.\n",
+    "#let note(body) = block(body)\n\nOne.\n\n#note[\n\n== Two *b*\n\nThree.\n\n- Four\n  - Five\n\n#note[Six.]\n\n]\n\nSeven.\n\n#note[\n\n+ Eight\n\n]\n",
+    "#let note(body) = block(body)\n\n#note[\n\nOne.\n\n#table(columns: 2, [a], [b])\n\n]\n\n= Two\n\n#note[\nThree.\n]\n",
     "#let note(body) = block(body)\n\n#note[One.]\n\n= Head\n\n#note[Two *three*]\n\n- Four\n- Five\n\n#note[Six \\ seven.]\n",
 ];
 
@@ -458,6 +460,20 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             edits = vec![Edit::MoveSection { block, place }];
             keeps = true;
         }
+        if dice.upto(10) == 0 {
+            let first = block.map_or(0, |b| b.index);
+            let last = view.blocks.iter().rfind(|b| b.range.start <= to);
+            let last = last.map_or(first, |b| b.index.max(first));
+            let up = dice.upto(2) == 0;
+            edits = vec![Edit::MoveBlocks {
+                first,
+                last,
+                up,
+                from: at,
+                to,
+            }];
+            keeps = true;
+        }
         let calls = calls(doc.source());
         if !calls.is_empty() && dice.upto(10) == 0 {
             let (from, to) = *dice.of(&calls);
@@ -555,11 +571,15 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
         }
         if styles && dice.upto(5) == 0 {
             let block = block.map_or(0, |b| b.index);
+            // Kept on one page, which only goes round them.
+            let kept = dice.upto(4) == 0;
+            let style = if kept { TOGETHER } else { "note" };
             edits = vec![Edit::SetParagraphStyle {
                 block,
                 last: Some(block + dice.upto(4)),
                 selected: (to > at).then_some([at, to]),
-                style: (dice.upto(3) > 0).then(|| "note".into()),
+                style: (dice.upto(3) > 0).then(|| style.into()),
+                around: kept || dice.upto(2) == 0,
             }];
             keeps = true;
         }
@@ -591,7 +611,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
                     }
                     // What takes a heading's number off is at its end only.
                     let all = view.source.matches("<unnumbered>").count();
-                    let rules = view.source.matches("show <unnumbered>").count();
+                    let rules = view.source.matches("#show <unnumbered>").count();
                     let ends = |r: &Range<usize>| {
                         view.source[r.clone()].trim_end().ends_with("<unnumbered>")
                     };
@@ -606,6 +626,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
                         if matches!(
                             edit,
                             Edit::MoveSection { .. }
+                                | Edit::MoveBlocks { .. }
                                 | Edit::PutInOrder { .. }
                                 | Edit::TableToLines { .. }
                                 | Edit::ChangeRow { .. }

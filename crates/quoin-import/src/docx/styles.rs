@@ -688,7 +688,7 @@ fn sign(format: Option<&str>) -> char {
 }
 
 /// A function's name from a style's: "Key message" is `key-message`.
-pub(super) fn style_name(shown: &str) -> String {
+pub(crate) fn style_name(shown: &str) -> String {
     let mut out = String::new();
     for c in shown.to_lowercase().chars() {
         if typst_syntax::is_id_continue(c) && c != '_' && c != '-' {

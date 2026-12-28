@@ -333,9 +333,8 @@ impl Document {
                 .is_some_and(|(n, _)| n == UNNUMBERED)
         };
         let mut out = Vec::new();
-        let root = LinkedNode::new(self.src.root());
         let mut blocks = self.blocks.iter().enumerate().peekable();
-        for node in root.children() {
+        for node in self.tops() {
             let bare_table =
                 || node.kind() == SyntaxKind::FuncCall && callee(&node).as_deref() == Some("table");
             let row = match node.kind() {
@@ -510,9 +509,8 @@ impl Document {
         }
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         if let Some(at) = at {
-            let root = LinkedNode::new(self.src.root());
-            let named = root
-                .children()
+            let named = self
+                .tops()
                 .filter(|n| b.range.contains(&n.range().start))
                 .flat_map(|n| match self.is_display(&n) {
                     true => vec![n],
@@ -537,9 +535,8 @@ impl Document {
         }
         let end = b.range.start + self.src.text()[b.range.clone()].trim_end().len();
         // The top-level piece the block ends with.
-        let root = LinkedNode::new(self.src.root());
-        let node = root
-            .children()
+        let node = self
+            .tops()
             .find(|n| n.range().start < end && end <= n.range().end)
             .ok_or(EditError::OutOfBounds)?;
         let end = self.name_place(b, &node)?;

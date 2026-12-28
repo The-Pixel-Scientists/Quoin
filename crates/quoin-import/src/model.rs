@@ -67,24 +67,7 @@ impl Doc {
             hang: Some((cm * 100.0).round() / 100.0),
             ..StyleLook::default()
         };
-        if let Some(there) = self.styles.iter().find(|s| s.look == look) {
-            return there.name.clone();
-        }
-        let name = match self
-            .styles
-            .iter()
-            .filter(|s| s.name.starts_with(NAME))
-            .count()
-        {
-            0 => NAME.to_string(),
-            n => format!("{NAME}-{}", n + 1),
-        };
-        self.styles.push(Style {
-            name: name.clone(),
-            character: false,
-            look,
-        });
-        name
+        self.style(NAME, look)
     }
 
     /// Has the document say once that each main heading starts a page, where
@@ -159,7 +142,7 @@ impl Doc {
     pub fn list_contents_to(&mut self, levels: usize) {
         let deeper =
             |b: &Block| matches!(b, Block::Heading { level, .. } if usize::from(*level) > levels);
-        if levels == 0 || !self.blocks.iter().any(deeper) {
+        if levels == 0 || !on_page(&self.blocks).any(deeper) {
             return;
         }
         for b in &mut self.blocks {
@@ -168,6 +151,22 @@ impl Doc {
             }
         }
     }
+}
+
+/// The blocks on the page, with those in a box in its place.
+pub fn on_page(blocks: &[Block]) -> Box<dyn Iterator<Item = &Block> + '_> {
+    Box::new(blocks.iter().flat_map(|block| match block {
+        Block::Boxed(_, inside) => on_page(inside),
+        _ => Box::new(std::iter::once(block)),
+    }))
+}
+
+/// The same, to change them.
+pub fn on_page_mut(blocks: &mut [Block]) -> Box<dyn Iterator<Item = &mut Block> + '_> {
+    Box::new(blocks.iter_mut().flat_map(|block| match block {
+        Block::Boxed(_, inside) => on_page_mut(inside),
+        _ => Box::new(std::iter::once(block)) as Box<dyn Iterator<Item = &mut Block>>,
+    }))
 }
 
 /// Which equations on their own lines have a number.
@@ -295,6 +294,8 @@ pub enum Block {
         style: String,
         body: Vec<Inline>,
     },
+    /// One of the document's own styles round several blocks (#454).
+    Boxed(String, Vec<Block>),
     Aligned(Align, Vec<Block>),
     /// How numbered lists from here on count, as Typst's rule has it.
     Numbers(String),
@@ -724,7 +725,9 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
                     each_runs(meaning, f);
                 }
             }
-            Block::Quote(body) | Block::Aligned(_, body) => each_runs(body, f),
+            Block::Quote(body) | Block::Aligned(_, body) | Block::Boxed(_, body) => {
+                each_runs(body, f)
+            }
             Block::Table(t) => {
                 for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
                     each_runs(&mut cell.blocks, f);
@@ -820,7 +823,9 @@ pub fn each_label(blocks: &mut [Block], f: &mut dyn FnMut(&mut Option<String>)) 
                 f(label);
                 each_label(std::slice::from_mut(content), f);
             }
-            Block::Quote(inner) | Block::Aligned(_, inner) => each_label(inner, f),
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
+                each_label(inner, f)
+            }
             Block::List { items, .. } => items.iter_mut().for_each(|i| each_label(i, f)),
             Block::Terms(items) => items.iter_mut().for_each(|(_, m)| each_label(m, f)),
             Block::Table(t) => {

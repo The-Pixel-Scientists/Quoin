@@ -22,9 +22,8 @@ impl Document {
         if b.kind != BlockKind::Paragraph {
             return None;
         }
-        let root = LinkedNode::new(self.syntax());
-        let node = root
-            .children()
+        let node = self
+            .tops()
             .find(|n| n.range().start == b.range.start + 1 && n.kind() == SyntaxKind::FuncCall)?;
         let mut parts = node.children();
         if parts.next()?.leaf_text() != "quote" {

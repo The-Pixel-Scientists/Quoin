@@ -30,6 +30,9 @@ These come across:
   can have names of their own, such as "Map 1"
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead
+- boxes with a colour behind them or a line down the side, as [styles of your
+  own](styles.md), with their headings, lists and tables in them
+- what Quoin's own Word files keep together on one page
 - pictures, with their alt text, and those that stand side by side in a table of
   their own. One between two steps of a numbered list is in the first of them, so the
   numbers go on
@@ -61,8 +64,8 @@ These come across:
 These do not:
 
 - fonts
-- the box round words that stand in a table of one cell with no lines, or with a heading
-  in it: the words are with the rest
+- the lines round words in a box with a heading in it, when it has no colour behind it:
+  the words are with the rest
 - columns in only some of the document, except that the title, or a picture or table
   on its own, stays across all the columns
 - pictures in the header or footer, and any that are only for some pages
@@ -81,9 +84,10 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
-equations, theorems, tables with the widths of their columns, figures, figures side by side and in parts, the alt
+equations, theorems, boxes made with `tcolorbox`, `mdframed` or `framed`, tables with
+the widths of their columns, figures, figures side by side and in parts, the alt
 text of pictures where `\includegraphics` has one, footnotes, lists, code, page size, margins, two columns and what runs across
-them, numbered lines, wide pages, empty space down the page, text size, indented first lines where
+them, numbered lines, wide pages, what `samepage` keeps together, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with
 `draftwatermark`, and kinds of figure the document makes for itself, such as
@@ -106,9 +110,10 @@ Quoin also reads what other programs add to Markdown:
 
 - **Pandoc, Quarto and R Markdown** (`.md`, `.qmd` and `.rmd`): citations and
   their `.bib` or `.json` file, captions, references to figures, tables,
-  equations and sections, callouts, notes in the line, page breaks, and the
+  equations and sections, callouts as boxes in their own colours, notes in the line, page breaks, and the
   title, abstract, contents and numbering from the settings at the top
-- **Obsidian**: callouts, highlights, pictures with a width, and links to a
+- **GitHub**: notes, tips and warnings, as boxes in their own colours
+- **Obsidian**: callouts, as boxes too, highlights, pictures with a width, and links to a
   heading. Links to other notes keep only their words, and hidden comments stay
   behind
 

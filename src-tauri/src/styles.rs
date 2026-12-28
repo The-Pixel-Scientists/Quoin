@@ -158,6 +158,7 @@ mod tests {
             last: None,
             selected: None,
             style: Some(name.clone()),
+            around: false,
         };
         let view =
             crate::document::make_edit(&mut open, "main.typ", &[], |doc| doc.edit(&edit)).unwrap();

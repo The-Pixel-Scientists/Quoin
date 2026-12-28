@@ -71,6 +71,16 @@ export function lookRules(look: StyleLook, paragraph: boolean, points = USUAL): 
   return out;
 }
 
+/** The rules for the same style once round several blocks (issue #454): each block has a piece of the box behind it. */
+function boxRules(name: string, look: StyleLook, points?: number): string {
+  const { background, padding: _, 'border-inline-start': bar, 'margin-inline-start': out, 'padding-inline-start': __, 'text-indent': ___, 'font-size': size, ...words } = lookRules(look, true, points);
+  const rules = Object.entries({ ...words, '--q-fill': background ?? 'none', '--q-bar': bar, ...(out ? { '--q-out': out } : {}) }).map(([k, v]) => `${k}:${v}`);
+  const at = `.q-visual [data-box="${name}"]`;
+  // Its headings are as large as any others.
+  const sized = size ? `${at}:is(.q-paragraph,.q-item){font-size:${size}}` : '';
+  return `${at}{${rules.join(';')}}${sized}${at} .q-edge-label{opacity:0}`;
+}
+
 /** The rules that show the document's own styles in the writing. */
 export function styleSheet(styles: { paragraph: readonly Style[]; character: readonly Style[] }, points?: number): string {
   const rule = (of: string, paragraph: boolean) => (s: Style) => {
@@ -79,8 +89,9 @@ export function styleSheet(styles: { paragraph: readonly Style[]; character: rea
     const rules = Object.entries(lookRules(s.look, paragraph, points)).map(([k, v]) => `${k}:${v}`);
     if (!paragraph && !s.look.underline && !s.look.strike) rules.push('text-decoration:none');
     const at = `.q-visual .${of}[data-style="${s.name}"]`;
+    const box = paragraph ? `\n${boxRules(s.name, s.look, points)}` : '';
     // Seen as it looks, so its name need not stand in the margin as well.
-    return `${at}{${rules.join(';')}}${paragraph ? `${at}::before{content:none}` : ''}`;
+    return `${at}{${rules.join(';')}}${paragraph ? `${at}::before{content:none}` : ''}${box}`;
   };
   return [...styles.paragraph.map(rule('q-styled', true)), ...styles.character.map(rule('q-cstyle', false))].filter(Boolean).join('\n');
 }

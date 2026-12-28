@@ -334,7 +334,10 @@ impl Document {
                         if left.holds(&of) {
                             left.text.push('#');
                         }
-                        if code.kind() != SyntaxKind::FuncCall || !self.call_dresses(&code) {
+                        let boxed = self.block_index(of.start).and_then(|i| self.group_end(i));
+                        if boxed.is_none()
+                            && (code.kind() != SyntaxKind::FuncCall || !self.call_dresses(&code))
+                        {
                             left.block = true;
                         }
                         self.leave(&code, left);
@@ -522,7 +525,12 @@ impl Document {
                 }
                 let code = s[b.range.clone()].trim();
                 let turn = turned.iter().any(|t| t.0 == b.range);
-                if is_setting(code) && (!turn || stays.as_ref() == Some(&b.range)) {
+                // One end of a box stays where the other does.
+                let half = self.groups.iter().any(|g| {
+                    let (open, close) = (g.open == b.range, g.close == b.range);
+                    open && g.close.end > range.end || close && g.open.start < range.start
+                });
+                if half || is_setting(code) && (!turn || stays.as_ref() == Some(&b.range)) {
                     kept.push(code);
                 }
                 continue;

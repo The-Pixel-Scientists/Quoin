@@ -5,6 +5,7 @@
 use super::attributes::Attributes;
 use super::lines::Sign;
 use super::marks::is_numbered;
+use crate::boxes;
 use crate::model::{Block, Inline, Mark, plain};
 use crate::works::{FILE, Works};
 
@@ -142,7 +143,7 @@ fn together(said: &Attributes, mut inner: Vec<Block>, top: bool, works: &mut Wor
         inner.push(Block::Turn(false));
         return inner;
     }
-    if let Some(name) = callout(said) {
+    if let Some(kind) = callout(said) {
         // Quarto takes its title from a heading in it.
         let title = match (said.get("title"), inner.first()) {
             (Some(title), _) => vec![Inline::Text(title.into())],
@@ -150,13 +151,13 @@ fn together(said: &Attributes, mut inner: Vec<Block>, top: bool, works: &mut Wor
                 Block::Heading { body, .. } => body,
                 _ => Vec::new(),
             },
-            _ => vec![Inline::Text(name)],
+            _ => vec![Inline::Text(capital(kind))],
         };
         inner.insert(
             0,
             Block::Paragraph(vec![Inline::Marked(Mark::Strong, title)]),
         );
-        return vec![Block::Quote(inner)];
+        return vec![Block::Boxed(boxes::callout(kind).into(), inner)];
     }
     if let Some(id) = said.id.as_ref().filter(|id| is_numbered(id)) {
         return figure(id, inner);
@@ -164,8 +165,8 @@ fn together(said: &Attributes, mut inner: Vec<Block>, top: bool, works: &mut Wor
     inner
 }
 
-/// The name of the kind of box this is, if it is one.
-fn callout(said: &Attributes) -> Option<String> {
+/// The kind of box this is, if it is one.
+fn callout(said: &Attributes) -> Option<&str> {
     let kinds = [
         "note",
         "tip",
@@ -175,11 +176,10 @@ fn callout(said: &Attributes) -> Option<String> {
         "danger",
         "info",
     ];
-    let kind = said.classes.iter().find_map(|class| {
+    said.classes.iter().find_map(|class| {
         let kind = class.strip_prefix("callout-").unwrap_or(class);
         kinds.contains(&kind).then_some(kind)
-    })?;
-    Some(capital(kind))
+    })
 }
 
 pub(super) fn capital(word: &str) -> String {

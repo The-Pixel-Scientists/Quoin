@@ -34,7 +34,8 @@ use zip::ZipArchive;
 use crate::edges::{Edge, settle};
 use crate::letters;
 use crate::model::{
-    Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain, without_mark,
+    Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, on_page, on_page_mut,
+    plain, without_mark,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -45,7 +46,8 @@ use remarks::without_signs;
 pub use remarks::{Remark, Said};
 pub use reviewed::{Returned, returned};
 use runs::Field;
-use styles::{Numbering, Styles, style_name, twips};
+pub(crate) use styles::style_name;
+use styles::{Numbering, Styles, twips};
 pub use template::{Template, template};
 
 /// Tables in tables and the like, nested deeper than this, are left out,
@@ -118,6 +120,7 @@ fn read_with(
         under: None,
         styled: Vec::new(),
         depth: 0,
+        keeping: false,
         starts: Vec::new(),
         outline: false,
         heads: None,
@@ -325,6 +328,8 @@ struct Word<'a> {
     /// names they get.
     styled: Vec<(String, DocStyle)>,
     depth: usize,
+    /// Whether what was read last is on one page with what comes next.
+    keeping: bool,
     /// How much further in the first line of each paragraph of the text
     /// itself starts, in centimetres.
     starts: Vec<f64>,
@@ -491,6 +496,14 @@ impl Word<'_> {
         let look = self.styles.look(id);
         let look = look.own(character, self.styles.text_size())?;
         let base = style_name(&self.styles.by_id.get(id)?.shown);
+        // Quoin writes one box as a table and another as a paragraph.
+        let of_a_table = |(i, s): &&mut (String, DocStyle)| i.is_empty() && s.look == look;
+        if let Some((i, s)) = self.styled.iter_mut().find(of_a_table)
+            && !character
+        {
+            *i = id.to_string();
+            return Some(s.name.clone());
+        }
         Some(self.new_style(id, base, character, look))
     }
 
@@ -733,7 +746,7 @@ impl Word<'_> {
         title_by_its_words(doc);
         // Only the first title is one.
         let mut titled = false;
-        for b in &mut doc.blocks {
+        for b in on_page_mut(&mut doc.blocks) {
             if let Block::Heading { level, .. } = b
                 && *level == 0
                 && std::mem::replace(&mut titled, true)
@@ -752,7 +765,7 @@ impl Word<'_> {
                 }
             )
         };
-        doc.numbered = doc.blocks.iter().any(numbered);
+        doc.numbered = on_page(&doc.blocks).any(numbered);
         doc.pattern = (self.heads_in.as_ref())
             .filter(|_| doc.numbered)
             .and_then(|(id, levels)| self.numbering.pattern(id, *levels));
@@ -761,7 +774,7 @@ impl Word<'_> {
             usual_names(&mut doc.blocks);
         }
         if !doc.numbered {
-            for b in &mut doc.blocks {
+            for b in on_page_mut(&mut doc.blocks) {
                 if let Block::Heading { unnumbered, .. } = b {
                     *unnumbered = false;
                 }
@@ -792,7 +805,9 @@ fn usual_names(blocks: &mut [Block]) {
             }
             Block::List { items, .. } => items.iter_mut().for_each(|i| usual_names(i)),
             Block::Terms(terms) => terms.iter_mut().for_each(|(_, b)| usual_names(b)),
-            Block::Quote(inner) | Block::Aligned(_, inner) => usual_names(inner),
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
+                usual_names(inner)
+            }
             _ => {}
         }
     }
@@ -852,7 +867,7 @@ fn drop_typed_numbers(blocks: &mut [Block]) -> bool {
     let mut counts = [0usize; 7];
     // How much to take off each heading, or `None` for one with no number.
     let mut starts: Vec<Option<usize>> = Vec::new();
-    for b in blocks.iter() {
+    for b in on_page(blocks) {
         let Block::Heading { level, body, .. } = b else {
             continue;
         };
@@ -883,7 +898,7 @@ fn drop_typed_numbers(blocks: &mut [Block]) -> bool {
         return false;
     }
     let mut starts = starts.into_iter();
-    for b in blocks {
+    for b in on_page_mut(blocks) {
         if let Block::Heading {
             level,
             body,

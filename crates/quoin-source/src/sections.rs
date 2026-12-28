@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::SyntaxKind;
 
 use crate::{BlockKind, Counted, Document, EditError, Patch};
 
@@ -47,9 +47,8 @@ type Head = (usize, u8);
 impl Document {
     /// The headings that have words and stand on their own, in source order.
     pub fn sections(&self, counted: &Counted) -> Vec<Section> {
-        let root = LinkedNode::new(self.syntax());
-        let headings = root
-            .children()
+        let headings = self
+            .tops()
             .filter(|n| n.kind() == SyntaxKind::Heading)
             .map(|n| (n.range().start, self.heading_words(&n)));
         let mut blocks = self.blocks().iter().enumerate();
@@ -77,9 +76,11 @@ impl Document {
     /// stays in its slot. Apply it with [`Document::apply_locked`].
     pub fn move_section(&self, block: usize, place: Place) -> Result<(Patch, isize), EditError> {
         let part = self.part_around(block);
+        // One in a box is not over what comes after that.
+        let beside = |i: usize| self.boxes_around(i) == self.boxes_around(block);
         let heads: Vec<Head> = (part.clone())
             .filter_map(|i| match self.blocks()[i].kind {
-                BlockKind::Heading(level) => Some((i, level)),
+                BlockKind::Heading(level) if beside(i) => Some((i, level)),
                 _ => None,
             })
             .collect();
@@ -189,13 +190,15 @@ impl Document {
         out.ok_or(EditError::WrongKind)
     }
 
-    /// The blocks of the slot that `block` is in, without its marker, or all.
+    /// The blocks of the slot that `block` is in, without its marker, or of
+    /// the box it is in, or all.
     fn part_around(&self, block: usize) -> Run {
         let marks = |i: &usize| self.is_marker(&self.blocks()[*i]);
         let block = block.min(self.blocks().len());
         let from = (0..block).rev().find(marks).map_or(0, |i| i + 1);
         let to = (block..self.blocks().len()).find(marks);
-        from..to.unwrap_or(self.blocks().len())
+        let inside = self.blocks_around(block);
+        from.max(inside.start)..to.unwrap_or(self.blocks().len()).min(inside.end)
     }
 
     /// The section from the heading `head` to `next`, with the comments over

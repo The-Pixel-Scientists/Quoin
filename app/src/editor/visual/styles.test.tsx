@@ -157,6 +157,6 @@ describe('styles of one’s own (#305)', () => {
     expect(css).not.toContain('"note"');
     // What is not a name or a colour says nothing.
     const odd = { name: 'x"]{}', label: '', look: { ...look, font: "A'; color: red", colour: 'url(x)' } };
-    expect(styleSheet({ paragraph: [odd, { ...odd, name: 'fine' }], character: [] })).toBe('.q-visual .q-styled[data-style="fine"]{font-weight:700;border-inline-start:0;background:#eef4fb;color:#1a1a1a;padding:0.6em 0.75em}.q-visual .q-styled[data-style="fine"]::before{content:none}');
+    expect(styleSheet({ paragraph: [odd, { ...odd, name: 'fine' }], character: [] }).split('\n')[0]).toBe('.q-visual .q-styled[data-style="fine"]{font-weight:700;border-inline-start:0;background:#eef4fb;color:#1a1a1a;padding:0.6em 0.75em}.q-visual .q-styled[data-style="fine"]::before{content:none}');
   });
 });

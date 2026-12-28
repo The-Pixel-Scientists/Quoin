@@ -5,6 +5,8 @@
 
 use super::attributes::Attributes;
 use super::gather::capital;
+use crate::boxes;
+use crate::model::{Block, Inline};
 
 /// Characters nobody types, which start such a paragraph.
 const OPEN: char = '\u{f0000}';
@@ -203,8 +205,32 @@ fn environment(line: &str) -> Option<&str> {
     known.contains(&bare).then_some(name)
 }
 
-/// `> [!info] Tides` as the title of a box. The five kinds that GitHub has
-/// are read elsewhere when they have no title.
+/// Stands before the title of a callout that has its own.
+const TITLED: char = '\u{E0A1}';
+
+/// Whether `body` starts with a title of its own, which it then has without
+/// its sign.
+pub(super) fn take_title(body: &mut [Block]) -> bool {
+    let Some(Block::Paragraph(line)) = body.first_mut() else {
+        return false;
+    };
+    let Some(Inline::Marked(_, title)) = line.first_mut() else {
+        return false;
+    };
+    match title.first_mut() {
+        Some(Inline::Text(text)) if text.starts_with(TITLED) => {
+            text.remove(0);
+            if text.is_empty() {
+                title.remove(0);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `> [!info] Tides` as one of GitHub's five kinds with a title in it. Those
+/// five need nothing when they have no title.
 fn callout(line: &str) -> Option<String> {
     let end = line.find(|c: char| !matches!(c, '>' | ' ' | '\t'))?;
     let (signs, rest) = line.split_at(end);
@@ -222,12 +248,20 @@ fn callout(line: &str) -> Option<String> {
     if title.is_empty() && !folds && known.contains(&kind.as_str()) {
         return None;
     }
+    let kind = kind.split('|').next().unwrap_or(&kind);
     let title = match title {
-        "" => capital(kind.split('|').next().unwrap_or(&kind)),
+        "" => capital(kind),
         title => title.replace("**", ""),
     };
     let signs = signs.trim_end();
-    Some(format!("{signs} **{title}**\n{signs}\n"))
+    // Words somebody else wrote, and no box, however Obsidian draws them.
+    if matches!(kind, "quote" | "cite") {
+        return Some(format!("{signs} **{title}**\n{signs}\n"));
+    }
+    let of = boxes::callout(kind).to_uppercase();
+    Some(format!(
+        "{signs} [!{of}]\n{signs} **{TITLED}{title}**\n{signs}\n"
+    ))
 }
 
 /// An equation of LaTeX's between dollar signs, with its name after it.
@@ -281,8 +315,15 @@ mod tests {
     #[test]
     fn titles_of_boxes_and_equations_of_latex() {
         let read = |text| signs(text, false).0;
-        assert_eq!(read("> [!info]- Tides\n> a\n"), "> **Tides**\n>\n> a\n");
-        assert_eq!(read("> [!question]\n> a\n"), "> **Question**\n>\n> a\n");
+        assert_eq!(
+            read("> [!info]- Tides\n> a\n"),
+            "> [!NOTE]\n> **\u{E0A1}Tides**\n>\n> a\n"
+        );
+        assert_eq!(
+            read("> [!question]\n> a\n"),
+            "> [!WARNING]\n> **\u{E0A1}Question**\n>\n> a\n"
+        );
+        assert_eq!(read("> [!quote] Pepys\n> a\n"), "> **Pepys**\n>\n> a\n");
         assert_eq!(read("> [!note]\n> a\n"), "> [!note]\n> a\n");
         assert_eq!(
             read("\\begin{equation}\n  x (\\#eq:a)\n\\end{equation}\n"),
