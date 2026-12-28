@@ -362,6 +362,11 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 3,
     "characters": 54,
     "words": 9

@@ -217,6 +217,11 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 2,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 4,
     "characters": 27,
     "words": 6

@@ -10,6 +10,7 @@ import { expect, it, vi } from 'vitest';
 import type { Edit, EditorView } from './model.ts';
 import invoiceView from './invoice-view.json';
 import sums from './sums-view.json';
+import timetableView from './timetable-view.json';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 
@@ -80,4 +81,42 @@ it('multiplies the two columns before it in every row there is room in (#466)', 
   await act(async () => void (rows = await ref.current!.multiply('en-GB')));
   expect([rows, edits.length]).toEqual([0, 1]);
   expect(refused.mock.calls.at(-1)?.[0]).toContain('Nothing to multiply');
+});
+
+it('fills the empty cells after days, times and turns, and no others (#489)', async () => {
+  const timetable = timetableView as EditorView;
+  const edits: Edit[] = [];
+  const refused = vi.fn();
+  const ref = createRef<VisualEditorHandle>();
+  render(<VisualEditor ref={ref} file="a.typ" view={timetable} send={async (e) => (edits.push(e), timetable)} onView={() => {}} onRefused={refused} />);
+  const box = screen.getByRole('textbox');
+  const fill = async (row: number, column: number, along: boolean) => {
+    act(() => {
+      box.focus();
+      getSelection()!.collapse(box.querySelectorAll('.q-row')[row]!.querySelectorAll('.q-cell')[column]!, 0);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    let cells: number | undefined;
+    await act(async () => void (cells = await ref.current!.carryOn('en-GB', along)));
+    return cells;
+  };
+  // From an empty cell under the first, or from the first itself.
+  expect(await fill(2, 0, false)).toBe(2);
+  const down = { op: 'writeCells', from: 1, cells: [{ row: 2, column: 0, text: '10:00' }, { row: 3, column: 0, text: '11:00' }] };
+  expect(edits).toMatchObject([down]);
+  expect(await fill(1, 0, false)).toBe(2);
+  expect(edits[1]).toMatchObject(down);
+  // The headings are a row like any other.
+  expect(await fill(0, 1, true)).toBe(2);
+  expect(edits[2]).toMatchObject({ cells: [{ row: 0, column: 2, text: 'Tuesday' }, { row: 0, column: 3, text: 'Wednesday' }] });
+  expect(await fill(3, 1, false)).toBe(1);
+  expect(edits[3]).toMatchObject({ cells: [{ row: 4, column: 1, text: 'Grace' }] });
+  const why = () => refused.mock.calls.at(-1)?.[0] as string;
+  expect(await fill(2, 2, false)).toBe(0);
+  expect(why()).toContain('What comes after “Ada” is not clear');
+  expect(await fill(4, 0, false)).toBe(0);
+  expect(why()).toContain('no empty cells under “Lunch”');
+  expect(await fill(1, 3, false)).toBe(0);
+  expect(why()).toContain('Type the first one in this column, under its heading');
+  expect(edits).toHaveLength(4);
 });

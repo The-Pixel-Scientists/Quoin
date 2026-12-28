@@ -35,10 +35,13 @@ import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { dayIn, isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
-import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, isIndented, isItem, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, hasAppendices, isIndented, isItem, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
+import { WordsDialog } from './WordsDialog.tsx';
+import { keepLimit, limitOf, sayReading, sayWords, together } from './words.ts';
+import type { Limit } from './words.ts';
 import { SymbolDialog } from '../editor/visual/SymbolDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
@@ -104,7 +107,7 @@ import type { Snippet } from '../shell/toolbar.ts';
 import { Icon, isMac } from '../ui/icons.tsx';
 import { useGrammar } from './grammar.ts';
 import { fileNames, useStore } from './store.tsx';
-import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
+import type { Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 import { useCopies } from './useCopies.ts';
 import { useRest } from './useRest.ts';
@@ -180,20 +183,6 @@ const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
 /** How long the next caret question waits for the letters still being typed, in milliseconds. */
 const CARET_WAIT = 150;
-/** How long `words` take to read: quietly, or as a talk. */
-function sayReading(words: number): string {
-  const minutes = (each: number) => Math.max(1, Math.round(words / each));
-  const [quiet, aloud] = [minutes(240), minutes(130)];
-  return `About ${quiet === 1 ? 'a minute' : `${quiet.toLocaleString()} minutes`} to read${aloud > quiet ? `, or ${aloud.toLocaleString()} aloud` : ''}`;
-}
-/** How long the writing is: this file's words, and the whole document's where it has more files (#212). With some `chosen`, how many of them. */
-function sayWords(here: number, rest: Rest | null, main: boolean, chosen: number): string {
-  if (chosen > 0) return `${chosen.toLocaleString()} of ${sayWords(here, rest, main, 0)}`;
-  const say = (n: number) => (n === 1 ? '1 word' : `${n.toLocaleString()} words`);
-  const all = here + (rest?.words ?? 0);
-  if (!rest?.files || main) return say(all);
-  return `${say(here)}, ${all.toLocaleString()} in the whole document`;
-}
 /** In a narrow window the buttons with a picture are only that, so that the bar stays on one row (#218). */
 const WORD = '@max-4xl:sr-only';
 /** In one a little wider they are only words, so that there is room for the document's name. */
@@ -234,15 +223,15 @@ const DEEP = 3;
 /** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
 const SETTINGS = [
   ['Turn the pages on their side, or upright…', 'landscape portrait sideways orientation rotate wide horizontal which way up', 'Which way up'],
-  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
+  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height 2.5 2.54 cm inch', 'Paper'],
   ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
   ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
-  ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
+  ['Put a header or a footer on the pages…', 'running head top bottom of every page x of y your name student number candidate', 'Header'],
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page odd and even pages', 'Put the main heading that each page is under in the header'],
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
-  ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller', 'Text font'],
+  ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller 11 12 pt points times new roman arial calibri', 'Text font'],
   ['Change the colour of the headings…', 'color of headings heading colour titles brand', 'Colour of the headings'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
   ['Change the space between lines…', 'line spacing double single one and a half 1.5', 'Space between lines'],
@@ -258,6 +247,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [carets, setCarets] = useState<PagePoint[]>([]);
   const [chosenWords, setChosenWords] = useState(0);
   const [askingPage, setAskingPage] = useState(false);
+  const [askingWords, setAskingWords] = useState(false);
+  const limitKey = doc ? `${doc.root}/${doc.main}` : '';
+  const [limit, setLimit] = useState<Limit | null>(null);
+  useEffect(() => setLimit(limitOf(limitKey)), [limitKey]);
   /** Where the caret last was, as source bytes. */
   const caretWas = useRef<{ file: string; offset: number } | null>(null);
   /** Where the cursor was last in each file, and the text it is a place in. */
@@ -654,7 +647,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         readColours();
         return setAsking(what);
       }
-      if (what === 'lines' || what === 'widths' || what === 'behind') {
+      if (what === 'lines' || what === 'heights' || what === 'widths' || what === 'behind') {
         const cell = sel.place?.cell;
         if (!cell) return say('Put the cursor in the table first.', 'neutral');
         const { row, column, span, deep } = cell;
@@ -754,6 +747,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const rows = await pane.current?.multiply(numbersIn);
     if (rows) say(`Worked out ${rows === 1 ? 'one row' : `${rows} rows`}. When a number changes, do it again.`);
   };
+  /** The next days, dates or numbers in the empty cells after them (issue #489). */
+  const carryOn = async (along: boolean) => {
+    const cells = await pane.current?.carryOn(numbersIn, along);
+    if (cells) say(`Filled ${cells === 1 ? 'one cell' : `${cells} cells`}.`);
+  };
   const putSide = (side: Side) => {
     void pane.current?.toggleSide(side).then((stays) => stays && say('Lists, tables and pictures stay where they are.'));
     const like = block?.type === 'heading' ? (shown?.view.blocks.filter((b) => b.kind.type === 'heading' && b.kind.level === block.level).length ?? 0) : 0;
@@ -776,6 +774,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (sel) void pane.current?.apply({ op: 'insertTab', at: sel.from });
     pane.current?.focus();
   }, [cursor]);
+  /** Letters the headings from here on (issue #491). In a chapter that is for the whole file, and those after it. */
+  const startAppendices = useCallback(() => {
+    const sel = cursor();
+    if (!sel) return;
+    if (file !== doc?.main) return addChapter();
+    void pane.current?.apply({ op: 'startAppendices', at: sel.from, title: 'Name of the appendix' }).then((why) => why === null && say('Headings have letters from here on: A for this one and A.1 for the first one under it.'));
+    pane.current?.focus();
+  }, [cursor, file, doc?.main, addChapter, say]);
   const putInMiddle = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'pageMiddle', at: sel.from });
@@ -1911,9 +1917,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // Typst never parts a heading from what is under it, nor breaks a picture (issue #455).
     const keepable = place?.kept || place?.role === 'caption' || place?.role === 'part' || (!place?.several && place?.kind.type === 'heading') ? null : whole;
     const keep = (on: boolean) => () => void pane.current?.keepTogether(on).then((why) => why && say(why, 'danger'));
-    const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
+    const counted = shown?.view.counts && sayWords(shown.view.counts, rest, file === doc.main, chosenWords, limit);
     const inItem = place !== null && isItem((place.cell && place.line) || place.kind);
-    const reading = shown?.view.counts && sayReading(chosenWords || shown.view.counts.words + (rest?.words ?? 0));
+    const lettered = shown !== null && hasAppendices(shown.view);
     const list: (Entry | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
       ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
@@ -1939,7 +1945,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid widow orphan', keep(true)],
       place?.kept && ['Let it run over two pages', 'keep together on one page remove split break', keep(false)],
       place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => putStyle(null)],
-      backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph list of references bibliography works cited harvard apa', () => putReady(HUNG)],
+      backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph references', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named modify change', () => ask('style')],
       ...KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
@@ -1961,7 +1967,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Select the whole table', 'table choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
       cell && !place?.cells && ['Average of the numbers above', 'table mean middle calculate formula column marks scores', () => void addUp(true)],
+      cell && !place?.cells && ['Fill the cells below with what comes next', 'table carry on continue series down column days week dates months times numbers 1 2 3 autofill fill down rota timetable names turns', () => void carryOn(false)],
+      cell && !place?.cells && ['Fill the cells beside with what comes next', 'table carry on continue series along row across right days week dates months times numbers 1 2 3 autofill fill right timetable', () => void carryOn(true)],
       cell && !place?.cells && cell.column > 1 && [MULTIPLY, 'table times product quantity by price rate hours vat percentage percent tax calculate formula amount invoice', () => void multiply()],
+      cell && ['Row height…', 'rows higher taller cells table room space padding write in by hand rota timetable form', () => ask('heights')],
       cell && ['Lines and shading of the table…', 'table borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
       cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
@@ -1983,7 +1992,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move height higher taller borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze fill down series carry on days dates', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page', addPageBreak],
@@ -1997,6 +2006,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       ['Add a scene break', 'three stars asterisks ornament section break novel story fiction insert', addStars],
+      lettered && ['Take the letters off the appendices', 'appendix annex remove stop lettered headings', () => void pane.current?.apply({ op: 'stopAppendices' })],
+      !lettered && ['Start the appendices here', 'appendix annex annexes lettered letters headings a b supplement end matter', startAppendices],
       backend.chapters && ['Add a chapter…', 'file part section insert appendix annex split the document into files combine join merge documents together', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],
       section && ['Move the section down', 'heading chapter part reorder arrange after', () => void moveHeading(section, 'down')],
@@ -2031,7 +2042,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
       ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
-      counted !== undefined && ['How many words', 'word count number reading time minutes speech talk length', () => say(`${counted}. ${reading}. The foot of the window keeps count.`), undefined, counted],
+      counted !== undefined && ['How many words…', 'word count number limit goal target most maximum reading time minutes speech talk length characters without footnotes headings references excluding', () => setAskingWords(true), undefined, counted],
       ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
       ['Put a picture behind the page…', 'letterhead background image photo stationery certificate invitation wallpaper full page cover watermark logo', () => openSettings('Picture behind the page')],
       ['Colour of the page…', 'paper background colour color cream yellow tint shade dyslexia', () => openSettings('Colour of the page')],
@@ -2271,7 +2282,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       <SizeDialog open={asking === 'size'} at={askedAt} now={place?.size ?? null} apply={applyReference} onClose={doneAsking} />
       <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <ColumnWidthsDialog cell={asking === 'widths' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
-      <TableLookDialog cell={asking === 'lines' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
+      <TableLookDialog height={asking === 'heights'} cell={asking === 'lines' || asking === 'heights' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <CitationDialog
         expert={expert}
         open={asking === 'citation'}
@@ -2417,6 +2428,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       <BlanksDialog open={adding?.kind === 'blanks' || adding?.kind === 'box'} box={adding?.kind === 'box'} few={asksOne} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <SigningDialog open={adding?.kind === 'signing'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
+      {shown?.view.counts && (
+        <WordsDialog
+          open={askingWords}
+          length={together(shown.view.counts, rest)}
+          limit={limit}
+          keep={(to) => {
+            keepLimit(limitKey, to);
+            setLimit(to);
+          }}
+          onClose={() => setAskingWords(false)}
+        />
+      )}
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} apply={applyReference} onClose={doneAsking} />
@@ -2626,7 +2649,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             ) : errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
-          {visual && shown?.file === file && shown.view.counts && <span title={sayReading(chosenWords || shown.view.counts.words + (rest?.words ?? 0))}>{sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords)}</span>}
+          {visual && shown?.file === file && shown.view.counts && (
+            <button type="button" onClick={() => setAskingWords(true)} title={`${sayReading(chosenWords || shown.view.counts.words + (rest?.words ?? 0))}. Click for more, or to set a limit`} className="rounded-sm underline-offset-2 hover:underline">
+              {sayWords(shown.view.counts, rest, file === doc.main, chosenWords, limit)}
+            </button>
+          )}
           {/* There from the start, so that a screen reader says it as it comes. */}
           <span role="status">{slow && (expert ? 'Still drawing the pages. If this goes on, look for a loop with no end' : 'Still drawing the pages')}</span>
           {expert && !slow && millis !== null && <span>Drawn in {ms(millis)}</span>}

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use quoin_source::{
-    BLANK, DOTS, Entry, Lines, NextPage, Restart, Running, Shades, StyleLook, TO_RIGHT,
+    BLANK, DOTS, Entry, Lines, NextPage, Restart, Room, Running, Shades, StyleLook, TO_RIGHT,
 };
 
 pub use crate::headings::Pattern;
@@ -380,6 +380,7 @@ pub struct Table {
     pub beside: bool,
     pub lines: Lines,
     pub shades: Shades,
+    pub room: Room,
     /// Rows repeated at the top of each page.
     pub header: Vec<Vec<Cell>>,
     /// A row lists the cells that start in it. A cell that spans rows or

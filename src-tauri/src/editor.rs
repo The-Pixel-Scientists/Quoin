@@ -14,8 +14,8 @@ use quoin_source::{
     Across, Behind, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour,
     Config, Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry,
     EntryUse, Frame, FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage,
-    Note, Patch, PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades,
-    Side, Slot, Stands, Styles, TableChange, Take, Target,
+    Note, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange, Running, Section,
+    Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -427,7 +427,8 @@ pub enum Edit {
         block: CellBlock,
         look: CellsLook,
     },
-    /// Gives the table at `from..to` other lines or shades (#416).
+    /// Gives the table at `from..to` other lines or shades (#416), or other
+    /// room for its words (#487).
     SetTableLook {
         from: usize,
         to: usize,
@@ -435,6 +436,8 @@ pub enum Edit {
         lines: Option<Lines>,
         #[serde(default)]
         shades: Option<Shades>,
+        #[serde(default)]
+        room: Option<Room>,
     },
     /// Puts a colour behind the cells in `block`, or takes it off.
     FillCells {
@@ -735,6 +738,14 @@ pub enum Edit {
         #[serde(default)]
         restart: Option<Restart>,
     },
+    /// Letters the headings from the one at `at` on, or from a new one that
+    /// says `title` (#491).
+    StartAppendices {
+        at: usize,
+        title: String,
+    },
+    /// Takes those letters off again.
+    StopAppendices,
     /// Puts a chapter in at `at` (#207): a new file with `chapter` as its
     /// heading, or the document's file of that path.
     AddChapter {
@@ -2253,7 +2264,8 @@ impl EditorDoc {
                 to,
                 lines,
                 shades,
-            } => d.set_table_look(range(*from, *to), *lines, *shades),
+                room,
+            } => d.set_table_look(range(*from, *to), *lines, *shades, *room),
             Edit::FillCells {
                 from,
                 to,
@@ -2353,6 +2365,16 @@ impl EditorDoc {
                 with_caret(d.insert_empty_box(*at, *high), &mut set_caret)
             }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
+            Edit::StartAppendices { at, title } => {
+                d.start_appendices(*at, title).map(|(patch, words)| {
+                    match words.is_empty() {
+                        true => set_caret = Some(words.start),
+                        false => marked = Some([words.start, words.end]),
+                    }
+                    patch
+                })
+            }
+            Edit::StopAppendices => d.stop_appendices(),
             Edit::Dots { from, to } => match d.turn_dots(range(*from, *to)) {
                 Some((patch, now)) => {
                     marked = Some([now.start, now.end]);
@@ -2630,6 +2652,8 @@ impl EditorDoc {
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
                 | Edit::SetPageBreak { .. }
+                | Edit::StartAppendices { .. }
+                | Edit::StopAppendices
                 | Edit::SetParagraphStyle { around: true, .. }
                 | Edit::InsertPageBreak {
                     restart: Some(_),
@@ -3127,6 +3151,8 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::WordsByHand => {
             "What follows this citation is more than plain words, so change it in its Typst.".into()
         }
+        EditError::LetteredAlready => "The appendices have a start already. Every Heading 1 after it is the next one.".into(),
+        EditError::NotHere => "It cannot go here. Put the cursor in words that are in no box, list or table.".into(),
         EditError::PageBreakInSlot => {
             "This part of the template may be a box on the page, where a new page cannot start. Put the page break in the main part.".into()
         }

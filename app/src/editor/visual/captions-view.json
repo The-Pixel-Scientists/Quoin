@@ -608,6 +608,11 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 6
+    },
     "blocks": 8,
     "characters": 53,
     "words": 12

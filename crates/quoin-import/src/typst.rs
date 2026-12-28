@@ -816,7 +816,11 @@ fn table(t: &Table) -> String {
             .collect();
         let _ = writeln!(out, "  align: ({}{comma}),", names.join(", "));
     }
-    for (name, value) in [("stroke", t.lines.typst()), ("fill", t.shades.typst())] {
+    for (name, value) in [
+        ("inset", t.room.typst()),
+        ("stroke", t.lines.typst()),
+        ("fill", t.shades.typst()),
+    ] {
         if let Some(value) = value {
             let _ = writeln!(out, "  {name}: {value},");
         }

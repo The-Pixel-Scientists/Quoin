@@ -31,7 +31,7 @@ pub use data::{
 };
 mod entries;
 mod find;
-pub use find::Counts;
+pub use find::{Apart, Counts};
 mod frame_looks;
 pub use frame_looks::{Border, Colour, FramePicture, Holds, Look};
 mod frames;
@@ -105,7 +105,7 @@ pub use running::{Behind, Frame, Running, Side};
 pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
-pub use table::{CellBlock, CellWords, CellsChange, Lines, Shades, TableChange};
+pub use table::{CellBlock, CellWords, CellsChange, Lines, Room, Shades, TableChange};
 mod unnumbered;
 mod view;
 mod wide;
@@ -416,6 +416,10 @@ pub enum EditError {
     CountingElsewhere,
     /// A page cannot start in that slot, which may be a box on the page.
     PageBreakInSlot,
+    /// The headings are lettered already, here or further down.
+    LetteredAlready,
+    /// It can't go in what is at this place, such as a box.
+    NotHere,
     /// The block has a name that references use, which a title cannot have.
     Referred,
     /// The table has more rows than fit on a page, and it has to.
@@ -566,6 +570,7 @@ impl Document {
         }
         let (mut blocks, groups) = map_blocks(root, &effective);
         restarts::join(&mut blocks, src.text());
+        restarts::join_letters(&mut blocks, src.text());
         give_trailing_spaces(&mut blocks, src.text());
         give_leading_spaces(&mut blocks, src.text());
         if blocks.is_empty() {

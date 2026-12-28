@@ -3,7 +3,7 @@
 // The lines of a table, the colours behind its cells (issue #416) and places
 // to sign (#417). looks-view.json is what the shell's mapper answers.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -52,6 +52,22 @@ it('asks for the lines and the shading in one go, and sends only what changed', 
   await user.keyboard('{Enter}');
   const range = { from: cell.table.start, to: cell.table.end };
   await waitFor(() => expect(edits).toEqual([{ op: 'setTableLook', ...range, lines: 'none' }]));
+});
+
+it('makes the rows high enough to write in by hand (#487)', async () => {
+  const user = userEvent.setup();
+  const { edits, apply } = sent();
+  const cell = cells[0]!;
+  expect(cell.room).toBe('document');
+  const { rerender } = render(<TableLookDialog cell={cell} apply={apply} onClose={() => {}} />);
+  await user.click(screen.getByRole('radio', { name: 'High enough to write in by hand' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const range = { from: cell.table.start, to: cell.table.end };
+  await waitFor(() => expect(edits).toEqual([{ op: 'setTableLook', ...range, room: 'write' }]));
+  // Room that somebody wrote by hand stays, unless another is chosen.
+  rerender(<TableLookDialog key="own" cell={{ ...cell, room: 'own' }} apply={apply} onClose={() => {}} />);
+  const heights = within(screen.getByRole('group', { name: 'Row height' }));
+  expect(heights.getAllByRole('radio').map((r) => (r as HTMLInputElement).checked)).toEqual([true, false, false, false]);
 });
 
 it('says that lines are written by hand, and leaves them unless others are chosen', async () => {

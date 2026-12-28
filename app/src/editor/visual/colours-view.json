@@ -359,9 +359,14 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 0
+    },
     "blocks": 2,
     "characters": 70,
-    "words": 14
+    "words": 11
   },
   "running": {
     "footer": "",

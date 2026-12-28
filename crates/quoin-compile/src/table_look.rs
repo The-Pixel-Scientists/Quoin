@@ -65,7 +65,13 @@ pub(crate) fn told(table: &Packed<TableElem>) -> Option<Content> {
     };
     let own = !is_usual(grid);
     let mut told = HtmlElem::new(typst_html::tag::div).with_attr(COLUMNS, said(&grid.cols));
-    let rows = said(&grid.rows);
+    let rows = grid.rows.iter().step_by(step).enumerate();
+    let rows = rows.map(|(y, row)| match width(row) {
+        Width::Auto => roomy(grid, y).map_or(Width::Auto, Width::Points),
+        high => high,
+    });
+    let rows: Vec<_> = rows.map(|r| r.written()).collect();
+    let rows = rows.join(" ");
     if rows.contains("pt") {
         told = told.with_attr(ROWS, rows);
     }
@@ -101,6 +107,25 @@ pub(crate) fn told(table: &Packed<TableElem>) -> Option<Content> {
     Some(told.with_body(Some(table.clone().pack())).pack())
 }
 
+/// How high the row `y` is with one line of words, in points, where they have
+/// more room over and under them than usual (issue #487).
+fn roomy(grid: &CellGrid, y: usize) -> Option<f64> {
+    let wide = grid.non_gutter_column_count();
+    let cells = grid.entries.iter().skip(y * wide).take(wide);
+    let room = cells.filter_map(|e| room(e.as_cell()?));
+    room.max_by(f64::total_cmp).map(|room| room + 7.0)
+}
+
+/// The room over and under the words of `cell` together, in points, where it
+/// is much more than the usual 10.
+fn room(cell: &Cell) -> Option<f64> {
+    let inset = cell.body.to_packed::<TableCell>()?;
+    let inset = inset.inset.get(StyleChain::default()).custom()?;
+    let sides = [inset.top, inset.bottom].into_iter().flatten();
+    let room: f64 = sides.map(|s| s.abs.at(Abs::pt(11.0)).to_pt()).sum();
+    (room >= 15.0).then_some(room)
+}
+
 /// `middle` or `bottom`, where the words of a cell are not at its top.
 fn stands(cell: &Cell) -> &'static str {
     let align = cell.body.to_packed::<TableCell>();
@@ -108,6 +133,8 @@ fn stands(cell: &Cell) -> &'static str {
     match align {
         Some(VAlignment::Horizon) => "middle",
         Some(VAlignment::Bottom) => "bottom",
+        // With as much room under them as over them.
+        None if room(cell).is_some() => "middle",
         _ => "",
     }
 }

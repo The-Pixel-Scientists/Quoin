@@ -4,6 +4,7 @@
 use super::source::{Input, split};
 use super::{Align, Block, Cell, Mark, Reader, Table, centimetres, parts};
 use crate::model::{shares, without_mark};
+use quoin_source::Room;
 
 /// Tables wider than this are a mistake in the file.
 const MAX_COLUMNS: usize = 200;
@@ -60,13 +61,17 @@ impl Reader<'_> {
         let mut rows: Vec<Vec<Cell>> = Vec::new();
         let mut heads = 0;
         let mut lines = 0;
+        let mut heights = Vec::new();
         for text in split(&inside, true) {
             let (text, rules) = without_rules(&text);
             for rule in rules {
                 match rule {
                     // A long table may give its first heading and those
                     // that follow. One is enough.
-                    "endfirsthead" => rows.clear(),
+                    "endfirsthead" => {
+                        rows.clear();
+                        heights.clear();
+                    }
                     "endhead" => heads = rows.len(),
                     "midrule" if heads == 0 => heads = rows.len(),
                     "hline" if !rows.is_empty() => {
@@ -83,6 +88,7 @@ impl Reader<'_> {
             if texts.len() == 1 && texts[0].trim().is_empty() {
                 continue;
             }
+            heights.push(height(&text));
             rows.push(texts.iter().map(|t| self.cell(t)).collect());
         }
         cover(&mut rows);
@@ -105,6 +111,7 @@ impl Reader<'_> {
                 *runs = without_mark(std::mem::take(runs), Mark::Strong);
             }
         }
+        table.room = Room::of(&heights);
         table.header = rows;
         table.rows = body;
         if align
@@ -173,6 +180,13 @@ impl Reader<'_> {
             .collect();
         cell
     }
+}
+
+/// How high a row is made by a rule with no width, in points.
+fn height(row: &str) -> Option<f64> {
+    let (_, rest) = row.split_once("\\rule{0pt}{")?;
+    let (high, _) = rest.split_once('}')?;
+    high.trim().strip_suffix("pt")?.trim().parse().ok()
 }
 
 /// Takes out the cells under one that spans rows, which LaTeX has empty,

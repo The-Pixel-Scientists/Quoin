@@ -507,9 +507,14 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 1,
+      "notes": 3,
+      "tables": 0
+    },
     "blocks": 4,
     "characters": 109,
-    "words": 22
+    "words": 20
   },
   "notes": [
     {

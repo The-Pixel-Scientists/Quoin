@@ -343,6 +343,11 @@
     "headings": []
   },
   "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 13
+    },
     "blocks": 1,
     "characters": 83,
     "words": 13

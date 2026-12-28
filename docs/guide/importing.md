@@ -29,8 +29,9 @@ These come across:
   the right of a line, such as dates in a CV, are still there, with the dots up to them
   if they have any, and so are tabs between words. Four or more empty paragraphs in a
   row become as much empty space. Captions can have names of their own, such as "Map 1"
-- which lines a table has, and the colours behind its cells. A table in one of Word's
-  own designs gets the look of tables in your document instead
+- which lines a table has, rows high enough to write in, and the colours behind its
+  cells. A table in one of Word's own designs gets the look of tables in your document
+  instead
 - boxes with a colour behind them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them
 - what Quoin's own Word files keep together on one page

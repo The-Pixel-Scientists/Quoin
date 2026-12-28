@@ -707,9 +707,14 @@
     ]
   },
   "counts": {
+    "apart": {
+      "headings": 2,
+      "notes": 2,
+      "tables": 8
+    },
     "blocks": 9,
     "characters": 118,
-    "words": 27
+    "words": 26
   },
   "notes": [
     {

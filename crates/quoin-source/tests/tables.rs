@@ -1,7 +1,7 @@
 //! What can be done to a table's rows, columns and cells.
 
 use quoin_source::TableChange as C;
-use quoin_source::{CellBlock, Config, Document, EditError, Lines, Shades};
+use quoin_source::{CellBlock, Config, Document, EditError, Lines, Room, Shades};
 
 const TABLE: &str = "Intro.\n\n#table(\n  columns: 2,\n  table.header[Name][Age],\n  [Ann], [32],\n  [Bo], [41],\n)\n";
 
@@ -446,7 +446,7 @@ fn lines_stay_under_rows_that_are_merged_downwards() {
 #[track_caller]
 fn looks(src: &str, lines: Option<Lines>, shades: Option<Shades>) -> String {
     let mut doc = open(src);
-    let patch = doc.set_table_look(call(&doc), lines, shades).unwrap();
+    let patch = doc.set_table_look(call(&doc), lines, shades, None).unwrap();
     let undo = doc.apply(&patch).unwrap();
     assert_eq!(doc.error_count(), 0, "{}", doc.source());
     let out = doc.source().to_string();
@@ -491,8 +491,28 @@ fn a_table_takes_other_lines_and_shades_and_gives_them_up() {
         looks(single, Some(Lines::All), None),
         "#table(columns: 2, stroke: 0.5pt, table.cell(fill: red)[a], [b])"
     );
-    let nothing = open(TABLE).set_table_look(call(&open(TABLE)), Some(Lines::Document), None);
+    let nothing = open(TABLE).set_table_look(call(&open(TABLE)), Some(Lines::Document), None, None);
     assert_eq!(nothing.unwrap_err(), EditError::NoNeighbour);
+}
+
+#[test]
+fn the_rows_get_room_to_write_in() {
+    // Issue #487.
+    let mut doc = open("#table(columns: 2, stroke: none, [a], [])");
+    let patch = doc.set_table_look(call(&doc), None, None, Some(Room::Write));
+    doc.apply(&patch.unwrap()).unwrap();
+    let roomy = "#table(columns: 2, inset: (y: 14pt), stroke: none, [a], [])";
+    assert_eq!(doc.source(), roomy);
+    assert!(!format!("{:?}", doc.view()).contains("Chip"));
+    let patch = doc.set_table_look(call(&doc), None, None, Some(Room::Document));
+    doc.apply(&patch.unwrap()).unwrap();
+    assert_eq!(doc.source(), "#table(columns: 2, stroke: none, [a], [])");
+    // By most of the rows: a heading may be lower than those under it.
+    let rows = |points: &[f64]| points.iter().map(|p| Some(*p)).collect::<Vec<_>>();
+    assert_eq!(Room::of(&rows(&[12.0, 34.0, 34.0])), Room::Write);
+    assert_eq!(Room::of(&rows(&[24.0, 24.0])), Room::More);
+    assert_eq!(Room::of(&[None, Some(40.0), None]), Room::Document);
+    assert_eq!(Room::of(&[]), Room::Document);
 }
 
 #[test]
