@@ -31,6 +31,9 @@ import { Toasts } from '../shell/Toasts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { QuoinMark } from '../ui/QuoinMark.tsx';
 import { ZOOMS } from '../preview/PagePreview.tsx';
+import { keepingPlace, nextSize, useWheelZoom, zoomedAt } from './zoom.ts';
+import type { Zoomed } from './zoom.ts';
+import { READING_SIZE, READING_SIZES } from './prefs.ts';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
 import type { Backend, ParcelWith, Sample } from './backend.ts';
@@ -53,7 +56,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, unsaved, findings, pages, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, setPrefs, unsaved, findings, pages, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -152,14 +155,22 @@ function Window() {
   }, []);
   const [recent, setRecent] = useState<string[]>([]);
 
-  const zoomBy = useCallback((step: number) => {
-    setZoom((current) => {
-      const z = current ?? fitted.current;
-      // The next step up or down from where the pages are now, fitted or not.
-      const next = step > 0 ? ZOOMS.find((x) => x > z + 0.001) : [...ZOOMS].reverse().find((x) => x < z - 0.001);
-      return next ?? z;
-    });
-  }, []);
+  const size = useRef(prefs.readingSize);
+  size.current = prefs.readingSize;
+  const zoomBy = useCallback(
+    (step: number, on: Zoomed | null = zoomedAt()) => {
+      // From where the pages are now, fitted or not.
+      if (on === 'pages') return setZoom((current) => nextSize(ZOOMS, current ?? fitted.current, step));
+      const next = nextSize(READING_SIZES, size.current, step);
+      if (next !== size.current) keepingPlace(() => setPrefs({ readingSize: next }));
+    },
+    [setPrefs],
+  );
+  const zoomBack = useCallback(() => {
+    if (zoomedAt() === 'pages') setZoom(null);
+    else keepingPlace(() => setPrefs({ readingSize: READING_SIZE }));
+  }, [setPrefs]);
+  useWheelZoom(zoomBy);
 
   const failed = useMemo(() => report(say), [say]);
   // Opening another document over unsaved writing asks first (#160); the
@@ -405,7 +416,7 @@ function Window() {
           zoomBy(-1);
         } else if (action === 'zoom-reset') {
           hintAfterClick('zoom-reset');
-          setZoom(null);
+          zoomBack();
         }
       },
     }).then((s) => {
@@ -416,7 +427,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, changedOnDisk, toggle]);
+  }, [desktop, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, zoomBack, changedOnDisk, toggle]);
 
   /** Shows a panel where it last sat, if it is hidden. */
   const showPanel = useCallback(
@@ -519,7 +530,7 @@ function Window() {
         take('find', find) ||
         take('zoom-in', () => zoomBy(1)) ||
         take('zoom-out', () => zoomBy(-1)) ||
-        take('zoom-reset', () => setZoom(null)) ||
+        take('zoom-reset', zoomBack) ||
         take('preview', () => toggle('preview')) ||
         (desktop && take('save-version', () => versionActions.current.askVersion())) ||
         (!desktop && (take('save', () => void save()) || take('preferences', () => setPreferences(true)) || take('shortcuts', () => setShortcuts(true))))
@@ -527,7 +538,7 @@ function Window() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop, save, zoomBy, toggle, workspace.shortcuts]);
+  }, [desktop, save, zoomBy, zoomBack, find, toggle, workspace.shortcuts]);
 
   // The web view's own menu and keys are a browser's: Refresh would put
   // unsaved writing at risk, and Back leads nowhere (#274). Its menu stays
@@ -611,9 +622,9 @@ function Window() {
     }
     if (doc) {
       all.push(
-        { id: 'zoom-in', group: 'Actions', title: 'Zoom in', icon: 'page', words: 'bigger larger', run: () => zoomBy(1) },
-        { id: 'zoom-out', group: 'Actions', title: 'Zoom out', icon: 'page', words: 'smaller', run: () => zoomBy(-1) },
-        { id: 'zoom-reset', group: 'Actions', title: 'Fit the page to the pane', icon: 'page', words: 'zoom reset width', run: () => setZoom(null) },
+        { id: 'zoom-in', group: 'Actions', title: 'Zoom in', icon: 'page', words: 'bigger larger letters text magnify low sight', run: () => zoomBy(1) },
+        { id: 'zoom-out', group: 'Actions', title: 'Zoom out', icon: 'page', words: 'smaller letters text', run: () => zoomBy(-1) },
+        { id: 'zoom-reset', group: 'Actions', title: preview ? 'Fit the page to the pane' : 'The writing at its usual size', icon: 'page', words: 'zoom reset width 100% normal', run: zoomBack },
       );
     }
     if (doc && expert) {
@@ -660,7 +671,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
 
   return (
     <>

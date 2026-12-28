@@ -69,6 +69,18 @@ export const newWindow = () => invoke<void>('new_window_command');
 /** Runs a desktop menu item whose keys were pressed in the page (see `MENU_KEYS`). */
 export const pressMenuKey = (id: string) => invoke<void>('menu_key', { id });
 
+/** A line of the menu a right-click opens (issue #460): the system's own, a rule between lines, or an item that `number` names. */
+export type HereLine = { kind: 'cut' | 'copy' | 'paste' | 'rule' } | { kind: 'item'; number: number; label: string } | { kind: 'more'; label: string; items: { number: number; label: string }[] };
+
+let chosenHere: ((number: number) => void) | null = null;
+
+/** Opens the system's menu of `lines` where the pointer is, or at `at` in the page. `then` hears the item that is chosen, if one is. */
+export async function menuHere(lines: HereLine[], at: [number, number] | null, then: (number: number) => void): Promise<void> {
+  if (!chosenHere) await (await ownEvents())<{ number: number }>('menu://here', (e) => chosenHere?.(e.payload.number));
+  chosenHere = then;
+  await invoke<void>('menu_here', { lines, at });
+}
+
 /** Tells the shell whether this window holds unsaved writing, so closing it or quitting asks first. */
 export const setWindowUnsaved = (unsaved: boolean) => invoke<void>('set_unsaved', { unsaved });
 

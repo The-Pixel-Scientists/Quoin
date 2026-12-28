@@ -7,7 +7,7 @@
 // one never moves another.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Button } from '../fairfold/Button.tsx';
@@ -64,6 +64,7 @@ import { HANGING, PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, CellBlock, CellPlace, ChosenKind, Citation, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, Side, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import { hereMenu } from './hereMenu.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -95,6 +96,7 @@ import { CopyBar } from '../preview/CopyBar.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { runEditCommand } from '../shell/editCommands.ts';
+import { menuHere } from '../shell/desktop.ts';
 import { FIRM_SPACE_KEYS, PLAIN_KEYS, chordKeys, keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
@@ -1563,6 +1565,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     };
   }, []);
 
+  /** What Find anything offers in the writing now, for a right-click (issue #460). */
+  const commandsNow = useRef<() => Command[]>(() => []);
+  /** What was pressed last. On Linux the event itself says the same of the Menu key as of the mouse. */
+  const lastPressed = useRef({ byKey: false });
+
   if (!doc || !file) return null;
   const hasLook = doc.files.includes(LOOK_FILE);
   const writing = visual && !pagesOnly;
@@ -1886,12 +1893,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ...(cell && !place?.cells ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
       cell && [`Select the whole ${place?.cells && place.cells.rows[1] > place.cells.rows[0] ? 'rows' : 'row'}`, 'table choose mark all cells in', () => pane.current?.selectCells('rows')],
       cell && [`Select the whole ${place?.cells && place.cells.columns[1] > place.cells.columns[0] ? 'columns' : 'column'}`, 'table choose mark all cells in', () => pane.current?.selectCells('columns')],
-      cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
+      cell && ['Select the whole table', 'table choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
-      cell && ['Lines and shading of the table…', 'borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
+      cell && ['Lines and shading of the table…', 'table borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
       cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
-      cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
+      cell && ['Delete table', 'table remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
@@ -1984,6 +1991,23 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     ...(canGoToPage ? [{ id: 'go-to-page', group: 'Actions', title: 'Go to a page…', words: 'number jump', icon: 'page' as const, keys: keysOf('go-to-page'), run: () => setAskingPage(true) }] : []),
     ...outline.map((h, n) => ({ id: `heading-${n}`, group: 'Headings', title: h.number ? `${h.number} ${h.text}` : h.text, words: 'heading section', icon: 'text', run: () => requestAnimationFrame(() => setTimeout(() => goToHeading(h))) }) as Command),
   ];
+  // A right-click in the writing, or the Menu key (issue #460). Its menu is
+  // made once the cursor is where the pointer is.
+  commandsNow.current = asCommands;
+  const onHere = (e: ReactMouseEvent) => {
+    if (backend.kind !== 'desktop' || e.isDefaultPrevented() || !(e.target instanceof Element) || !e.target.closest('.ProseMirror')) return;
+    e.preventDefault();
+    const { byKey } = lastPressed.current;
+    if (!byKey) pane.current?.pointAt(e.clientX, e.clientY);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const sel = pane.current?.selection();
+        const selected = !document.getSelection()?.isCollapsed || (sel ? sel.to > sel.from : true);
+        const { lines, run } = hereMenu(commandsNow.current(), { selected, words: !!sel && (sel.word !== null || sel.to > sel.from), link: !!sel?.link, table: !!sel?.place?.cell });
+        menuHere(lines, byKey ? (pane.current?.caretPoint() ?? null) : null, run).catch(copyFailed);
+      }),
+    );
+  };
   if (toolsFor) toolsFor.current = [...(writing && shown?.file === file ? asCommands() : []), ...asPlaces()];
 
   const goTo = (d: Diagnostic) => {
@@ -2377,7 +2401,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                     <div data-part="here" className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">{tools}</div>
                   </div>
                 )}
-                <div data-page-mode={expert ? undefined : ''} style={{ '--q-paper': paper } as CSSProperties} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
+                <div onKeyDownCapture={() => (lastPressed.current = { byKey: true })} onMouseDownCapture={() => (lastPressed.current = { byKey: false })} onContextMenu={onHere} data-page-mode={expert ? undefined : ''} style={{ '--q-paper': paper } as CSSProperties} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (

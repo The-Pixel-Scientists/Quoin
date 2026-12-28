@@ -35,7 +35,9 @@ export interface Prefs {
   bySelf: boolean;
 }
 
-export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
+export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22, 25, 28, 32, 40] as const;
+/** The size they start at. */
+export const READING_SIZE = 16;
 
 const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', grammar: 'quoin.grammar', languagetool: 'quoin.languagetool', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself' } as const;
 
@@ -72,7 +74,7 @@ export function readPrefs(): Prefs {
     mode: mode === 'basic' || mode === 'expert' ? mode : null,
     page: page === 'dark' ? 'dark' : 'light',
     reading: reading === 'serif' || reading === 'mono' ? reading : 'sans',
-    readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : 16,
+    readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : READING_SIZE,
     spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
     grammar: grammar === 'own' || grammar === 'languagetool' ? grammar : 'off',
     languagetool: (get(KEYS.languagetool) ?? LANGUAGETOOL).slice(0, 200),

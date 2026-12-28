@@ -22,6 +22,7 @@ use tauri::{
 
 use crate::dialogs::{self, Pick, Start};
 use crate::files::Files;
+use crate::here::{self, HERE_PREFIX};
 
 /// Emitted to one window with a [`MenuAction`] when its menu item is chosen.
 pub const MENU_EVENT: &str = "menu";
@@ -325,6 +326,7 @@ fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<
                 app.exit(0);
             }
         }
+        other if other.starts_with(HERE_PREFIX) => here::choose(app, other),
         other if other.starts_with(RECENT_PREFIX) => {
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();

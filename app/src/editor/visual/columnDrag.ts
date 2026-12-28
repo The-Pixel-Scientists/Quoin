@@ -6,11 +6,10 @@
 import type { EditorView } from 'prosemirror-view';
 
 import { measured, pulled, widthsOf } from './columns.ts';
+import { follow } from './follow.ts';
 
 /** How near the pointer has to be to an edge, in pixels. */
 const NEAR = 5;
-/** Less than this is a click with an unsteady hand. */
-const MOVED = 3;
 
 export interface Edge {
   table: HTMLElement;
@@ -62,37 +61,16 @@ export function dragEdge(view: EditorView, edge: Edge, e: MouseEvent, done: (wid
   const last = column === before.length - 1;
   const twice = last && view.state.doc.nodeAt(edge.pos)!.attrs['stands'] === 'middle';
   let now = before;
-  let moved = false;
-  const move = (m: MouseEvent) => {
-    const by = (m.clientX - e.clientX) * (fromRight ? -1 : 1);
-    if (!moved && Math.abs(by) < MOVED) return;
-    moved = true;
+  const move = (sideways: number) => {
+    const by = sideways * (fromRight ? -1 : 1);
     now = pulled(before, column, twice ? by * 2 : by, room);
     table.style.gridTemplateColumns = now.map((w) => `${w}px`).join(' ');
     table.style.width = `${now.reduce((a, b) => a + b, 0)}px`;
   };
-  const end = (keep: boolean) => {
-    window.removeEventListener('mousemove', move);
-    window.removeEventListener('mouseup', up);
-    window.removeEventListener('keydown', key, true);
-    document.documentElement.classList.remove('q-pulling');
+  follow(e, 'q-pulling', move, (moved, keep) => {
     const back = () => table.setAttribute('style', style);
     if (!keep) back();
     else if (!moved) clicked();
     else void done(measured(was, before, now, room)).then((taken) => taken || back());
-  };
-  const up = (m: MouseEvent) => {
-    move(m);
-    end(true);
-  };
-  const key = (k: KeyboardEvent) => {
-    if (k.key !== 'Escape') return;
-    k.preventDefault();
-    k.stopPropagation();
-    end(false);
-  };
-  window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', up);
-  window.addEventListener('keydown', key, true);
-  document.documentElement.classList.add('q-pulling');
+  });
 }

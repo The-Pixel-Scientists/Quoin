@@ -40,7 +40,8 @@ import { halfway, STAYING } from './stay.ts';
 import { sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
-import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
+import { dragCorner } from './pictureDrag.ts';
+import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -81,9 +82,9 @@ function spotIn(built: Built, selection: Selection): Spot | undefined {
 const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
 
 /** Those of the same kind as what is `chosen`. */
-function alike(doc: PMNode, type: string): number[] {
+function alike(doc: PMNode, ...types: string[]): number[] {
   const all: number[] = [];
-  doc.descendants((n, pos) => void (n.type.name === type && all.push(pos)));
+  doc.descendants((n, pos) => void (types.includes(n.type.name) && all.push(pos)));
   return all;
 }
 
@@ -171,6 +172,10 @@ export interface VisualEditorHandle {
   giveLook: () => void;
   /** Puts the list item the cursor is in, or those selected, under the one above or back out. */
   shiftItems: (inwards: boolean) => boolean;
+  /** Puts the cursor at a point of the window, or selects the picture there. What is selected stays so where the point is in it. */
+  pointAt: (x: number, y: number) => void;
+  /** Where the cursor is in the window: the foot of its line. */
+  caretPoint: () => [x: number, y: number] | null;
   /** Types `text` where the cursor is, over what is selected. */
   type: (text: string) => void;
   /** Selects all of the rows, or of the columns, of what is selected in a table, or the whole table. */
@@ -1897,6 +1902,30 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             run(() => [{ op: 'setTick', block: item.attrs['index'] as number, done: item.attrs['marker'] === 'tick' }]);
             return true;
           }
+          const corner = e.button === 0 && e.target instanceof Element ? e.target.closest<HTMLElement>('.q-picture-corner') : null;
+          if (corner) {
+            e.preventDefault();
+            const from = corner.closest('.q-picture')?.querySelector<HTMLElement>('[data-from]')?.dataset['from'];
+            const own = alike(view.state.doc, 'picture', 'shot');
+            const nth = own.findIndex((pos) => String(view.state.doc.nodeAt(pos)!.attrs['from']) === from);
+            if (nth < 0) return true;
+            view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, own[nth]!)));
+            view.focus();
+            const { path, width: was, stands } = view.state.doc.nodeAt(own[nth]!)!.attrs as { path: string; width: string | null; stands: Stands };
+            const size = async (width: string) => {
+              let sent = false;
+              const why = await run((_, { doc }) => {
+                // Letters on their way may have moved the picture.
+                const now = doc.nodeAt(alike(doc, 'picture', 'shot')[nth] ?? 0);
+                if (now?.attrs['path'] !== path) return [];
+                sent = true;
+                return [{ op: 'setPicture', from: now.attrs['from'] as number, to: now.attrs['to'] as number, width }];
+              });
+              return sent && why === null;
+            };
+            dragCorner(corner.parentElement!, corner.dataset['side'] === 'left' ? 'left' : 'right', stands, was, e, size);
+            return true;
+          }
           const edge = e.button === 0 && !e.shiftKey ? edgeUnder(view, e) : null;
           if (edge) {
             e.preventDefault();
@@ -2541,6 +2570,23 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const done = shiftItems(inwards);
         pm.current?.focus();
         return done;
+      },
+      pointAt: (x, y) => {
+        const v = pm.current;
+        const at = v?.posAtCoords({ left: x, top: y });
+        if (!v || !at) return;
+        const { doc, selection } = v.state;
+        const inside = at.inside >= 0 ? doc.nodeAt(at.inside) : null;
+        const on = inside?.isAtom && NodeSelection.isSelectable(inside) ? at.inside : null;
+        if (!selection.empty && selection.ranges.some((r) => r.$from.pos <= (on ?? at.pos) && at.pos <= r.$to.pos)) return;
+        v.dispatch(v.state.tr.setSelection(on === null ? TextSelection.near(doc.resolve(at.pos)) : NodeSelection.create(doc, on)));
+        v.focus();
+      },
+      caretPoint: () => {
+        const v = pm.current;
+        if (!v) return null;
+        const { left, bottom } = v.coordsAtPos(v.state.selection.head);
+        return [left, bottom];
       },
       type: (text) => {
         void run(replaceSelection(text));

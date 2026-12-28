@@ -16,6 +16,7 @@ pub mod files;
 pub mod frames;
 pub mod guard;
 pub mod held;
+mod here;
 pub mod import;
 mod licences;
 pub mod made;
@@ -108,6 +109,7 @@ pub fn run() {
             app.manage(drops::Drops::default());
             app.manage(retemplate::LastSwaps::default());
             app.manage(guard::Guard::default());
+            app.manage(here::Open::<tauri::Wry>::default());
             app.manage(unsaved::Unsaved::load(app.handle()));
             app.manage(update::Updates::load(app.handle()));
             app.manage(assistant::Assistant::load(app.handle()));
@@ -208,6 +210,7 @@ pub fn run() {
             menu::pick_new_folder_command,
             menu::new_window_command,
             menu::menu_key,
+            here::menu_here,
             print::print_pages,
             guard::set_unsaved,
             guard::close_window,

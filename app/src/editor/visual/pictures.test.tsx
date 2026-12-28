@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backend } from '../../app/backend.ts';
 import { ChangePictureDialog } from './FigureTools.tsx';
 import { build } from './model.ts';
-import type { EditorView, Picture } from './model.ts';
+import type { Edit, EditorView, Picture } from './model.ts';
+import { widthAs } from './pictureDrag.ts';
 import { kindOf, usePictures } from './pictures.ts';
 import type { Looks } from './pictures.ts';
 import sample from './sample-view.json';
@@ -64,9 +65,46 @@ describe('pictures in the writing (issue #169)', () => {
     const call = { type: 'call', name: 'align', marks: [], range: range('#align(right, image("a.png", width: 25%))'), args: [{ type: 'value', name: null, source: 'right', range: range('right') }, image] };
     const shown = { source, blocks: [{ kind: { type: 'paragraph' }, range: { start: 0, end: source.length }, inlines: [call] }] } as unknown as EditorView;
     render(editor(new Map([['a.png', { url: 'blob:picture-1' }]]), shown));
-    expect(card().querySelector('img')!.style.width).toBe('25%');
+    expect(card().querySelector('img')!.parentElement!.style.width).toBe('25%');
     expect(card().querySelector<HTMLElement>('.q-picture-shown')!.dataset['stands']).toBe('right');
+    // It stays at the right, so only its left corner can be pulled.
+    expect([...card().querySelectorAll<HTMLElement>('.q-picture-corner')].filter((c) => !c.hidden).map((c) => c.dataset['side'])).toEqual(['left']);
     expect(build(shown).pictures).toEqual([{ call: image.range, path: 'a.png', alt: null, look: { width: '25%', stands: 'right', fixed: false } }]);
+  });
+
+  it('is sized by a corner (#462)', async () => {
+    const sent: Edit[] = [];
+    render(<VisualEditor file="main.typ" view={view} send={async (e) => (sent.push(e), view)} onView={() => {}} onRefused={() => {}} pictures={new Map([['a.png', { url: 'blob:picture-1' }]])} />);
+    const frame = card().querySelector<HTMLElement>('.q-picture-frame')!;
+    vi.spyOn(frame.parentElement!, 'clientWidth', 'get').mockReturnValue(400);
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 200, 100));
+    const before = frame.style.width;
+    const corner = frame.querySelector<HTMLElement>('.q-picture-corner[data-side="right"]')!;
+    const pull = (to: number) => {
+      fireEvent.mouseDown(corner, { clientX: 300, button: 0 });
+      fireEvent.mouseMove(window, { clientX: to });
+    };
+    // It stands in the middle, so it grows at the other side as well.
+    pull(330);
+    expect([frame.style.width, frame.dataset['width']]).toEqual(['65%', '65%']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.mouseUp(window, { clientX: 330 });
+    expect([frame.style.width, frame.dataset['width']]).toEqual([before, undefined]);
+    pull(301);
+    fireEvent.mouseUp(window, { clientX: 301 });
+    expect(sent).toEqual([]);
+    pull(330);
+    fireEvent.mouseUp(window, { clientX: 330 });
+    const { call } = build(view).pictures[0]!;
+    await waitFor(() => expect(sent).toEqual([{ op: 'setPicture', from: call.start, to: call.end, width: '65%' }]));
+  });
+
+  it('keeps the measure a width was written in (#462)', () => {
+    expect(widthAs('6cm', 189, 600)).toBe('5cm');
+    expect(widthAs('60mm', 191, 600)).toBe('51mm');
+    expect(widthAs('2in', 240, 600)).toBe('2.5in');
+    expect(widthAs('80%', 200, 600)).toBe('33%');
+    expect(widthAs(null, 590, 600)).toBe('100%');
   });
 
   it('asks for a size and a side, and sends only what changed (#276)', async () => {
