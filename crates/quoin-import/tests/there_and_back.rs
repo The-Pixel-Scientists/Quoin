@@ -617,6 +617,27 @@ fn a_colour_for_the_pages_and_whole_words_come_back() {
 }
 
 #[test]
+fn the_sign_of_the_lists_comes_back() {
+    // Issue #493.
+    for sign in ['–', '▪', '○', '✓', '→'] {
+        let rule = format!("#set list(marker: [{sign}])");
+        let text = format!("{rule}\n\n- One\n- Two\n  - Three\n\nWords.\n");
+        for format in [ExportFormat::Docx, ExportFormat::Latex] {
+            let made = by_way_of(&format, &text).main;
+            assert!(made.contains(&rule), "{format:?} {made}");
+            assert!(
+                made.contains("- One\n- Two\n  - Three"),
+                "{format:?} {made}"
+            );
+        }
+    }
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, "- One\n- Two\n").main;
+        assert!(!made.contains("marker"), "{format:?} {made}");
+    }
+}
+
+#[test]
 fn the_colour_of_the_headings_comes_back() {
     // Issue #486.
     let rule = "#show selector(heading).or(title): set text(fill: rgb(\"#1d5fa8\"))";

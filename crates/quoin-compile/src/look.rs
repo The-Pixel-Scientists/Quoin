@@ -25,6 +25,8 @@ pub(crate) struct Look {
     heading_font: Option<String>,
     /// The colour of the headings that the document asks for, as six digits.
     heading_fill: Option<String>,
+    /// The sign of every bulleted list.
+    bullet: Option<char>,
     /// In points.
     size: Option<f64>,
     /// From one line to the next, in ems.
@@ -172,6 +174,11 @@ impl Look {
         self.heading_font.as_deref()
     }
 
+    /// The sign of every bulleted list, where the document has one of its own.
+    pub(crate) fn bullet(&self) -> Option<char> {
+        self.bullet
+    }
+
     /// The colour of the headings of `part`, as six digits, where they have
     /// one of their own.
     pub(crate) fn heading_colour(&self, part: Part) -> Option<String> {
@@ -210,6 +217,7 @@ impl Look {
             font: name(s.font),
             heading_font: name(s.heading_font),
             heading_fill: s.heading_fill.as_deref().and_then(digits),
+            bullet: s.bullet.as_deref().and_then(bullet),
             size: number(size, "pt"),
             line: s_leading.map(|l| l + LETTERS),
             indent: s.indent.and_then(first_line).map(|ems| {
@@ -429,6 +437,11 @@ impl Look {
                 "\\ifPDFTeX\\else\\IfFontExistsTF{{{f}}}{{\\setmainfont{{{f}}}}}{{}}\\fi"
             );
         }
+        if let Some(sign) = self.bullet.and_then(latex_bullet) {
+            for level in ["i", "ii", "iii", "iv"] {
+                let _ = writeln!(out, "\\renewcommand{{\\labelitem{level}}}{{{sign}}}");
+            }
+        }
         let colour = self.heading_colour(Part::Heading(1));
         let colour = colour.map(|digits| {
             let _ = writeln!(out, "\\definecolor{{headings}}{{HTML}}{{{digits}}}");
@@ -521,6 +534,28 @@ fn sized(line: &str, by: f64) -> String {
         let _ = write!(out, "{SIZE}{}{}", (was * by).round(), &part[end..]);
     }
     out
+}
+
+/// The one sign that `marker` has between its brackets.
+fn bullet(marker: &str) -> Option<char> {
+    let inside = marker.strip_prefix('[')?.strip_suffix(']')?;
+    let mut signs = inside.chars();
+    let sign = signs.next().filter(|c| !c.is_alphanumeric())?;
+    let plain = !"\\#*_`$@<~&\"'".contains(sign) && !sign.is_whitespace();
+    (plain && signs.next().is_none()).then_some(sign)
+}
+
+/// The same in LaTeX, whose fonts have few of them as letters.
+fn latex_bullet(sign: char) -> Option<&'static str> {
+    Some(match sign {
+        '–' => "\\textendash",
+        '•' => "\\textbullet",
+        '▪' => "$\\vcenter{\\hbox{\\tiny$\\blacksquare$}}$",
+        '○' => "$\\circ$",
+        '✓' => "$\\checkmark$",
+        '→' => "$\\rightarrow$",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

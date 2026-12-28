@@ -48,6 +48,8 @@ pub struct Doc {
     pub heading_sides: BTreeMap<u8, Align>,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
+    /// The sign of its bulleted lists, where it is none of the usual ones.
+    pub bullet: Option<char>,
     pub equations: Equations,
     /// Each main heading starts a page, and whether that is one on the right.
     pub chapters: bool,

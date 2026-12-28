@@ -24,7 +24,10 @@ const KINDS: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpe
 
 export const kindOf = (path: string): string | undefined => KINDS[/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''];
 
-/** The kinds that are made of dots, which can be cropped (issue #410). */
+/** What of a picture is to change: its file is another one after `crop`, `turn` and `replace`. */
+export type PictureChange = 'alt' | 'size' | 'crop' | 'turn' | 'replace' | 'caption';
+
+/** The kinds that are made of dots, which can be cropped (issue #410) and turned (issue #496). */
 export const canCrop = (path: string) => !['image/svg+xml', undefined].includes(kindOf(path));
 
 const release = (look: Look | undefined) => {
@@ -107,6 +110,9 @@ export class PictureView implements NodeView {
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
   private readonly crop = document.createElement('button');
+  private readonly turn = document.createElement('button');
+  private readonly replace = document.createElement('button');
+  private readonly buttons = [this.action, this.size, this.crop, this.turn, this.replace];
   /** What else there is to do with it and the pictures next to it. */
   private row: HTMLButtonElement[] = [];
   private image: HTMLImageElement | null = null;
@@ -128,6 +134,8 @@ export class PictureView implements NodeView {
       [this.action, 'alt'],
       [this.size, 'size'],
       [this.crop, 'crop'],
+      [this.turn, 'turn'],
+      [this.replace, 'replace'],
     ] as const) {
       button.type = 'button';
       button.className = 'q-picture-action';
@@ -136,13 +144,15 @@ export class PictureView implements NodeView {
     this.place();
     this.size.textContent = 'Size';
     this.crop.textContent = 'Crop';
-    this.dom.append(this.shown, this.name, this.caption, this.alt, this.action, this.size, this.crop);
+    this.turn.textContent = 'Turn';
+    this.replace.textContent = 'Replace';
+    this.dom.append(this.shown, this.name, this.caption, this.alt, ...this.buttons);
     this.draw();
   }
 
   /** Tells the buttons where in the source the picture is. */
   private place() {
-    for (const button of [this.action, this.size, this.crop, ...this.row]) {
+    for (const button of [...this.buttons, ...this.row]) {
       button.dataset['from'] = String(this.node.attrs['from']);
       button.dataset['to'] = String(this.node.attrs['to']);
     }
@@ -210,7 +220,7 @@ export class PictureView implements NodeView {
     // too small to have a handle in the way.
     this.size.hidden = (this.node.attrs['of'] as number) > 1;
     for (const corner of this.corners) corner.hidden = this.size.hidden || Boolean(this.node.attrs['within']) || corner.dataset['side'] === stands;
-    this.crop.hidden = this.image === null || !canCrop(path);
+    this.crop.hidden = this.turn.hidden = this.image === null || !canCrop(path);
     for (const button of this.row) button.remove();
     this.row = cardActions(this.node).map(([does, words]) => {
       const button = document.createElement('button');
@@ -223,7 +233,7 @@ export class PictureView implements NodeView {
     this.dom.append(...this.row);
     this.place();
     // Someone going from button to button hears which picture each is for.
-    for (const button of [this.action, this.size, this.crop, ...this.row]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
+    for (const button of [...this.buttons, ...this.row]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
   }
 
   /** The picture as it is shown, to go on the clipboard. */

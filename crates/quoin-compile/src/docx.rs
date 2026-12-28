@@ -2465,7 +2465,7 @@ impl Writer<'_> {
         put("word/document.xml", document.as_bytes())?;
         put("word/styles.xml", styles.as_bytes())?;
 
-        let mut numbering = numbering_head(&self.forms);
+        let mut numbering = numbering_head(&self.forms, self.look.bullet());
         let (ways, first) = (self.numbers.ways(), KINDS.len() + self.forms.len());
         numbering.push_str(&self.numbers.abstracts(first, &self.clauses));
         for way in 0..ways {
@@ -2710,7 +2710,7 @@ const KINDS: [ListKind; 3] = [ListKind::Bullet, ListKind::Number, ListKind::Plai
 
 /// Bullets, numbers and plain indents, nine levels each, then numbers again
 /// for each of `forms`.
-fn numbering_head(forms: &[Forms]) -> String {
+fn numbering_head(forms: &[Forms], bullet: Option<char>) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
     );
@@ -2724,7 +2724,14 @@ fn numbering_head(forms: &[Forms]) -> String {
         );
         for level in 0..9 {
             let (format, text, indent) = match kind {
-                ListKind::Bullet => ("bullet", BULLETS[level % 3].to_owned(), "w:hanging=\"360\""),
+                ListKind::Bullet => (
+                    "bullet",
+                    match bullet {
+                        Some(sign) => sign.into(),
+                        None => BULLETS[level % 3].to_owned(),
+                    },
+                    "w:hanging=\"360\"",
+                ),
                 // As the pages have it, at every level.
                 ListKind::Number => {
                     let (format, text) = docx_lists::level(own.unwrap_or(&Vec::new()), level);

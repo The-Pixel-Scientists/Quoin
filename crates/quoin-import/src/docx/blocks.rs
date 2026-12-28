@@ -595,6 +595,11 @@ impl Word<'_> {
         if let Some((number, id, level)) = list {
             let of_list = self.numbering.box_at(&id, level);
             let ticked = ticked.or(of_list).filter(|_| !numbered);
+            if !numbered && ticked.is_none() && level == 0 {
+                let sign = self.numbering.texts.get(&id).and_then(|t| t.first());
+                self.bullets
+                    .extend(sign.and_then(|(s, _)| s.chars().next()));
+            }
             let indent = settings
                 .and_then(|s| Look::read(None, Some(s)).indent)
                 .or_else(|| self.numbering.indents.get(&id)?.get(level).copied())

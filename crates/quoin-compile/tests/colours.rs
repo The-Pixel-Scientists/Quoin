@@ -158,3 +158,30 @@ fn headings_have_the_colour_of_the_settings() {
     let theme = from(text, &ExportFormat::Pptx, Some("ppt/theme/theme1.xml"));
     assert!(theme.contains("1D5FA8"), "{theme}");
 }
+
+#[test]
+fn lists_have_the_sign_of_the_settings() {
+    // #493.
+    let text = "#set list(marker: [▪])\n\n- One\n  - Two\n";
+    let page = from(text, &ExportFormat::Html, None);
+    assert!(page.contains("ul { list-style-type: \"▪  \"; }"), "{page}");
+    let numbering = from(text, &ExportFormat::Docx, Some("word/numbering.xml"));
+    let signs = |s: &str| {
+        numbering
+            .matches(&format!("w:lvlText w:val=\"{s}\""))
+            .count()
+    };
+    assert_eq!((signs("▪"), signs("•")), (9, 0), "{numbering}");
+    let slides = from(
+        text,
+        &ExportFormat::Pptx,
+        Some("ppt/slideMasters/slideMaster1.xml"),
+    );
+    assert_eq!(
+        slides.matches("<a:buChar char=\"▪\"/>").count(),
+        9,
+        "{slides}"
+    );
+    let usual = from("- One\n", &ExportFormat::Html, None);
+    assert!(!usual.contains("list-style-type:"), "{usual}");
+}

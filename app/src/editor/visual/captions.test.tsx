@@ -101,7 +101,7 @@ describe('captions (issue #372)', () => {
     const group = screen.getByRole('group', { name: 'Pictures under one caption' });
     expect(group.style.gridTemplateColumns).toContain('repeat(2,');
     expect(group.closest('figure')!.querySelector('figcaption')!.textContent).toBe('A day');
-    expect(picture('dawn.png').getAllByRole('button').map((b) => b.textContent)).toEqual(['Change alt text']);
+    expect(picture('dawn.png').getAllByRole('button').map((b) => b.textContent)).toEqual(['Change alt text', 'Replace']);
     expect(build(view).blocks.find((b) => b.shared)?.captions).toEqual({ start: call('grid(').from, end: call('grid(').to });
     // It goes as one thing.
     act(() => editor.reveal(view.source.indexOf('A day')));

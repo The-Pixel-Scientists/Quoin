@@ -193,6 +193,7 @@ every file in `tests/corpus`.
 | Write in an empty slot | Leaves an empty line after the slot's marker, adding the marker first when the document has none |
 | Add a frame | `#frame(...)[]` on its own line, at a place in the text that falls on the page it was drawn on, and the import of `frame` the first time |
 | Move, size or turn a frame | Only the values that changed, in the unit each already had, or millimetres |
+| Sign of bulleted lists | `#set list(marker: [–])` near the top, with the sign |
 | Higher rows in a table | `inset: (y: 9pt)`, or `inset: (y: 14pt)` to write in by hand |
 | Colour, line, corners, space or shape of a frame | `fill`, `stroke`, `radius`, `inset` or `shape` in its call, only the one that changed. A line is `1pt + rgb("#12263a")` |
 | Put a picture in a frame | `#image("/assets/crane.png", width: 100%, height: 100%, fit: "contain", alt: "...")` in a frame that holds nothing or another picture |

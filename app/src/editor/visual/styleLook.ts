@@ -81,6 +81,12 @@ function boxRules(name: string, look: StyleLook, points?: number): string {
   return `${at}{${rules.join(';')}}${sized}${at} .q-edge-label{opacity:0}`;
 }
 
+/** The rule that shows the document's own sign for bulleted lists (issue #493). */
+export function bulletRule(marker: string | undefined): string {
+  const sign = /^\[([^\s\p{L}\p{N}"'\\#])\]$/u.exec(marker ?? '')?.[1];
+  return sign ? `.q-visual .q-bullet::before{content:"${sign}"}` : '';
+}
+
 /** The rules that show the document's own styles in the writing. */
 export function styleSheet(styles: { paragraph: readonly Style[]; character: readonly Style[] }, points?: number): string {
   const rule = (of: string, paragraph: boolean) => (s: Style) => {

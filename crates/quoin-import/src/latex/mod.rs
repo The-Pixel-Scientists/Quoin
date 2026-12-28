@@ -1160,7 +1160,9 @@ impl Reader<'_> {
                     || name == "providecommand"
                         && (self.macros.contains_key(&called)
                             || lookup(SYMBOLS, &called).is_some());
-                if let Some(level) = heading_level(&called) {
+                if called == "labelitemi" {
+                    self.doc.bullet = bullet(&m.body);
+                } else if let Some(level) = heading_level(&called) {
                     self.count_headings(level, &m.body);
                 } else if !known && !called.is_empty() {
                     self.macros.insert(called, m);
@@ -3788,4 +3790,18 @@ fn superscript(c: char) -> char {
         '+' => '⁺',
         c => c,
     }
+}
+/// The sign that `\\labelitemi` draws, where Quoin's settings have it.
+fn bullet(drawn: &str) -> Option<char> {
+    const SIGNS: [(&str, char); 7] = [
+        ("\\textendash", '–'),
+        ("--", '–'),
+        ("\\blacksquare", '▪'),
+        ("\\circ", '○'),
+        ("\\checkmark", '✓'),
+        ("\\rightarrow", '→'),
+        ("\\to", '→'),
+    ];
+    let known = SIGNS.iter().find(|(name, _)| drawn.contains(name));
+    known.map(|(_, sign)| *sign)
 }

@@ -917,7 +917,8 @@ fn slide_master(layouts: usize, look: &Theme) -> String {
             "<a:lvl{0}pPr marL=\"{1}\" indent=\"-285750\" algn=\"l\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc><a:spcBef><a:spcPts val=\"800\"/></a:spcBef><a:buFont typeface=\"Arial\"/><a:buChar char=\"{2}\"/><a:defRPr sz=\"{size}\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl{0}pPr>",
             level + 1,
             285_750 * (level + 1),
-            if level % 2 == 0 { "•" } else { "–" }
+            look.bullet
+                .unwrap_or(if level % 2 == 0 { '•' } else { '–' })
         );
     }
     let (bold, titles) = (u8::from(look.bold), look.titles);

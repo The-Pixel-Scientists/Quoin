@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', headingFill: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', headingFill: '', bullet: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');

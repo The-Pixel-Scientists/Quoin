@@ -826,6 +826,7 @@ describe('the visual editor (issue #12)', () => {
       'find and replace': 'Find in the writing…',
       'duplicate a page': 'Make a copy of a page',
       'email link': 'Add a link…',
+      'bullet style': 'Change the sign of bulleted lists…',
       harvard: 'Add a citation…',
       'list of references': 'Add a citation…',
       appendix: 'Start the appendices here',

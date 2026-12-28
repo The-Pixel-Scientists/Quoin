@@ -283,6 +283,8 @@ export interface DocSettings {
   headingFont?: string;
   /** The colour of the headings and the title, as Typst has it (issue #486). */
   headingFill?: string;
+  /** The sign of its bulleted lists, as Typst has it: `[–]` (issue #493). */
+  bullet?: string;
   /** Typst other than a name says which font. */
   fontByHand?: boolean;
   headingFontByHand?: boolean;
@@ -414,7 +416,7 @@ export type Edit =
   | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */

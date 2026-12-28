@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Cuts a part out of a picture (issue #410), into a file of its own that is
-//! as large on the page and in the same colours.
+//! Cuts a part out of a picture (issue #410), or turns it (issue #496), into a
+//! file of its own that is as large on the page and in the same colours.
 
 use image::codecs::jpeg::{JpegEncoder, PixelDensity};
 use image::codecs::png::PngEncoder;
@@ -45,28 +45,59 @@ impl Area {
 /// The `area` of the picture in `bytes`, as a file, and the kind of file that
 /// is. A photo stays a JPEG and anything else becomes a PNG.
 pub fn crop(bytes: &[u8], area: Area) -> Result<(Vec<u8>, &'static str), String> {
-    let format = ExchangeFormat::detect(bytes)
-        .ok_or("Quoin can crop PNG, JPEG, GIF and WebP pictures. This is another kind.")?;
-    // As Typst draws it: a photo that says it lies on its side is turned.
-    let whole = RasterImage::plain(Bytes::new(bytes.to_vec()), format)
-        .map_err(|e| format!("The picture could not be read: {e}"))?;
+    let whole = read(bytes, "crop")?;
     let (x, y, w, h) = area
         .pixels(whole.width(), whole.height())
         .ok_or("That leaves nothing of the picture.")?;
-    let part = whole.dynamic().crop_imm(x, y, w, h);
-    let colours = whole.icc();
+    save(bytes, &whole, &whole.dynamic().crop_imm(x, y, w, h))
+        .map_err(|e| format!("The picture could not be cropped: {e}"))
+}
 
+/// The picture in `bytes` turned to the right by `quarters` of a full turn,
+/// as a file, the kind of file that is, and how many times as wide it is.
+pub fn turn(bytes: &[u8], quarters: u8) -> Result<(Vec<u8>, &'static str, f64), String> {
+    let whole = read(bytes, "turn")?;
+    let was = whole.dynamic();
+    let turned = match quarters % 4 {
+        0 => was.as_ref().clone(),
+        1 => was.rotate90(),
+        2 => was.rotate180(),
+        _ => was.rotate270(),
+    };
+    let wider = f64::from(turned.width()) / f64::from(was.width());
+    let (file, kind) = save(bytes, &whole, &turned)
+        .map_err(|e| format!("The picture could not be turned: {e}"))?;
+    Ok((file, kind, wider))
+}
+
+/// The picture in `bytes`, to `change` in some way.
+fn read(bytes: &[u8], change: &str) -> Result<RasterImage, String> {
+    let format = ExchangeFormat::detect(bytes).ok_or_else(|| {
+        format!("Quoin can {change} PNG, JPEG, GIF and WebP pictures. This is another kind.")
+    })?;
+    // As Typst draws it: a photo that says it lies on its side is turned.
+    RasterImage::plain(Bytes::new(bytes.to_vec()), format)
+        .map_err(|e| format!("The picture could not be read: {e}"))
+}
+
+/// What was made of the `whole` picture in `bytes`, as a file, and the kind of
+/// file that is.
+fn save(
+    bytes: &[u8],
+    whole: &RasterImage,
+    made: &DynamicImage,
+) -> image::ImageResult<(Vec<u8>, &'static str)> {
+    let colours = whole.icc();
     let mut out = Vec::new();
-    let unmade = |e: image::ImageError| format!("The picture could not be cropped: {e}");
     if whole.format() == RasterFormat::Exchange(ExchangeFormat::Jpg) {
         let mut to = JpegEncoder::new_with_quality(&mut out, QUALITY);
         if let Some(dpi) = whole.dpi() {
             to.set_pixel_density(PixelDensity::dpi(dpi.round() as u16));
         }
-        write(to, colours, &part).map_err(unmade)?;
+        write(to, colours, made)?;
         return Ok((out, "jpg"));
     }
-    write(PngEncoder::new(&mut out), colours, &part).map_err(unmade)?;
+    write(PngEncoder::new(&mut out), colours, made)?;
     if let Some(size) = size_chunk(bytes) {
         out.splice(FIRST_CHUNK..FIRST_CHUNK, size.iter().copied());
     }
@@ -223,6 +254,24 @@ mod tests {
         assert_eq!((kind, made.dimensions()), ("jpg", (20, 20)));
         let Rgba([r, _, b, _]) = made.get_pixel(10, 5);
         assert!(r > 180 && b < 60, "{r} {b}");
+    }
+
+    #[test]
+    fn a_picture_turns_to_the_right_by_quarters() {
+        let whole = png(two_sided().into());
+        let red = Rgba([220, 20, 20, 255]);
+        // Red is on the left to begin with, so then at the top, and so on.
+        for (quarters, size, corner, by) in [
+            (1, (20, 40), (0, 0), 0.5),
+            (2, (40, 20), (39, 0), 1.0),
+            (3, (20, 40), (0, 39), 0.5),
+        ] {
+            let (made, kind, wider) = turn(&whole, quarters).unwrap();
+            let made = image::load_from_memory(&made).unwrap();
+            assert_eq!((kind, made.dimensions(), wider), ("png", size, by));
+            assert_eq!(made.get_pixel(corner.0, corner.1), red, "{quarters}");
+        }
+        assert!(turn(b"<svg/>", 1).unwrap_err().contains("turn PNG"));
     }
 
     #[test]

@@ -122,6 +122,7 @@ fn read_with(
         levels: clauses::Levels::default(),
         under: None,
         styled: Vec::new(),
+        bullets: Vec::new(),
         dropped: None,
         usual: None,
         among: None,
@@ -338,6 +339,8 @@ struct Word<'a> {
     /// Ids of the document's own styles, as they are first used, with the
     /// names they get.
     styled: Vec<(String, DocStyle)>,
+    /// The sign of each bulleted item at the first level.
+    bullets: Vec<char>,
     /// A large first letter, which Word keeps in a paragraph of its own before
     /// the one it starts.
     dropped: Option<String>,
@@ -846,8 +849,24 @@ impl Word<'_> {
         self.settle_links(doc);
         self.works.settle(doc, self.pictures, self.notes);
         doc.heading_colour = self.styles.heading_colour();
+        doc.bullet = own_bullet(&self.bullets);
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
     }
+}
+
+/// The sign that all the bulleted items have, where it is one to choose in
+/// Quoin's settings.
+fn own_bullet(signs: &[char]) -> Option<char> {
+    let first = match signs.first()? {
+        '-' | '−' | '—' => '–',
+        '■' | '◼' | '\u{f0a7}' => '▪',
+        '◦' | 'o' => '○',
+        '✔' => '✓',
+        '➔' | '➢' => '→',
+        other => *other,
+    };
+    let same = signs.iter().all(|s| s == &signs[0]);
+    (same && "–▪○✓→".contains(first)).then_some(first)
 }
 
 /// Takes the names of figures away, for Typst to write.

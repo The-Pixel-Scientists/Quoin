@@ -10,7 +10,7 @@ import type { Command } from '../shell/CommandPalette.tsx';
 /** Those at the top for some words, a list, a picture and a table, by their names in Find anything. */
 const WORDS = ['Comment on the words here…', 'Add a link…'];
 const LIST = ['Put the item under the one above', 'Bring the item back out'];
-const PICTURE = ['Size of the picture…', 'Crop the picture…', 'Alt text of the picture…', 'Put the picture beside the one above', 'Take the picture out of its row'];
+const PICTURE = ['Size of the picture…', 'Crop the picture…', 'Turn the picture to the right', 'Replace the picture…', 'Alt text of the picture…', 'Put the picture beside the one above', 'Take the picture out of its row'];
 /** With several cells selected, as many are added: "Add 3 rows below". */
 const TABLE = [/^Add (\d+ )?rows? above$/, /^Add (\d+ )?rows? below$/, /^Add (\d+ )?columns? before$/, /^Add (\d+ )?columns? after$/];
 

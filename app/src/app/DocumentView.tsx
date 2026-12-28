@@ -56,7 +56,7 @@ import { hasNewer, tallyUse } from '../tally/tally.ts';
 import type { TallyChange } from '../tally/tally.ts';
 import { useTally } from '../tally/useTally.ts';
 import { CropDialog } from '../editor/visual/CropDialog.tsx';
-import { canCrop, usePictures } from '../editor/visual/pictures.ts';
+import { canCrop, usePictures, type PictureChange } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
@@ -64,12 +64,13 @@ import { ColumnWidthsDialog } from '../editor/visual/ColumnWidthsDialog.tsx';
 import { TableLookDialog } from '../editor/visual/TableLookDialog.tsx';
 import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
 import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
-import { HANGING, PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
+import { bulletRule, HANGING, PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, CellBlock, CellPlace, ChosenKind, Citation, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, Side, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hereMenu } from './hereMenu.ts';
 import { hintAfterClick } from './hints.ts';
+import { usePictureFile } from './pictureFile.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
@@ -231,10 +232,11 @@ const SETTINGS = [
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page odd and even pages', 'Put the main heading that each page is under in the header'],
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
-  ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller 11 12 pt points times new roman arial calibri', 'Text font'],
+  ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller 11 12 pt points times new roman arial calibri large print', 'Text font'],
+  ['Change the sign of bulleted lists…', 'bullet style sign symbol dash square tick arrow points marker list', 'Bulleted lists'],
   ['Change the colour of the headings…', 'color of headings heading colour titles brand', 'Colour of the headings'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
-  ['Change the space between lines…', 'line spacing double single one and a half 1.5', 'Space between lines'],
+  ['Change the space between lines…', 'line spacing double spaced single one and a half 1.5 manuscript submission essay', 'Space between lines'],
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
   ['Indent the first line of each paragraph…', 'first line indent manuscript novel story space between paragraphs', 'Between paragraphs'],
   ['Line up both edges of the text…', 'justify justified align left right margins straight', 'Line up both edges of the text'],
@@ -306,8 +308,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // A template puts the title where it goes, and a chapter has a heading.
   const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
   /** The picture that is being changed, and what of it. */
-  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' | 'crop' | 'caption' } | null>(null);
-  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' | 'crop' | 'caption' = 'alt') => {
+  const [altFor, setAlt] = useState<{ picture: Picture; at: Exclude<PictureChange, 'turn' | 'replace'> } | null>(null);
+  const setAltFor = useCallback((picture: Picture, at: Exclude<PictureChange, 'turn' | 'replace'> = 'alt') => {
     // The dialog gives the focus back to the writing: the picture's own buttons are new ones once it has changed.
     pane.current?.reveal(picture.call.start);
     setAlt({ picture, at });
@@ -747,6 +749,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const rows = await pane.current?.multiply(numbersIn);
     if (rows) say(`Worked out ${rows === 1 ? 'one row' : `${rows} rows`}. When a number changes, do it again.`);
   };
+  /** Has the numbers of a table drawn: they go into a data file, and the window for charts opens on it (issue #492). */
+  const chartOf = (cell: CellPlace) => {
+    const data = pane.current?.tableData();
+    if (!data) return say('There are no numbers in this table to draw.');
+    const files = (): string[] => pane.current?.source().match(/data\/table[^"\n]*\.csv/g) ?? [];
+    const before = files();
+    takeFiles([new File([data], 'table.csv', { type: 'text/csv' })], cell.table.end);
+    void taking.current.then(() => {
+      const path = files().find((p) => !before.includes(p));
+      if (path) say(`The chart has its numbers from ${path}. When the table changes, make it again or change that file.`);
+    });
+  };
   /** The next days, dates or numbers in the empty cells after them (issue #489). */
   const carryOn = async (along: boolean) => {
     const cells = await pane.current?.carryOn(numbersIn, along);
@@ -864,6 +878,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       choosing.current = false;
     }
   }, [backend, say]);
+  const { turn: turnPicture, replace: replacePicture } = usePictureFile({ pane, file, backend, pick: pickPicture, takeBack, say });
+  const alterPicture = useCallback(
+    (picture: Picture, what: PictureChange = 'alt') => (what === 'turn' ? turnPicture(picture) : what === 'replace' ? void replacePicture(picture) : setAltFor(picture, what)),
+    [turnPicture, replacePicture, setAltFor],
+  );
   /** What waits for the open dialog to close: the next of several dropped files. */
   const afterDialog = useRef<(() => void) | null>(null);
   const dialogClosed = useCallback(() => {
@@ -919,7 +938,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const styleNow = place?.wordStyle ?? place?.style ?? null;
   const styleable = place?.role === 'block' && !place.title && place.kind.type === 'paragraph' && place.index >= 0;
   const points = Number.parseFloat((rest?.main ?? shown?.view)?.settings?.size ?? '') || undefined;
-  const ownLooks = useMemo(() => (shown?.view.styles ? styleSheet(shown.view.styles, points) : ''), [shown?.view.styles, points]);
+  const bullet = (rest?.main ?? shown?.view)?.settings?.bullet;
+  const ownLooks = useMemo(() => [bulletRule(bullet), shown?.view.styles ? styleSheet(shown.view.styles, points) : ''].filter(Boolean).join('\n'), [bullet, shown?.view.styles, points]);
   /** Keeps a style, and puts a new one on what the person had when they asked. */
   const saveStyle = async (style: WantedStyle): Promise<string | null> => {
     if (!file || !askedAt) return null;
@@ -1940,7 +1960,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Size of the words…', 'font size bigger larger smaller text size grow shrink big small', () => ask('size')],
       ['Make the words larger', 'font size bigger grow increase text size big', () => pane.current?.resize(true), 'larger'],
       ['Make the words smaller', 'font size shrink decrease text size small', () => pane.current?.resize(false), 'smaller'],
-      backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
+      backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning sidebar side bar aside', () => putReady(BOXED)],
       place?.box !== undefined && !place.style && ['Take the box off', 'text box callout remove plain shading background', () => putStyle(null)],
       keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid widow orphan', keep(true)],
       place?.kept && ['Let it run over two pages', 'keep together on one page remove split break', keep(false)],
@@ -1949,7 +1969,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named modify change', () => ask('style')],
       ...KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
-      ['Quotation', 'quote block indent pull quote', () => pane.current?.toggleQuotation(), 'quotation'],
+      ['Quotation', 'quote block indent pull quote epigraph', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
       place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => putSide(place.side!)],
@@ -1967,18 +1987,22 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Select the whole table', 'table choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
       cell && !place?.cells && ['Average of the numbers above', 'table mean middle calculate formula column marks scores', () => void addUp(true)],
+      cell && backend.data && backend.addDropped && ['Make a chart of this table…', 'graph plot diagram draw numbers columns bars lines pie', () => chartOf(cell)],
       cell && !place?.cells && ['Fill the cells below with what comes next', 'table carry on continue series down column days week dates months times numbers 1 2 3 autofill fill down rota timetable names turns', () => void carryOn(false)],
       cell && !place?.cells && ['Fill the cells beside with what comes next', 'table carry on continue series along row across right days week dates months times numbers 1 2 3 autofill fill right timetable', () => void carryOn(true)],
       cell && !place?.cells && cell.column > 1 && [MULTIPLY, 'table times product quantity by price rate hours vat percentage percent tax calculate formula amount invoice', () => void multiply()],
       cell && ['Row height…', 'rows higher taller cells table room space padding write in by hand rota timetable form', () => ask('heights')],
       cell && ['Lines and shading of the table…', 'table borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
-      cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share', () => ask('widths')],
+      cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share fit autofit', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
       cell && ['Delete table', 'table remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
+      onPicture && ['Turn the picture to the right', 'image photo rotate quarter 90 degrees clockwise sideways upside down', withPicture((p) => turnPicture(p))],
+      onPicture && ['Turn the picture to the left', 'image photo rotate quarter 90 degrees anticlockwise counterclockwise sideways', withPicture((p) => turnPicture(p, 3))],
+      onPicture && backend.addPicture && ['Replace the picture…', 'image photo change swap switch another file newer update', withPicture((p) => void replacePicture(p))],
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
-      !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
+      !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim turn rotate replace another wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       cell && !place?.cells && [TURN, 'table transpose flip turn round the other way switch exchange rotate wide', () => rowEdit({ op: 'turnTable', from: cell.table.start, to: cell.table.end, row: cell.row, column: cell.column })],
       cell && !place?.cells && [TO_LINES, 'convert table to text remove the table keep its words tabs paragraphs', () => rowEdit({ op: 'tableToLines', from: cell.table.start, to: cell.table.end })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
@@ -1990,7 +2014,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
       ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
-      ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
+      ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials sign off approval add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move height higher taller borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze fill down series carry on days dates', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
@@ -2003,7 +2027,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Curly or straight quotation marks', 'smart quotes speech marks apostrophe inverted commas quote marks', () => say('Type them straight: the pages have them curly, as the document’s language does. Each kind is among the special characters too.')],
       ['Delete a page', 'remove empty blank page take out page break', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
       ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical push down lower insert', () => addList('space')],
-      ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
+      ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address copyright page imprint colophon isbn', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       ['Add a scene break', 'three stars asterisks ornament section break novel story fiction insert', addStars],
       lettered && ['Take the letters off the appendices', 'appendix annex remove stop lettered headings', () => void pane.current?.apply({ op: 'stopAppendices' })],
@@ -2036,7 +2060,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
       ['Paste without the formatting', 'only words plain text unformatted match', () => say(`Press ${chordKeys('Mod+Shift+V').join('+')} to paste only the words.`), chordKeys('Mod+Shift+V')],
       ['Start a new line in the same paragraph', 'line break soft return shift enter', () => pane.current?.breakLine(), chordKeys('Shift+Enter')],
-      ['Comment on the words here…', 'selected remark note review', () => ask('comment'), 'comment'],
+      ['Comment on the words here…', 'selected remark note review reviewer', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace find and replace', () => setFinding(true), 'find-text'],
       ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
@@ -2049,7 +2073,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings('Words across the page')],
       // Under the names people look for, each at its own place in the settings. A template has most of them itself.
       ...(hasLook ? [] : SETTINGS).map(([title, words, at]): Entry => [title, words, () => openSettings(at)]),
-      ['Turn only some of the pages on their side', 'landscape sideways rotate one page wide table wide picture', () => say('Add a page break before them and click it. It can turn the pages after it on their side, and the next page break can turn them back.')],
+      ['Turn only some of the pages on their side', 'landscape sideways rotate one page wide table or figure', () => say('Add a page break before them and click it. It can turn the pages after it on their side, and the next page break can turn them back.')],
       ['Change the document’s language…', 'english welsh french german spelling spelling dictionary proofing', () => openSettings('Language')],
       ['Document settings…', `page setup properties number lines line numbers first page cover title author authors name date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
     ];
@@ -2515,7 +2539,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

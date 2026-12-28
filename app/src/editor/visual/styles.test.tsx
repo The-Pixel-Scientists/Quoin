@@ -13,7 +13,7 @@ import { blockAt, build, toSource } from './model.ts';
 import type { EditorView } from './model.ts';
 import { StyleDialog } from './StyleDialog.tsx';
 import type { WantedStyle } from './StyleDialog.tsx';
-import { lookRules, PLAIN_LOOK, styleSheet } from './styleLook.ts';
+import { bulletRule, lookRules, PLAIN_LOOK, styleSheet } from './styleLook.ts';
 import { StyleTools } from './StyleTools.tsx';
 import type { Place } from './VisualEditor.tsx';
 import stored from './styles-view.json';
@@ -159,4 +159,9 @@ describe('styles of one’s own (#305)', () => {
     const odd = { name: 'x"]{}', label: '', look: { ...look, font: "A'; color: red", colour: 'url(x)' } };
     expect(styleSheet({ paragraph: [odd, { ...odd, name: 'fine' }], character: [] }).split('\n')[0]).toBe('.q-visual .q-styled[data-style="fine"]{font-weight:700;border-inline-start:0;background:#eef4fb;color:#1a1a1a;padding:0.6em 0.75em}.q-visual .q-styled[data-style="fine"]::before{content:none}');
   });
+});
+
+it('shows the bullets that the document has, and no code that stands there (#493)', () => {
+  expect(bulletRule('[▪]')).toBe('.q-visual .q-bullet::before{content:"▪"}');
+  expect(['[ab]', '["]', '[#x]', '([–], [•])', undefined].map(bulletRule)).toEqual(['', '', '', '', '']);
 });
