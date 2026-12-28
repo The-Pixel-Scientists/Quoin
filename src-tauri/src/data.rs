@@ -168,11 +168,11 @@ mod tests {
         assert!(add_library(&dir, false).unwrap().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "// Mine now.");
 
-        // The function for copies goes after what is there, once.
+        // The functions for copies go after what is there, once.
         let brought = add_library(&dir, true).unwrap().unwrap();
         let now = std::fs::read_to_string(&path).unwrap();
         assert!(now.starts_with("// Mine now.\n\n// Copies"), "{now}");
-        assert_eq!(now.matches("#let ").count(), 1, "{now}");
+        assert_eq!(now.matches("#let ").count(), 2, "{now}");
         assert!(add_library(&dir, true).unwrap().is_none());
         brought.take_back();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "// Mine now.");
@@ -184,8 +184,8 @@ mod tests {
         // The mapper and the compiler are separate crates; the names they
         // share must be the ones in the Typst file.
         assert_eq!(quoin_source::DATA_FILE, DATA_FILE);
-        let each = quoin_source::EACH_FUNCTION;
-        for name in quoin_source::DATA_FUNCTIONS.iter().chain([&each]) {
+        let copies = [quoin_source::EACH_FUNCTION, quoin_source::LINES_FUNCTION];
+        for name in quoin_source::DATA_FUNCTIONS.iter().chain(&copies) {
             assert!(DATA_LIBRARY.contains(&format!("#let {name}(")), "{name}");
         }
     }

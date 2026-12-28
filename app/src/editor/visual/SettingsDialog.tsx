@@ -31,6 +31,22 @@ const PAPERS = [
   ['uk-book-a', 'UK small paperback, 111 × 178 mm'],
 ] as const;
 
+/**
+ * Labels and cards, as across and down (issue #450). Those with a number to a
+ * sheet are the ones that labels are sold in.
+ */
+const SMALL = [
+  ['(63.5mm, 38.1mm)', 'Label, 63.5 × 38.1 mm, 21 to a sheet'],
+  ['(63.5mm, 33.9mm)', 'Label, 63.5 × 33.9 mm, 24 to a sheet'],
+  ['(99.1mm, 38.1mm)', 'Label, 99.1 × 38.1 mm, 14 to a sheet'],
+  ['(99.1mm, 67.7mm)', 'Label, 99.1 × 67.7 mm, 8 to a sheet'],
+  ['(2.625in, 1in)', 'Label, 2⅝ × 1 in, 30 to a US sheet'],
+  ['(4in, 2in)', 'Label, 4 × 2 in, 10 to a US sheet'],
+  ['(85mm, 55mm)', 'Business or place card, 85 × 55 mm'],
+  ['(3.5in, 2in)', 'Business card, 3½ × 2 in'],
+  ['(90mm, 60mm)', 'Name badge, 90 × 60 mm'],
+] as const;
+
 const MARGINS = [
   ['1.5cm', 'Narrow (1.5 cm)'],
   ['2.5cm', 'Normal (2.5 cm)'],
@@ -100,6 +116,15 @@ const FRAMES = [
 
 const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false };
 
+/** Whether a paper is a width and a height, and not one with a name. */
+const isSize = (paper: string) => paper.startsWith('(');
+
+/**
+ * The form with another paper. A label has no room for the margins of a page,
+ * or for its number.
+ */
+const onPaper = (f: Form, paper: string): Form => (isSize(paper) && !isSize(f.paper) ? { ...f, paper, margin: '', flipped: '', numbers: '' } : { ...f, paper });
+
 /** `text` as a Typst string. */
 export function typstString(text: string): string {
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
@@ -114,6 +139,8 @@ export function inWords(value: string): string {
   const spaced = (v: string) => v.trim().replace(/^"(.*)"$/, '$1').replace(/(\d)(cm|mm|in|pt|em)$/, '$1 $2');
   if (/^[a-z]{2,3}(-[a-z]{2})?$/.test(value)) return languages.of(value) ?? value;
   if (!/^\(.*\)$/.test(value)) return spaced(value);
+  const size = /^\(([\d.]+(?:cm|mm|in|pt)), ([\d.]+(?:cm|mm|in|pt))\)$/.exec(value);
+  if (size) return `${spaced(size[1]!)} × ${spaced(size[2]!)}`;
   const sides = value.slice(1, -1).split(',').filter((s) => s.trim()).map((s) => s.split(':'));
   // Anything but a length for each side stays as it is written.
   if (!sides.every(([name, size, more]) => MARGIN_SIDES[name!.trim()] && size && /^ *[\d.]+(cm|mm|in|pt|em) *$/.test(size) && more === undefined)) return value;
@@ -171,7 +198,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
-  if (was.paper !== now.paper) set('page', 'paper', str(now.paper));
+  if (was.paper !== now.paper) set('page', 'paper', isSize(now.paper) ? now.paper : str(now.paper));
   if (was.flipped !== now.flipped) set('page', 'flipped', now.flipped || null);
   if (was.margin !== now.margin) set('page', 'margin', now.margin || null);
   if (was.size !== now.size) set('text', 'size', now.size || null);
@@ -208,19 +235,21 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
 
 const field = 'min-h-control w-full rounded-md border border-divider bg-surface px-2 text-sm text-ink';
 
-function Choice({ label, value, onChange, options, none = null }: { label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]; /** What leaving it alone comes to, where that is a choice. */ none?: string | null }) {
-  const known = value === '' || options.some(([v]) => v === value);
+function Choice({ label, value, onChange, options, small, none = null }: { /** More of them, under a heading of their own. */ small?: { label: string; options: readonly (readonly [string, string])[] }; label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]; /** What leaving it alone comes to, where that is a choice. */ none?: string | null }) {
+  const known = value === '' || [...options, ...(small?.options ?? [])].some(([v]) => v === value);
+  const option = ([v, l]: readonly [string, string]) => (
+    <option key={v} value={v}>
+      {l}
+    </option>
+  );
   return (
     <label className="flex flex-col gap-1 text-sm font-semibold">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
         {none !== null && <option value="">{none}</option>}
         {!known && <option value={value}>As it is now ({inWords(value)})</option>}
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
+        {options.map(option)}
+        {small && <optgroup label={small.label}>{small.options.map(option)}</optgroup>}
       </select>
     </label>
   );
@@ -430,7 +459,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
               Author
               <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
             </label>
-            {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
+            {!templated && <Choice label="Paper" value={form.paper} onChange={(paper) => setForm((f) => onPaper(f, paper))} options={PAPERS} small={{ label: 'Labels and cards', options: SMALL }} none={usual('A4')} />}
             {!templated && <Choice label="Which way up" value={form.flipped} onChange={put('flipped')} options={[['true', 'On its side']]} none="Upright" />}
             {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
             <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />

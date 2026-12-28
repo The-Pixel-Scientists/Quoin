@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { blockAt, build, chipText, columnCount, describeLocked, inPattern, reach, schema, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
+import fresh from './new-view.json';
 import sample from './sample-view.json';
 
 // sample-view.json is what the shell's mapper answers for a short document
@@ -309,6 +310,14 @@ it('has a line to write on in a file with nothing in it', () => {
   expect(built.blocks).toHaveLength(1);
   expect(built.blocks[0]).toMatchObject({ editable: true, keep: true, blank: { start: 0, end: 0 } });
   expect(toSourceRange(built, 1, 1)).toEqual({ from: 0, to: 0 });
+});
+
+it('has one too where there is nothing but settings (issue #450)', () => {
+  const source = '#set page(width: 85mm, height: 55mm)\n\n';
+  const settings = { ...(fresh as EditorView).blocks[0]!, range: { start: 0, end: 36 } };
+  const built = build({ source, blocks: [settings] });
+  expect(built.blocks.at(-1)).toMatchObject({ editable: true, blank: { start: 38, end: 38 } });
+  expect(toSource(built, built.doc.content.size - 1)).toBe(38);
 });
 
 it('writes after a tab at the end of a paragraph, not in the code that stands for it (issue #437)', () => {

@@ -180,7 +180,8 @@ pub fn show_copy<R: Runtime>(
 
 /// Writes a PDF for each row, in a new folder with the name in `path` and
 /// each named by what `by` says in its row after that, or one PDF at `path`
-/// with them all. The document can be written in while they are made.
+/// with them all, or with `labels`, several on a sheet from that label of the
+/// first one. The document can be written in while they are made.
 /// Answers the files.
 #[tauri::command]
 pub async fn export_copies<R: Runtime>(
@@ -189,6 +190,7 @@ pub async fn export_copies<R: Runtime>(
     made: tauri::State<'_, crate::files::Files>,
     path: PathBuf,
     by: Option<String>,
+    labels: Option<usize>,
 ) -> Result<Vec<PathBuf>, ExportError> {
     let open = documents.get(window.label()).map_err(failed)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -204,7 +206,7 @@ pub async fn export_copies<R: Runtime>(
             return Err(failed(problem));
         }
         let Some(by) = by else {
-            let all = compiler.copies_pdf(copies.count).map_err(wrong)?;
+            let all = compiler.copies_pdf(copies.count, labels).map_err(wrong)?;
             write_atomic(&path, &all).map_err(|e| failed(words(e)))?;
             return Ok(vec![path]);
         };

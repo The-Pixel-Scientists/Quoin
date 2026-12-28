@@ -228,8 +228,14 @@ impl Document {
         } else if !many && let Some(rule) = doc.title_rule() {
             text.replace_range(rule, "");
         }
-        let mut patch = Patch::between(old, &text);
-        // A setting is replaced whole.
+        Ok(self.whole_rules(&text))
+    }
+
+    /// The patch that makes `text` of the document. A setting is replaced
+    /// whole.
+    pub(crate) fn whole_rules(&self, text: &str) -> Patch {
+        let old = self.source();
+        let mut patch = Patch::between(old, text);
         for locked in self.locked_ranges() {
             let Range { start, end } = patch.range.clone();
             if locked.start < end.max(start + 1) && locked.end > start {
@@ -241,7 +247,7 @@ impl Document {
                 };
             }
         }
-        Ok(patch)
+        patch
     }
 
     /// Whether the pages have more than one column.

@@ -518,3 +518,38 @@
   if _blank(cell) { return _label(cell) }
   if at == none { data-value(file, row: row, column: column, ..written) } else { data-value(file, at, row: row, column: column, ..written) }
 }
+
+// Empty lines ------------------------------------------------------------
+
+// Closes the gap that an empty cell leaves on a line of its own, such as the
+// second line of an address. With
+//
+//   #show par: data-lines
+//
+// a line goes where there is nothing on it but empty cells.
+#let data-lines(it) = {
+  // Typst's own marks for where something starts and ends stay, or it would
+  // lose count.
+  let mark(c) = repr(c.func()) == "tag"
+  let empty(c) = {
+    if c.func() == text { return c.text == "" }
+    // In bold it is as empty.
+    let inside = c.fields().at("body", default: c.fields().at("child", default: none))
+    type(inside) == content and empty(inside)
+  }
+  let gone(line) = line.any(empty) and line.all(c => empty(c) or mark(c) or c.func() == [ ].func())
+  let lines = it.body.fields().at("children", default: (it.body,)).split(linebreak())
+  let kept = ()
+  let marks = ()
+  for line in lines {
+    if gone(line) { marks += line.filter(mark) } else {
+      kept.push((marks + line).join())
+      marks = ()
+    }
+  }
+  if kept.len() == lines.len() { return it }
+  let after = marks.join()
+  if kept.len() == 0 { return after }
+  let (body, ..how) = it.fields()
+  par(..how, kept.join(linebreak()) + after)
+}

@@ -170,7 +170,7 @@ export interface GrammarFinding {
 }
 
 export type ExportFormat = AnyFormat & { /** With no more dots in a picture than it needs at its size, to send by email (issue #411). */ smaller?: boolean };
-type AnyFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'booklet' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+type AnyFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'booklet' } | { kind: 'labels'; /** The label of the first sheet to start at, from 1. */ first: number; /** One for each row of a data file. */ copies?: { by: null } } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** The table a document has a copy for each row of. */
 export interface Copies {
@@ -456,8 +456,8 @@ export interface Backend {
     find(): Promise<Copies | null>;
     /** Has the pages show the copy for a row, from 1, when they are next drawn. */
     show(row: number): Promise<void>;
-    /** Writes a PDF for each row to a new folder with the name in `path`, each named by a column, or one PDF with them all. */
-    export(path: string, by: string | null): Promise<string[]>;
+    /** Writes a PDF for each row to a new folder with the name in `path`, each named by a column, or one PDF with them all, or several on a sheet from the label numbered `labels`. */
+    export(path: string, by: string | null, labels?: number): Promise<string[]>;
   };
   /** Sending the document as one file (issue #279). */
   parcel?: { contents(): Promise<ParcelContents>; send(path: string, chosen: ParcelWith): Promise<void> };
@@ -631,7 +631,7 @@ export const desktopBackend: Backend = {
   copies: {
     find: () => call('copies'),
     show: (row) => call('show_copy', { row }),
-    export: (path, by) => call('export_copies', { path, by }),
+    export: (path, by, labels) => call('export_copies', { path, by, labels: labels ?? null }),
   },
   exportDocument: (path, { smaller, ...format }, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}), ...(smaller ? { smaller } : {}) }),
   heavyPictures: () => call('heavy_pictures'),

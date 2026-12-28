@@ -225,6 +225,7 @@ const DEEP = 3;
 /** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
 const SETTINGS = [
   ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal landscape on its side portrait margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
+  ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
   ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page', 'Put the main heading that each page is under in the header'],

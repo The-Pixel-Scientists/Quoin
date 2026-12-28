@@ -26,7 +26,8 @@ mod cut;
 pub use counting::{Counting, counting_at_start};
 mod data;
 pub use data::{
-    ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, EACH_FUNCTION, NumberStyle, Row,
+    ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, EACH_FUNCTION, LINES_FUNCTION,
+    NumberStyle, Row,
 };
 mod entries;
 mod find;

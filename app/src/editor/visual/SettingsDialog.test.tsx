@@ -17,3 +17,28 @@ describe('Settings of a document made from a template', () => {
     expect(apply.mock.calls.map(([edit]) => edit)).toEqual([expect.objectContaining({ rule: 'par.line', value: '"1"' }), expect.objectContaining({ mark: 'DRAFT' })]);
   });
 });
+
+describe('The size of a label or a card (issue #450)', () => {
+  it('leaves out the margins and the number of a page, which have no room', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);
+    render(<SettingsDialog open settings={{ paper: 'a4', margin: '2.5cm' }} onClose={() => {}} apply={apply} />);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Paper' }), 'Label, 63.5 × 38.1 mm, 21 to a sheet');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Margins' }).value).toBe('');
+    // From one label to another, what somebody chose since stays.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Margins' }), 'Narrow (1.5 cm)');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Paper' }), 'Label, 99.1 × 67.7 mm, 8 to a sheet');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const set = (name: string, value: string) => ({ op: 'setDocSetting', rule: 'page', name, value });
+    expect(apply.mock.calls.map(([edit]) => edit)).toEqual([set('paper', '(99.1mm, 67.7mm)'), set('margin', '1.5cm')]);
+  });
+
+  it('is known again, also when it is none of the list', () => {
+    const { unmount } = render(<SettingsDialog open settings={{ paper: '(85mm, 55mm)' }} onClose={() => {}} apply={async () => null} />);
+    const shown = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Paper' }).selectedOptions[0]!.textContent;
+    expect(shown()).toBe('Business or place card, 85 × 55 mm');
+    unmount();
+    render(<SettingsDialog open settings={{ paper: '(70mm, 40mm)' }} onClose={() => {}} apply={async () => null} />);
+    expect(shown()).toBe('As it is now (70 mm × 40 mm)');
+  });
+});

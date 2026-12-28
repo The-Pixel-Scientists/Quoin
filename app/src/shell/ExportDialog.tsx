@@ -33,6 +33,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
   { id: 'print', label: 'PDF for a print shop', about: 'With crop marks. Whatever touches the edge of a page goes on 3 mm past it, so that no white shows where the paper is cut.', format: { kind: 'print' }, ext: 'pdf' },
   { id: 'booklet', label: 'Booklet to print and fold', about: 'A PDF with two pages side by side on each sheet, in the order they need. Print it on both sides, turned over the short edge, and fold the sheets together down the middle. A5 pages keep their size on A4 paper; larger ones are made smaller.', format: { kind: 'booklet' }, ext: 'pdf' },
+  { id: 'labels', label: 'Labels or cards on sheets', about: 'A PDF with as many as fit on each sheet, for address labels, name badges and place cards. One page fills the sheet with copies of itself; more go on one after another. Choose the size of a label under Paper in Settings first.', format: { kind: 'labels', first: 1 }, ext: 'pdf' },
   { id: 'png', label: 'PNG pictures', about: 'One picture for each page, for slides and the web.', format: { kind: 'png', ppi: 150 }, ext: 'png' },
   { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
   {
@@ -118,9 +119,17 @@ const COPIES = [
   { id: 'one', label: () => 'Only the copy on the pages' },
 ] as const;
 
+/** One for each row, or the one that the pages show, all over the sheet. */
+const ON_SHEETS = [
+  { id: 'all', label: (count: number, file: string) => (count === 1 ? `One label or card for the one row in ${file}` : `A label or card for each of the ${count} rows in ${file}`) },
+  { id: 'one', label: () => 'The one on the pages, all over the sheet' },
+] as const;
+
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset, start: first, findings = 0, onCheck, remarks, copies, heavy }: { /** How many bytes the pictures weigh that could have fewer dots. */ heavy?: (() => Promise<number>) | undefined; /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; /** The choice that was asked for by name. */ start?: string | undefined; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, page, start: first, findings = 0, onCheck, remarks, copies, heavy }: { /** How many bytes the pictures weigh that could have fewer dots. */ heavy?: (() => Promise<number>) | undefined; /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** The size of the first page, in points. */ page?: { width: number; height: number } | undefined; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; /** The choice that was asked for by name. */ start?: string | undefined; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
+  /** Only the choice that was asked for by name, until somebody wants another. */
+  const [alone, setAlone] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
   useEffect(() => {
@@ -128,6 +137,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, s
     const last = readExportChoice();
     const start = first ?? preset?.format ?? last.id;
     setId(start);
+    setAlone(first !== undefined);
     // Never hide the one that is chosen.
     setMore(!FIRST.includes(start));
     setPpi(preset?.ppi ?? last.ppi);
@@ -179,16 +189,32 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, s
       live = false;
     };
   }, [open, copies]);
-  const many = id === 'pdf' && table !== null && table.count > 0 && which !== 'one';
+  const onSheets = id === 'labels';
+  const rows = table !== null && table.count > 0 && which !== 'one';
+  const many = id === 'pdf' && rows;
+  /** The label to start at, on a sheet that some have come off already. */
+  const [start, setStart] = useState('1');
+  const from = Math.max(1, Math.trunc(Number(start)) || 1);
+  useEffect(() => setStart('1'), [open]);
+  /** Two pages of A5 fill a sheet of A4. */
+  const large = onSheets && page !== undefined && (Math.min(page.width, page.height) > 422 || Math.max(page.width, page.height) > 597);
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
   /** Not in the PDFs that are held to a standard: a comment is not part of what they are kept or checked for. */
   const carries = id === 'docx' || (id === 'pdf' && !many);
   const shrinks = weight >= HEAVY && SENT.includes(id) && !many;
   const go = () => {
+    if (large) return;
     if (id !== first) localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
     if (many) return onChoose({ ...choice, format: { kind: 'pdf', copies: { by: which === 'each' ? by : null } } });
+    if (onSheets) return onChoose({ ...choice, format: { kind: 'labels', first: from, ...(rows ? { copies: { by: null } } : {}) } });
     if (choice.format.kind === 'png') return onChoose({ ...choice, format: { kind: 'png', ppi } });
     onChoose({ ...choice, format: { ...choice.format, ...(carries && comments ? { comments } : {}), ...(shrinks && smaller ? { smaller } : {}) } });
+  };
+  const others = (e: { currentTarget: Element }) => {
+    const list = e.currentTarget.closest('fieldset');
+    setAlone(false);
+    // The button is gone, so the choice has the keyboard.
+    requestAnimationFrame(() => list?.querySelector<HTMLElement>('input:checked')?.focus());
   };
   const row = (c: ExportChoice) => (
     <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
@@ -209,7 +235,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, s
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={go}>
+          <Button variant="primary" onClick={go} aria-disabled={large || undefined}>
             Choose where to save
           </Button>
         </>
@@ -218,33 +244,42 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, s
       <DialogBody onKeyDown={onEnter(go)}>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">Export as</legend>
-          {(expert ? EXPORT_CHOICES : COMMON).map(row)}
-          {!expert && (
+          {alone ? (
+            <>
+              {row(choice)}
+              <button type="button" onClick={others} className="self-start rounded-md px-2 py-1 text-sm text-accent underline underline-offset-2">
+                Export as something else
+              </button>
+            </>
+          ) : (
+            (expert ? EXPORT_CHOICES : COMMON).map(row)
+          )}
+          {!alone && !expert && (
             <button type="button" aria-expanded={more} onClick={() => setMore((m) => !m)} disabled={!FIRST.includes(id)} className="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-left enabled:hover:bg-sunken">
               <Icon name="chevron" className={cx('mt-1 shrink-0 transition-transform duration-(--motion-fast)', more && 'rotate-90')} />
               <span className="flex flex-col">
                 <span className="font-semibold">More formats</span>
-                <span className="text-sm text-muted">Accessible and archive PDFs, a PDF for a print shop, a booklet to fold, pictures of the pages, a book for e-readers, and LaTeX.</span>
+                <span className="text-sm text-muted">Accessible and archive PDFs, a PDF for a print shop, a booklet to fold, labels and cards, pictures of the pages, a book for e-readers, and LaTeX.</span>
               </span>
             </button>
           )}
-          {!expert && more && REST.map(row)}
+          {!alone && !expert && more && REST.map(row)}
         </fieldset>
-        {table && !table.problem && id !== 'pdf' && table.count > 1 && <p className="rounded-md bg-sunken px-3 py-2 text-sm">This makes only the copy that is on the pages. Choose PDF to have all {table.count}.</p>}
-        {table && (table.problem || id === 'pdf') && (
+        {table && !table.problem && id !== 'pdf' && !onSheets && table.count > 1 && <p className="rounded-md bg-sunken px-3 py-2 text-sm">This makes only the copy that is on the pages. Choose PDF to have all {table.count}.</p>}
+        {table && (table.problem || id === 'pdf' || onSheets) && (
           <div role="group" aria-labelledby="copies-heading" className="flex flex-col gap-1 rounded-md bg-sunken px-3 py-2 text-sm">
-            <p id="copies-heading" className="font-semibold">Copies</p>
+            <p id="copies-heading" className="font-semibold">{onSheets ? 'What goes on the sheets' : 'Copies'}</p>
             {table.problem ? (
               <p>{table.problem}</p>
             ) : (
               <>
-                {COPIES.filter((c) => c.id !== 'all' || table.count > 1).map((c) => (
+                {(onSheets ? ON_SHEETS : COPIES.filter((c) => c.id !== 'all' || table.count > 1)).map((c) => (
                   <label key={c.id} className="flex min-h-7 cursor-pointer items-center gap-2.5">
-                    <input type="radio" name="copies" checked={which === c.id} onChange={() => setWhich(c.id)} />
+                    <input type="radio" name="copies" checked={which === c.id || (onSheets && c.id === 'all' && which === 'each')} onChange={() => setWhich(c.id)} />
                     {c.label(table.count, table.file)}
                   </label>
                 ))}
-                {which === 'each' && (
+                {which === 'each' && !onSheets && (
                   <label className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1">
                     Name each one by
                     <select value={by} onChange={(e) => setBy(e.target.value)} className="rounded-md border border-divider bg-surface px-2 py-1">
@@ -258,6 +293,18 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, s
               </>
             )}
           </div>
+        )}
+        {large && (
+          <p role="status" className="rounded-md bg-sunken px-3 py-2 text-sm">
+            The pages are too large for this now. Cancel, choose the size of a label or a card under Paper in Settings, and come back.
+          </p>
+        )}
+        {onSheets && !large && (
+          <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+            <span className="font-semibold">Start at label number</span>
+            <input type="number" min={1} value={start} onChange={(e) => setStart(e.target.value)} className="w-20 rounded-md border border-divider bg-surface px-2 py-1" />
+            <span className="basis-full text-muted">For a sheet that some have come off already. Count along each row from the top left.</span>
+          </label>
         )}
         {findings > 0 && onCheck && (
           <p className="flex flex-wrap items-baseline gap-x-2 rounded-md bg-sunken px-3 py-2 text-sm">

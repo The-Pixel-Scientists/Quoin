@@ -31,12 +31,16 @@ or a certificate for each name.
 
 The writing shows the name of each column. The pages show the copy for the
 first row, and the buttons above them go to the others. A cell with nothing in
-it leaves nothing.
+it leaves nothing, and a line with nothing else on it goes too, so an address without a
+second line has no gap in it.
 
 To make the copies, choose **Export** and **PDF**. You can have a PDF for each
 row, in a new folder and each named by a column, or all of them in one PDF to print. That one has
 no tags for screen readers, so send people a PDF of their own. The other
 formats export the copy on the pages.
+
+For address labels, name badges or place cards, choose **Labels or cards on sheets**
+instead: see [Labels, name badges and cards](exporting.md#labels-name-badges-and-cards).
 
 Without Quoin, `typst compile main.typ --input row=2` makes the second.
 

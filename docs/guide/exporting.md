@@ -30,6 +30,7 @@ way is turned to fit, and a larger one is made smaller.
 | --- | --- |
 | Send it for reading, or print it yourself | PDF |
 | Print it yourself as a booklet, such as an order of service | Booklet to print and fold |
+| Make address labels, name badges or place cards | Labels or cards on sheets |
 | Have it printed and cut by a print shop | PDF for a print shop |
 | Meet an accessibility requirement | PDF/UA-1 |
 | Deposit it in an archive or repository | PDF/A-2b, unless they ask for another |
@@ -56,6 +57,29 @@ sheets are folded.
 Each sheet holds four pages. When yours do not come to a multiple of four, the last ones
 are blank, so a picture for the back cover goes on the last page of the four. Print one
 copy first, as some printers turn the paper the other way.
+
+## Labels, name badges and cards
+
+1. Start a new document. Under **Settings**, choose the size of a label or a card in
+   the **Paper** list. The packet of labels says how large they are and how many there
+   are to a sheet.
+2. Write one label, or one on each page.
+3. Export **Labels or cards on sheets**. One page fills the sheet with copies of
+   itself. More go on one after another, along each row.
+4. Print the PDF at 100% or "actual size". Many print windows make pages a little
+   smaller to fit, and then the words drift off the labels further down. Try it on plain
+   paper first and hold it against a sheet of labels to the light.
+
+For an address on each label, take the name and the address from a spreadsheet: see
+[A letter or certificate for each person](data.md#a-letter-or-certificate-for-each-person).
+There is then one label for each row.
+
+When some labels have come off a sheet already, say which one to start at. Count along
+each row from the top left.
+
+Sizes that labels are sold in go where they are on the sheet. Cards and any other size
+go edge to edge in the middle of a sheet of A4, with short lines in the margin to cut
+along where there is room for them. US sizes go on US Letter.
 
 ## For a print shop
 

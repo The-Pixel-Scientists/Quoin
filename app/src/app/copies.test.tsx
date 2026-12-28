@@ -132,6 +132,14 @@ it('exports a PDF for each row, one with them all, or the one on the pages', asy
   // A Word document is the one on the pages.
   await user.click(screen.getByRole('radio', { name: /^Word document/ }));
   expect(screen.queryByRole('radio', { name: /in one PDF/ })).toBeNull();
+  // A label for each row, or one all over the sheet (issue #450).
+  await user.click(screen.getByRole('radio', { name: /^Labels or cards on sheets/ }));
+  await user.click(screen.getByRole('radio', { name: 'A label or card for each of the 3 rows in people.csv' }));
+  await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+  expect(chosen()).toEqual({ kind: 'labels', first: 1, copies: { by: null } });
+  await user.click(screen.getByRole('radio', { name: 'The one on the pages, all over the sheet' }));
+  await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+  expect(chosen()).toEqual({ kind: 'labels', first: 1 });
   unmount();
 
   render(<ExportDialog open onClose={() => {}} onChoose={onChoose} copies={async () => ({ ...people, count: 0, problem: 'people.csv has no rows yet.' })} />);

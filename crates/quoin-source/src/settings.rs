@@ -361,6 +361,7 @@ impl Document {
                 .collect(),
             ..DocSettings::default()
         };
+        let mut size = [None, None];
         for rule in self.top_rules() {
             for (name, _, value) in &rule.named {
                 let raw = &s[value.clone()];
@@ -369,6 +370,8 @@ impl Document {
                     ("document", "title") => (&mut d.title, text),
                     ("document", "author") => (&mut d.author, text),
                     ("page", "paper") => (&mut d.paper, text),
+                    ("page", "width") => (&mut size[0], Some(raw.to_string())),
+                    ("page", "height") => (&mut size[1], Some(raw.to_string())),
                     ("page", "margin") => (&mut d.margin, Some(raw.to_string())),
                     // One further down turns the pages from there on.
                     ("page", "flipped") if rule.leading => (&mut d.flipped, Some(raw.to_string())),
@@ -404,6 +407,9 @@ impl Document {
                     *slot.0 = slot.1;
                 }
             }
+        }
+        if let [Some(width), Some(height)] = size {
+            d.paper = Some(format!("({width}, {height})"));
         }
         d
     }
@@ -447,10 +453,38 @@ impl Document {
         if (func, name) == ("page", "columns") {
             return self.set_columns(value);
         }
+        if (func, name) == PAPER {
+            return self.set_paper(value);
+        }
         // Headings that change their numbers part way are an appendix.
         let whole = matches!(func, "heading" | HEADING_TEXT | "par" | "par.line")
             || matches!(name, "font" | "flipped");
         self.argument_patch(func, name, value, whole)
+    }
+
+    /// Patch to have the pages be of a known paper, or `(width, height)` as
+    /// those of a label are (#450).
+    fn set_paper(&self, value: Option<&str>) -> Result<Patch, EditError> {
+        let size = value.filter(|v| v.starts_with('('));
+        let size = size.map(|v| sides(v).ok_or(EditError::BreaksSyntax));
+        let size = size.transpose()?;
+        let [paper, width, height] = match size {
+            Some([width, height]) => [None, Some(width), Some(height)],
+            None => [value, None, None],
+        };
+        let old = self.source();
+        let mut doc = Document::open(old, self.config.clone());
+        for (name, value) in [("width", width), ("height", height), ("paper", paper)] {
+            if value.is_none() && doc.argument("page", name).is_none() {
+                continue;
+            }
+            let patch = doc.argument_patch("page", name, value, false)?;
+            doc.apply_locked(&patch)?;
+        }
+        if doc.source() == old {
+            return Err(EditError::OutOfBounds);
+        }
+        Ok(self.whole_rules(doc.source()))
     }
 
     /// Patch to set or take out one argument of `#set func(..)`. With
@@ -621,6 +655,23 @@ impl Document {
             },
         }
     }
+}
+
+/// The setting that says how large the pages are.
+const PAPER: (&str, &str) = ("page", "paper");
+
+/// Across and down, of a size such as `(63.5mm, 38.1mm)`.
+fn sides(size: &str) -> Option<[&str; 2]> {
+    let inside = size.strip_prefix('(')?.strip_suffix(')')?;
+    let (width, height) = inside.split_once(',')?;
+    let sides = [width.trim(), height.trim()];
+    let length = |s: &&str| {
+        let number = ["mm", "cm", "in", "pt"]
+            .iter()
+            .find_map(|u| s.strip_suffix(u));
+        number.is_some_and(|n| n.parse::<f64>().is_ok_and(|n| n > 0.0))
+    };
+    sides.iter().all(length).then_some(sides)
 }
 
 /// Has a table in a figure go on over the pages when it is more than half

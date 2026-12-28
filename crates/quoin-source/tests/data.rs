@@ -296,3 +296,36 @@ fn what_each_copy_takes_from_its_row_is_written_and_read_back() {
     assert_eq!(import(&both, true), None);
     assert_eq!(import(&both, false), None);
 }
+
+#[test]
+fn a_document_with_copies_closes_empty_lines() {
+    // #451. The rule goes under the import, whatever comes after it.
+    let with = |text: &str| {
+        let mut doc = open(text);
+        for patch in [doc.import_data(true), None] {
+            if let Some(patch) = patch.or_else(|| doc.close_empty_lines()) {
+                doc.apply_locked(&patch).unwrap();
+            }
+        }
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        assert_eq!(doc.close_empty_lines(), None, "{}", doc.source());
+        doc.source().to_string()
+    };
+    for (was, after) in [
+        ("Dear\n", "\n#show par: data-lines\n\nDear\n"),
+        (
+            "#set page(paper: \"a4\")\n\nDear\n",
+            "\n#show par: data-lines\n#set page(paper: \"a4\")\n\nDear\n",
+        ),
+        ("", "\n#show par: data-lines\n\n"),
+    ] {
+        let now = with(was);
+        assert!(
+            now.starts_with("#import \"/quoin-data.typ\": ")
+                && now.ends_with(&format!("data-each, data-lines{after}")),
+            "{now}"
+        );
+    }
+    // Nothing without the import.
+    assert_eq!(open("Dear\n").close_empty_lines(), None);
+}

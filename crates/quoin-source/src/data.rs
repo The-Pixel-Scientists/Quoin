@@ -30,6 +30,11 @@ pub const DATA_FUNCTIONS: &[&str] = &["data-value", "data-table", "data-chart"];
 /// It came later, so a document has it only once it is used.
 pub const EACH_FUNCTION: &str = "data-each";
 
+/// The one that takes out a line whose cells are all empty (#451), and the
+/// rule that has it do so.
+pub const LINES_FUNCTION: &str = "data-lines";
+const LINES_RULE: &str = "#show par: data-lines";
+
 /// The kinds of chart `data-chart` draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -598,9 +603,34 @@ impl Document {
         let functions: Vec<&str> = DATA_FUNCTIONS
             .iter()
             .copied()
-            .chain(each.then_some(EACH_FUNCTION))
+            .chain(
+                each.then_some([EACH_FUNCTION, LINES_FUNCTION])
+                    .into_iter()
+                    .flatten(),
+            )
             .collect();
         self.import_names(DATA_FILE, &functions)
+    }
+
+    /// Patch that has no gap where a line has only empty cells on it, or
+    /// nothing where the document says so already, or cannot. The import has
+    /// to be there. Apply it with [`Document::apply_locked`].
+    pub fn close_empty_lines(&self) -> Option<Patch> {
+        let text = self.source();
+        if text.contains(LINES_RULE) {
+            return None;
+        }
+        let root = LinkedNode::new(self.src.root());
+        let import = root.children().find(|n| {
+            n.kind() == SyntaxKind::ModuleImport && text[n.range()].contains(LINES_FUNCTION)
+        })?;
+        let end = import.range().end;
+        let block = self.blocks.iter().find(|b| b.range.contains(&(end - 1)))?;
+        let (before, after) = text[block.range.clone()].split_at(end - block.range.start);
+        Some(Patch {
+            range: block.range.clone(),
+            text: format!("{before}\n{LINES_RULE}{after}"),
+        })
     }
 
     /// Patch to import `functions` from `file` at the top of the document's

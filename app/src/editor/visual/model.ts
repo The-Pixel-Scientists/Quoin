@@ -2170,10 +2170,11 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     });
     pos = end + 1;
   }
-  if (nodes.length === 0) {
-    nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: 0, to: 0 }));
+  // With nothing in it, or nothing but settings, there is still a line to write on.
+  if (nodes.every((n) => n.attrs['setting'] || n.attrs['comment'])) {
     const end = bytes(view.source);
-    blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true, blank: { start: end, end }, keep: true });
+    nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: end, to: end }));
+    blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: end, end }, empty: end, runs: [], editable: true, blank: { start: end, end }, keep: true });
   }
   placed.set(view, pictures);
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures, slots: view.slots ?? [], headingSides: view.settings?.headingSides ?? {} };

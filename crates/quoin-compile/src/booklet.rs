@@ -33,14 +33,7 @@ pub(crate) fn folded(document: &PagedDocument) -> PagedDocument {
                 put(&mut frame, page, on_right);
             }
         }
-        Page {
-            frame,
-            bleed: Default::default(),
-            fill: Default::default(),
-            numbering: None,
-            supplement: Default::default(),
-            number: 0,
-        }
+        sheet_of(frame)
     });
     PagedDocument::new(sides.collect(), document.info().clone())
 }
@@ -90,6 +83,14 @@ fn put(sheet: &mut Frame, page: &Page, on_right: bool) {
         (false, false) => spare,
         (true, false) => half.x,
     };
+    let at = Point::new(x, (half.y - height) / 2.0);
+    sheet.push(at, whole(page, scale));
+}
+
+/// `page` as a thing on a larger one, with its colour behind it and nothing
+/// that goes past its edges.
+pub(crate) fn whole(page: &Page, scale: f64) -> FrameItem {
+    let size = page.frame.size();
     let mut whole = Frame::hard(size);
     if let Some(fill) = page.fill_or_transparent() {
         let paper = Geometry::Rect(size).filled(fill);
@@ -99,13 +100,23 @@ fn put(sheet: &mut Frame, page: &Page, on_right: bool) {
         );
     }
     whole.push_frame(Point::zero(), page.frame.clone());
-    let group = GroupItem {
+    FrameItem::Group(GroupItem {
         transform: Transform::scale(Ratio::new(scale), Ratio::new(scale)),
         clip: Some(Curve::rect(size)),
         ..GroupItem::new(whole)
-    };
-    let at = Point::new(x, (half.y - height) / 2.0);
-    sheet.push(at, FrameItem::Group(group));
+    })
+}
+
+/// A sheet of paper with `frame` on it.
+pub(crate) fn sheet_of(frame: Frame) -> Page {
+    Page {
+        frame,
+        bleed: Default::default(),
+        fill: Default::default(),
+        numbering: None,
+        supplement: Default::default(),
+        number: 0,
+    }
 }
 
 /// The PDF `file`, asking for both sides of the paper, turned over the short
