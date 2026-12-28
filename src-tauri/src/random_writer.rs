@@ -7,8 +7,8 @@ use std::ops::Range;
 
 use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{
-    Arg, CellBlock, CellsChange, Config, Document, Inline, Lines, NextPage, Place, Restart,
-    RowChange, Shades, TOGETHER, TableChange as Table,
+    Arg, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines, NextPage, Place,
+    Restart, RowChange, Shades, TOGETHER, TableChange as Table,
 };
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -366,8 +366,15 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
             CellsChange::Clear,
             CellsChange::DeleteRows,
             CellsChange::DeleteColumns,
+            CellsChange::RowsAbove,
+            CellsChange::RowsBelow,
+            CellsChange::ColumnsBefore,
+            CellsChange::ColumnsAfter,
         ]);
-        let keeps = matches!(change, CellsChange::Merge | CellsChange::AlignCentre);
+        let keeps = !matches!(
+            change,
+            CellsChange::Clear | CellsChange::DeleteRows | CellsChange::DeleteColumns
+        );
         let edit = Edit::ChangeCells {
             from,
             to,
@@ -375,6 +382,15 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
             change,
         };
         return (edit, keeps);
+    }
+    if dice.upto(8) == 0 {
+        let words = |row| CellWords {
+            row,
+            column,
+            text: dice.of(&["£37.50", "#1_000*", "[2]"]).to_string(),
+        };
+        let cells = [row, row + 1].map(words).to_vec();
+        return (Edit::WriteCells { from, to, cells }, false);
     }
     if dice.upto(6) == 0 {
         let lines = Some(*dice.of(&[Lines::All, Lines::Across, Lines::Document]));

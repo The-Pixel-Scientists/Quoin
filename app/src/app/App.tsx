@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { LicencesDialog } from '../shell/LicencesDialog.tsx';
+import { RenameDialog } from '../shell/RenameDialog.tsx';
 import { UpdateDialog, useUpdateNotice } from '../shell/updates.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
@@ -56,7 +57,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, setPrefs, unsaved, findings, pages, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, rename, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, setPrefs, unsaved, findings, pages, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -144,6 +145,7 @@ function Window() {
   const writingTools = useRef<Command[]>([]);
   const [shortcuts, setShortcuts] = useState(false);
   const [licences, setLicences] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [updating, setUpdating] = useState(false);
   useUpdateNotice(() => setUpdating(true));
   const [preferences, setPreferences] = useState(false);
@@ -336,6 +338,12 @@ function Window() {
     else if (pages.length === 0) say('There are no pages to print yet.', 'neutral');
     else setPrinting([...pages]);
   }, [drawnPages, say]);
+  const askName = useCallback(() => {
+    if (doc) setRenaming(true);
+  }, [doc]);
+  const showFolder = useCallback(() => {
+    if (doc) void backend.showFolder?.().catch(failed);
+  }, [backend, doc, failed]);
   const exportAsPdf = useCallback(() => {
     if (doc) setExporting(true);
   }, [doc]);
@@ -389,6 +397,8 @@ function Window() {
         else if (action === 'find') find();
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'licences') setLicences(true);
+        else if (action === 'rename') askName();
+        else if (action === 'show-folder') showFolder();
         else if (action === 'updates') setUpdating(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
@@ -427,7 +437,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, zoomBack, changedOnDisk, toggle]);
+  }, [desktop, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, zoomBack, changedOnDisk, toggle, askName, showFolder]);
 
   /** Shows a panel where it last sat, if it is hidden. */
   const showPanel = useCallback(
@@ -598,12 +608,14 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare diff redline tracked changes changed different', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare two documents diff redline tracked changes changed different recover restore earlier', run: toggleVersions },
         );
       }
       if (desktop) {
         all.push(
-          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate rename another name', run: saveCopy },
+          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate another name', run: saveCopy },
+          { id: 'rename', group: 'Actions', title: 'Rename the document…', icon: 'save', words: 'another name file folder call title change', run: askName },
+          { id: 'show-folder', group: 'Actions', title: 'Open the document’s folder', icon: 'open', words: 'show in explorer finder files where is it saved location path reveal find on disk', run: showFolder },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
@@ -618,12 +630,12 @@ function Window() {
       const comments = workspace.layout.comments !== 'hidden' && !leavePages;
       all.push({ id: 'panel-comments', group: 'Actions', title: comments ? 'Hide the comments' : 'Show the comments', icon: 'text', words: 'panel remarks notes review feedback replies', run: toggleComments });
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
-      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the pages' : 'Show the pages', icon: 'page', words: 'page preview print layout', run: () => toggle('preview') });
+      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the pages' : 'Show the pages', icon: 'page', words: 'page preview print layout split screen side by side', run: () => toggle('preview') });
     }
     if (doc) {
       all.push(
-        { id: 'zoom-in', group: 'Actions', title: 'Zoom in', icon: 'page', words: 'bigger larger letters text magnify low sight', run: () => zoomBy(1) },
-        { id: 'zoom-out', group: 'Actions', title: 'Zoom out', icon: 'page', words: 'smaller letters text', run: () => zoomBy(-1) },
+        { id: 'zoom-in', group: 'Actions', title: 'Zoom in', icon: 'page', words: 'bigger larger magnify low sight', run: () => zoomBy(1) },
+        { id: 'zoom-out', group: 'Actions', title: 'Zoom out', icon: 'page', words: 'smaller', run: () => zoomBy(-1) },
         { id: 'zoom-reset', group: 'Actions', title: preview ? 'Fit the page to the pane' : 'The writing at its usual size', icon: 'page', words: 'zoom reset width 100% normal', run: zoomBack },
       );
     }
@@ -671,7 +683,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, askName, showFolder, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
 
   return (
     <>
@@ -687,6 +699,7 @@ function Window() {
       <CommandPalette tools={writingTools} open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <LicencesDialog open={licences} onClose={() => setLicences(false)} />
+      <RenameDialog open={renaming && doc !== null} name={doc?.name ?? ''} rename={rename} onClose={() => setRenaming(false)} />
       <UpdateDialog open={updating} onClose={() => setUpdating(false)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
       <StarterDialog

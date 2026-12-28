@@ -25,11 +25,25 @@ pub enum CellsChange {
     Clear,
     /// Makes one cell of them, with the words of all.
     Merge,
+    /// Adds as many rows as the block has, above it or under it, and columns
+    /// the same way.
+    RowsAbove,
+    RowsBelow,
+    ColumnsBefore,
+    ColumnsAfter,
     DeleteRows,
     DeleteColumns,
     AlignLeft,
     AlignCentre,
     AlignRight,
+}
+
+/// New words for one cell of a table, by where it begins.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CellWords {
+    pub row: usize,
+    pub column: usize,
+    pub text: String,
 }
 
 impl Block {
@@ -102,19 +116,20 @@ impl Document {
         if top > bottom || left > right || right >= shape.columns {
             return Err(EditError::OutOfBounds);
         }
-        let every = |rows: usize, column: usize, change: TableChange| {
-            self.each_in_turn(&call, (0..rows).map(|_| (top, column, change)))
+        let (deep, wide) = (bottom - top + 1, right - left + 1);
+        let every = |times: usize, row: usize, column: usize, change: TableChange| {
+            let (patch, caret) =
+                self.each_in_turn(&call, (0..times).map(|_| (row, column, change)))?;
+            Ok((patch, Some(caret)))
         };
         match change {
             C::Clear | C::Merge => {}
-            C::DeleteRows => {
-                let (patch, caret) = every(bottom - top + 1, left, TableChange::DeleteRow)?;
-                return Ok((patch, Some(caret)));
-            }
-            C::DeleteColumns => {
-                let (patch, caret) = every(right - left + 1, left, TableChange::DeleteColumn)?;
-                return Ok((patch, Some(caret)));
-            }
+            C::RowsAbove => return every(deep, top, left, TableChange::RowAbove),
+            C::RowsBelow => return every(deep, bottom, left, TableChange::RowBelow),
+            C::ColumnsBefore => return every(wide, top, left, TableChange::ColumnBefore),
+            C::ColumnsAfter => return every(wide, top, right, TableChange::ColumnAfter),
+            C::DeleteRows => return every(deep, top, left, TableChange::DeleteRow),
+            C::DeleteColumns => return every(wide, top, left, TableChange::DeleteColumn),
             C::AlignLeft | C::AlignCentre | C::AlignRight => {
                 let side = match change {
                     C::AlignLeft => TableChange::AlignLeft,
@@ -151,7 +166,7 @@ impl Document {
             let cell = shape.cell(n, i).ok_or(EditError::OutOfBounds)?;
             words = joined(&words, &inside(cell)?);
         }
-        let (rows, columns) = (bottom - top + 1, right - left + 1);
+        let (rows, columns) = (deep, wide);
         let part = draft.part(n);
         part[first].rows = rows;
         part[first].columns = columns;
@@ -164,6 +179,32 @@ impl Document {
         draft.after = true;
         let (patch, caret) = self.write_table(&shape, &draft)?;
         Ok((patch, Some(caret.unwrap_or(call.start))))
+    }
+
+    /// Patch to have cells of the table at `call` say something else, all in
+    /// one go.
+    pub fn write_cells(&self, call: Range<usize>, all: &[CellWords]) -> Result<Patch, EditError> {
+        if let Some(inside) = self.cells_inside(&call)? {
+            let call = call.start..call.start + 1;
+            let patch = inside.write_cells(call, all)?;
+            return Ok(self.as_patch_here(&inside, (patch, 0))?.0);
+        }
+        let shape = self.table_shape(&call)?;
+        let mut draft = Draft::of(&shape, (1, 0, 0));
+        for CellWords { row, column, text } in all {
+            let block = Block {
+                rows: [*row; 2],
+                columns: [*column; 2],
+            };
+            let cells = shape.cells_of(&block)?;
+            let &(n, i, _) = cells.first().ok_or(EditError::OutOfBounds)?;
+            let cell = shape.cell(n, i).ok_or(EditError::OutOfBounds)?;
+            // Only words: a cell that is code of its own stays as it is.
+            inside(cell)?;
+            let body = format!("[{}]", crate::escape_markup(text));
+            draft.part(n)[i].text = Some(cell.written(&shape.name, cell.columns, cell.rows, &body));
+        }
+        Ok(self.write_table(&shape, &draft)?.0)
     }
 
     /// Patch to put `mark` on all the words in `block`, or to take it off

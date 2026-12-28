@@ -2,7 +2,7 @@
 
 import { expect, it } from 'vitest';
 
-import { sumOf } from './sums.ts';
+import { productsOf, sumOf } from './sums.ts';
 
 const sum = (cells: string[], language = 'en-GB') => {
   const made = sumOf(cells, language);
@@ -44,4 +44,38 @@ it('says what it could not add', () => {
   expect(sum(['Boat', 'Trips'])).toContain('no numbers');
   // A date, a time and a number that is not whole are none.
   expect(sum(['14.03.2026', '10:30', '1,35,'])).toContain('no numbers');
+});
+
+it('finds the average (#466)', () => {
+  const average = (cells: string[]) => {
+    const made = sumOf(cells, 'en-GB', true);
+    return 'refused' in made ? made.refused : made.text;
+  };
+  expect(average(['Marks', '4', '5', '4'])).toBe('4.3');
+  expect(average(['450', '900'])).toBe('675');
+  expect(average(['£10', '£15'])).toBe('£12.50');
+  expect(average(['£10', '£10', '£10.01'])).toBe('£10.00');
+  expect(average(['-1', '-2'])).toBe('-1.5');
+  expect(average(['£10', '€20'])).toContain('have no average');
+});
+
+it('multiplies each row (#466)', () => {
+  const times = (a: string, b: string, language = 'en-GB') => productsOf([[a, b]], language)[0];
+  expect(times('3', '£12.50')).toBe('£37.50');
+  expect(times('£1,250.00', '12')).toBe('£15,000.00');
+  expect(times('2', '£12')).toBe('£24');
+  expect(times('1.2', '£12')).toBe('£14.40');
+  expect(times('0.333', '£10.00')).toBe('£3.33');
+  expect(times('20%', '£450')).toBe('£90');
+  expect(times('17.5%', '£99.99')).toBe('£17.50');
+  expect(times('3 hours', '€20')).toBe('€60');
+  expect(times('2,5', '10,00 €', 'de')).toBe('25,00 €');
+  expect(times('2.5', '1.5')).toBe('3.75');
+  expect(times('2.5', '4')).toBe('10');
+  expect(times('-2', '£5')).toBe('-£10');
+  expect(times('Total', '£5')).toBeNull();
+  expect(times('', '£5')).toBeNull();
+  expect(times('£2', '£5')).toBeNull();
+  // One row can say what the signs of all of them are.
+  expect(productsOf([['2', '1.350,00 €'], ['3', '1.500 €']], 'en-GB')).toEqual(['2.700,00 €', '4.500 €']);
 });

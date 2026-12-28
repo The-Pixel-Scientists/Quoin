@@ -23,6 +23,7 @@ pub mod made;
 mod menu;
 pub mod packages;
 mod parcel;
+mod place;
 pub mod presets;
 pub mod print;
 mod prompts;
@@ -138,6 +139,8 @@ pub fn run() {
             document::save_document_as,
             document::document_files,
             document::remove_kept,
+            place::rename_document,
+            place::show_folder,
             document::document_presets,
             document::bibliography,
             document::citation_needs,

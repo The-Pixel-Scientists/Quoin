@@ -103,7 +103,7 @@ pub use running::{Frame, Running, Side};
 pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
-pub use table::{CellBlock, CellsChange, Lines, Shades, TableChange};
+pub use table::{CellBlock, CellWords, CellsChange, Lines, Shades, TableChange};
 mod unnumbered;
 mod view;
 mod wide;

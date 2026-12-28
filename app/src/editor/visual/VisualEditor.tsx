@@ -20,7 +20,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { cellAround, cellBeside, CellsSelection, leaving, saidBeside } from './cells.ts';
+import { cellAround, cellBeside, CellsSelection, columnOf, leaving, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
 import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
@@ -37,7 +37,7 @@ import { written as columnsOf } from './columns.ts';
 import { fitGaps } from './gaps.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
-import { sumOf } from './sums.ts';
+import { givesWay, productsOf, sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
 import { dragCorner } from './pictureDrag.ts';
@@ -180,8 +180,10 @@ export interface VisualEditorHandle {
   type: (text: string) => void;
   /** Selects all of the rows, or of the columns, of what is selected in a table, or the whole table. */
   selectCells: (what: 'rows' | 'columns' | 'table') => void;
-  /** Writes the sum of the numbers above the cell the cursor is in, or before it, and answers what it is of (issue #426). Null if there is none. */
-  addUp: (language: string) => Promise<Sum | null>;
+  /** Writes the sum of the numbers above the cell the cursor is in, or before it, or their average, and answers what it is of (issue #426). Null if there is none. */
+  addUp: (language: string, average?: boolean) => Promise<Sum | null>;
+  /** Multiplies the two columns before the one the cursor is in, and answers for how many rows (issue #466). */
+  multiply: (language: string) => Promise<number>;
   /** Starts a new line in the same paragraph, as Shift+Enter does. */
   breakLine: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
@@ -2533,15 +2535,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (cells) view.dispatch(view.state.tr.setSelection(cells));
         view?.focus();
       },
-      addUp: async (language) => {
+      addUp: async (language, average = false) => {
         let made: Sum | null = null;
         const why = await run((bb, state) => {
           const { $from } = state.selection;
           const at = cellAround($from);
           if (at === null) return [];
           const { above, before } = saidBeside(state.doc, at);
-          const up = sumOf(above, language);
-          const sum = 'refused' in up && !up.unlike ? sumOf(before, language) : up;
+          const up = sumOf(above, language, average);
+          const sum = 'refused' in up && !up.unlike ? sumOf(before, language, average) : up;
           const cell = toSourceRange(bb, $from.start(), $from.end());
           if ('refused' in sum || !cell) {
             latest.current.onRefused('refused' in sum ? sum.refused : 'The sum cannot go in this cell.');
@@ -2552,6 +2554,26 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         });
         pm.current?.focus();
         return why === null ? made : null;
+      },
+      multiply: async (language) => {
+        let rows = 0;
+        const why = await run((_, state) => {
+          const at = cellAround(state.selection.$from);
+          if (at === null) return [];
+          const { table, column, rows: all } = columnOf(state.doc, at);
+          const open = all.filter((r) => givesWay(r.said));
+          const made = productsOf(
+            open.map((r) => r.before),
+            language,
+          );
+          const cells = open.flatMap(({ row }, n) => (made[n] == null ? [] : [{ row, column, text: made[n] }]));
+          rows = cells.length;
+          if (rows > 0) return [{ op: 'writeCells', from: table.attrs['from'] as number, to: table.attrs['to'] as number, cells }];
+          latest.current.onRefused('Nothing to multiply: no row has a number in each of the two columns before this one, with room here for the answer.');
+          return [];
+        });
+        pm.current?.focus();
+        return why === null ? rows : 0;
       },
       breakLine: () => void run(newLine),
       makePlain: () => {

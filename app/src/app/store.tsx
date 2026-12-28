@@ -139,6 +139,8 @@ interface Store {
   stopped: Stopped | null;
   answerStopped: (answer: Answer) => void;
   saveAsAt: (path: string) => Promise<void>;
+  /** Gives the document another name, once all of it is saved. Answers why it did not, or null. */
+  rename: (name: string) => Promise<string | null>;
   /** Answers whether it could be opened. */
   openFile: (file: string) => Promise<boolean>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -685,23 +687,24 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, doc, file, show, openFile, writeAll, say],
   );
 
-  /** Goes on with the document where it is now, with what is not saved yet. */
-  const goOnAt = useCallback(
-    async (path: string) => {
+  /** Goes on with the same document where `there` says it is now, with what is not saved yet. */
+  const goOn = useCallback(
+    async (there: (held: [string, Held][]) => Promise<DocumentInfo>) => {
       setChanging(true);
       try {
         await queue.current;
         const held = [...texts.current];
         const shown = shownFile.current;
-        const info = await backend.findAgain!(path, Object.fromEntries(held.flatMap(([f, t]) => (t.disk === undefined ? [] : [[f, t.disk]]))));
+        const info = await there(held);
         await show(info, held.filter(([, t]) => !t.saved));
         if (shown && shown !== info.main && (texts.current.has(shown) || info.files.includes(shown))) await openFile(shown);
       } finally {
         setChanging(false);
       }
     },
-    [backend, show, openFile],
+    [show, openFile],
   );
+  const goOnAt = useCallback((path: string) => goOn((held) => backend.findAgain!(path, Object.fromEntries(held.flatMap(([f, t]) => (t.disk === undefined ? [] : [[f, t.disk]]))))), [backend, goOn]);
 
   const [differing, setDiffering] = useState<string | null>(null);
   const save = useCallback(async (quiet = false) => {
@@ -764,6 +767,20 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }
     }
   }, [backend, chapters, doc, prefs.mode, writeAll, ask, saveAsAt, goOnAt, say, settle]);
+
+  const rename = useCallback(
+    async (name: string) => {
+      if (!(await save(true))) return 'It has changes that are not saved yet. Save it first.';
+      try {
+        await goOn(() => backend.rename!(name));
+        say(`The document is called ${name} now.`, 'success');
+        return null;
+      } catch (e) {
+        return message(e);
+      }
+    },
+    [backend, goOn, save, say],
+  );
 
   const remarks = useCallback(async () => remarksOf(readComments(await sidecar(backend)).threads, textOf), [backend, textOf]);
   const readReviewed = useCallback(async (path: string) => {
@@ -942,8 +959,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, rename, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, rename, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

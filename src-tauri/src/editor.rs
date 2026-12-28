@@ -11,11 +11,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Case, CellBlock, CellsChange, Colour, Config, Counted,
-    Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse, Frame,
-    FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
-    PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades, Side, Slot,
-    Stands, Styles, TableChange, Take, Target,
+    Across, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour, Config,
+    Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse,
+    Frame, FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note,
+    Patch, PhraseError, PictureLook, Place, Restart, RowChange, Running, Section, Shades, Side,
+    Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -430,6 +430,13 @@ pub enum Edit {
         to: usize,
         block: CellBlock,
         colour: Option<[u8; 3]>,
+    },
+    /// Has cells of the table at `from..to` say something else, such as what
+    /// was worked out for each row (issue #466).
+    WriteCells {
+        from: usize,
+        to: usize,
+        cells: Vec<CellWords>,
     },
     /// Replaces the locked piece at exactly `from..to` with `text`: the
     /// locked-block drawer's edit.
@@ -2187,6 +2194,7 @@ impl EditorDoc {
                 block,
                 colour,
             } => d.fill_behind(range(*from, *to), *block, *colour),
+            Edit::WriteCells { from, to, cells } => d.write_cells(range(*from, *to), cells),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
             Edit::InsertPicture {
                 at,
@@ -2547,6 +2555,7 @@ impl EditorDoc {
                 | Edit::ChangeTable { .. }
                 | Edit::SetTableLook { .. }
                 | Edit::FillCells { .. }
+                | Edit::WriteCells { .. }
                 | Edit::PutBeside { .. }
                 | Edit::ChangeRow { .. }
                 | Edit::AddCaption { .. }

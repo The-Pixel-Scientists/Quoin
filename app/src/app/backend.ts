@@ -435,6 +435,10 @@ export interface Backend {
   saveAs(path: string, held: Record<string, string>): Promise<DocumentInfo>;
   /** Opens the document where it has been moved to. `seen` is the text its files had when they were last read, to know it by. */
   findAgain?(path: string, seen: Record<string, string>): Promise<DocumentInfo>;
+  /** Gives the document's folder another name, and opens it there (issue #465). */
+  rename?(name: string): Promise<DocumentInfo>;
+  /** Shows the document's folder in the computer's own program for it. */
+  showFolder?(): Promise<void>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
   /** The same, or null when there is no such file. */
@@ -621,6 +625,8 @@ export const desktopBackend: Backend = {
       : call('import_dropped', new Uint8Array(await source.arrayBuffer()), { 'x-quoin-path': encodeURIComponent(path), 'x-quoin-name': encodeURIComponent(source.name) }),
   saveAs: (path, held) => call('save_document_as', { path, held }),
   findAgain: (path, seen) => call('find_again', { path, seen }),
+  rename: (name) => call('rename_document', { name }),
+  showFolder: () => call('show_folder'),
   files: () => call('document_files'),
   removeKept: (file) => call('remove_kept', { file }),
   read: (file) => call('read_file', { path: file }),

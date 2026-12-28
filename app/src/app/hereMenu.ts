@@ -11,7 +11,8 @@ import type { Command } from '../shell/CommandPalette.tsx';
 const WORDS = ['Comment on the words here…', 'Add a link…'];
 const LIST = ['Put the item under the one above', 'Bring the item back out'];
 const PICTURE = ['Size of the picture…', 'Crop the picture…', 'Alt text of the picture…', 'Put the picture beside the one above', 'Take the picture out of its row'];
-const TABLE = ['Add row above', 'Add row below', 'Add column before', 'Add column after'];
+/** With several cells selected, as many are added: "Add 3 rows below". */
+const TABLE = [/^Add (\d+ )?rows? above$/, /^Add (\d+ )?rows? below$/, /^Add (\d+ )?columns? before$/, /^Add (\d+ )?columns? after$/];
 
 /** Where the cursor is, or what is selected. */
 export interface Here {
@@ -29,15 +30,16 @@ export interface Here {
 export function hereMenu(commands: readonly Command[], here: Here): { lines: HereLine[]; run: (number: number) => void } {
   const done: Command[] = [];
   const item = (command: Command, label = command.title) => ({ number: done.push(command) - 1, label });
-  const named = (names: readonly string[]) => names.flatMap((name) => commands.find((c) => c.title === name && !c.later) ?? []);
+  const named = (names: readonly (string | RegExp)[]) => names.flatMap((name) => commands.find((c) => (typeof name === 'string' ? c.title === name : name.test(c.title)) && !c.later) ?? []);
   const groups: HereLine[][] = [[...(here.selected ? [{ kind: 'cut' as const }, { kind: 'copy' as const }] : []), { kind: 'paste' }]];
   const add = (some: readonly Command[], label?: (c: Command) => string) => groups.push(some.map((c) => ({ kind: 'item', ...item(c, label?.(c)) })));
   if (here.words) add(named(WORDS), (c) => (c.title !== 'Add a link…' ? c.title : here.link ? 'Change the link…' : c.title));
   add(named(PICTURE));
   add(named(LIST));
   if (here.table) {
-    add(named(TABLE));
-    const rest = commands.filter((c) => /^table\b/.test(c.words ?? '') && !TABLE.includes(c.title) && !c.later);
+    const first = named(TABLE);
+    add(first);
+    const rest = commands.filter((c) => /^table\b/.test(c.words ?? '') && !first.includes(c) && !c.later);
     if (rest.length > 0) groups.at(-1)!.push({ kind: 'more', label: 'More for the table', items: rest.map((c) => item(c)) });
   }
   const lines = groups.filter((g) => g.length > 0).flatMap((g, n): HereLine[] => (n > 0 ? [{ kind: 'rule' }, ...g] : g));

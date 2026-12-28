@@ -1,0 +1,509 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 20,
+                "start": 19
+              },
+              "source": "4",
+              "type": "value"
+            },
+            {
+              "args": [
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 41,
+                        "start": 37
+                      },
+                      "text": "Item",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 42,
+                    "start": 36
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 51,
+                        "start": 43
+                      },
+                      "text": "Quantity",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 52,
+                    "start": 42
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 58,
+                        "start": 53
+                      },
+                      "text": "Price",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 59,
+                    "start": 52
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 66,
+                        "start": 60
+                      },
+                      "text": "Amount",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 67,
+                    "start": 59
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "table.header",
+              "name": null,
+              "range": {
+                "end": 67,
+                "start": 24
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 76,
+                    "start": 72
+                  },
+                  "text": "Rope",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 77,
+                "start": 71
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 81,
+                    "start": 80
+                  },
+                  "text": "3",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 82,
+                "start": 79
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 92,
+                    "start": 85
+                  },
+                  "text": "£12.50",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 93,
+                "start": 84
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 97,
+                "start": 95
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 107,
+                    "start": 102
+                  },
+                  "text": "Paint",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 108,
+                "start": 101
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 112,
+                    "start": 111
+                  },
+                  "text": "2",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 113,
+                "start": 110
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 126,
+                    "start": 116
+                  },
+                  "text": "£1,250.00",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 127,
+                "start": 115
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 133,
+                    "start": 130
+                  },
+                  "text": "£1",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 134,
+                "start": 129
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 142,
+                    "start": 139
+                  },
+                  "text": "Oil",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 143,
+                "start": 138
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 155,
+                    "start": 146
+                  },
+                  "text": "to follow",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 156,
+                "start": 145
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 162,
+                    "start": 159
+                  },
+                  "text": "£5",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 163,
+                "start": 158
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 167,
+                "start": 165
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 176,
+                    "start": 172
+                  },
+                  "text": "Fuel",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 177,
+                "start": 171
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 182,
+                    "start": 180
+                  },
+                  "text": "10",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 183,
+                "start": 179
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 192,
+                    "start": 186
+                  },
+                  "text": "£2.20",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 193,
+                "start": 185
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 204,
+                    "start": 196
+                  },
+                  "text": "included",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 205,
+                "start": 195
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 215,
+                    "start": 210
+                  },
+                  "text": "Total",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 216,
+                "start": 209
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 220,
+                "start": 218
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 224,
+                "start": 222
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 228,
+                "start": 226
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 231,
+            "start": 0
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 232,
+            "start": 231
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 232,
+        "start": 0
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 1,
+    "characters": 129,
+    "words": 20
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#table(\n  columns: 4,\n  table.header[Item][Quantity][Price][Amount],\n  [Rope], [3], [£12.50], [],\n  [Paint], [2], [£1,250.00], [£1],\n  [Oil], [to follow], [£5], [],\n  [Fuel], [10], [£2.20], [included],\n  [Total], [], [], [],\n)\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

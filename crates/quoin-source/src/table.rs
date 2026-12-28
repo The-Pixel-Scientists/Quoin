@@ -10,7 +10,7 @@
 mod cells;
 mod lines;
 mod look;
-pub use cells::{Block as CellBlock, CellsChange};
+pub use cells::{Block as CellBlock, CellWords, CellsChange};
 pub use look::{Lines, Shades};
 pub(crate) use look::{SIGNING, is_known};
 

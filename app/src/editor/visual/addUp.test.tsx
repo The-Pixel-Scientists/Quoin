@@ -8,6 +8,7 @@ import { createRef } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import type { Edit, EditorView } from './model.ts';
+import invoiceView from './invoice-view.json';
 import sums from './sums-view.json';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -54,4 +55,29 @@ it('goes along the row where nothing is above, and into an empty cell', async ()
   expect(edits[0]).toMatchObject({ op: 'insertText', text: '£2,250.50' });
   // The heading above says 2024.
   expect((await addUp(1, 2)).sum).toMatchObject({ text: '£1,350.00', count: 1 });
+});
+
+it('multiplies the two columns before it in every row there is room in (#466)', async () => {
+  const invoice = invoiceView as EditorView;
+  const edits: Edit[] = [];
+  const refused = vi.fn();
+  const ref = createRef<VisualEditorHandle>();
+  render(<VisualEditor ref={ref} file="a.typ" view={invoice} send={async (e) => (edits.push(e), invoice)} onView={() => {}} onRefused={refused} />);
+  const box = screen.getByRole('textbox');
+  const stand = (row: number, column: number) =>
+    act(() => {
+      box.focus();
+      getSelection()!.collapse(box.querySelectorAll('.q-row')[row]!.querySelectorAll('.q-cell')[column]!, 0);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+  stand(5, 3);
+  let rows: number | undefined;
+  await act(async () => void (rows = await ref.current!.multiply('en-GB')));
+  expect(rows).toBe(2);
+  // Not over words, and not where there are not two numbers.
+  expect(edits).toMatchObject([{ op: 'writeCells', from: 1, cells: [{ row: 1, column: 3, text: '£37.50' }, { row: 2, column: 3, text: '£2,500.00' }] }]);
+  stand(5, 2);
+  await act(async () => void (rows = await ref.current!.multiply('en-GB')));
+  expect([rows, edits.length]).toEqual([0, 1]);
+  expect(refused.mock.calls.at(-1)?.[0]).toContain('Nothing to multiply');
 });

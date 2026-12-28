@@ -162,7 +162,8 @@ they will in the finished document.
 - To change several cells at once, drag from one to another, or hold Shift and use the
   arrows. The block between them is chosen, and the tools above the page are for all of
   it: merge or empty the cells, set their words left, centre or right, or delete their
-  rows or columns. **Bold**, colours, copy and Delete work on the block too. **Select the whole row**,
+  rows or columns. With three rows in the block you can add three more in one go.
+  **Bold**, colours, copy and Delete work on the block too. **Select the whole row**,
   **column** or **table** in Find anything picks all of it.
 - For a list in a cell, type `-` or `1.` and a space at the start of a line, or select
   the lines and choose **Bulleted item** or **Numbered item** in the menu beside
@@ -176,6 +177,10 @@ they will in the finished document.
   the numbers above**. The sum is written as they are, with the same currency sign and
   decimals, and Quoin says when a cell above is no number. Where there are none above, it adds up
   those before it in the row. It is worked out once: do it again after a change.
+  **Average of the numbers above** works the same way.
+- For an invoice or an order, put the cursor in the column for the amounts and choose
+  **Multiply the two columns before it**, under **More** in the table's tools. Every row
+  that has a quantity and a price gets its amount, and one Undo takes them all back.
 - For an agreement or minutes that people sign, press Ctrl+K and choose **Places to
   sign**. Write who signs, each on a line of their own, and tick what they fill in, such as
   a name and a date. The places stay together on one page.
@@ -467,6 +472,10 @@ right, so read that yourself.
 Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
 menu makes a copy of the whole document and opens it. To keep earlier copies to
 go back to, use [versions](versions.md).
+
+**Rename…** in the File menu gives the document another name, which is the name of its
+folder on your computer. The title on its pages stays as you wrote it. **Open the
+Document’s Folder** beside it shows where it is, to copy it or send it from there.
 
 To have it done for you, tick **Save by itself** in Preferences (Ctrl+,). Quoin then
 saves a few seconds after you stop typing, and when you leave the window or close it,

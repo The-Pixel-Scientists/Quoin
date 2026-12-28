@@ -465,6 +465,8 @@ export type Edit =
   /** Gives a table other lines or shades (issue #416). */
   | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades }
   /** Puts a colour behind the cells in `block`, or takes it off. */
+  /** New words for cells of a table, by row and column, all in one go (issue #466). */
+  | { op: 'writeCells'; from: number; to: number; cells: { row: number; column: number; text: string }[] }
   | { op: 'fillCells'; from: number; to: number; block: CellBlock; colour: [number, number, number] | null }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'assistant'; id: number }
@@ -629,7 +631,7 @@ export interface CellBlock {
 }
 
 /** What can be done to a block of cells. */
-export type CellsChange = 'clear' | 'merge' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
+export type CellsChange = 'clear' | 'merge' | 'rowsAbove' | 'rowsBelow' | 'columnsBefore' | 'columnsAfter' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
 
 /** What the words in a block of cells are to look like. */
 export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'plain' };
