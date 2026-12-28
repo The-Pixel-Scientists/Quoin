@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Highlighted, struck through and coloured words in every export (#281), and
-//! larger and smaller ones (#475).
+//! larger and smaller ones (#475), and those of another language (#497).
 
 use std::io::{Cursor, Read};
 
@@ -184,4 +184,38 @@ fn lists_have_the_sign_of_the_settings() {
     );
     let usual = from("- One\n", &ExportFormat::Html, None);
     assert!(!usual.contains("list-style-type:"), "{usual}");
+}
+
+#[test]
+fn words_of_another_language_say_so_in_every_export() {
+    let text = "#set text(lang: \"en\", region: \"GB\")\n\nThe #text(lang: \"cy\")[hiraeth _am_ adref] of it, a #text(lang: \"fr\")[#text(fill: rgb(\"#b00020\"))[plat du #text(size: 1.5em)[jour]]] and #text(lang: \"la\")[Parus major].\n";
+    let html = from(text, &ExportFormat::Html, None);
+    for words in [
+        "The <span lang=\"cy\">hiraeth </span><em><span lang=\"cy\">am</span></em><span lang=\"cy\"> adref</span> of it",
+        "<span lang=\"fr\"><span style=\"color: #b00020\">plat du </span></span>",
+        "<span lang=\"fr\"><span style=\"color: #b00020\"><span style=\"font-size: 1.5em\">jour</span></span></span>",
+    ] {
+        assert!(html.contains(words), "{words} in {html}");
+    }
+    let word = from(text, &ExportFormat::Docx, Some("word/document.xml"));
+    for words in [
+        "<w:rPr><w:i/><w:lang w:val=\"cy-GB\"/></w:rPr><w:t xml:space=\"preserve\">am<",
+        "<w:color w:val=\"B00020\"/><w:lang w:val=\"fr-FR\"/></w:rPr><w:t xml:space=\"preserve\">plat du ",
+        "<w:lang w:val=\"la-Latn\"/></w:rPr><w:t xml:space=\"preserve\">Parus major",
+        "<w:r><w:t xml:space=\"preserve\"> of it, a ",
+    ] {
+        assert!(word.contains(words), "{words} in {word}");
+    }
+    let tex = from(text, &ExportFormat::Latex, Some("main.tex"));
+    for words in [
+        "\\usepackage[english]{babel}\n\\babelprovide[import=cy]{welsh}\n\\babelprovide[import=fr]{french}\n\\babelprovide[import=la]{latin}\n",
+        // With the space after the word in italics.
+        "The \\foreignlanguage{welsh}{hiraeth }\\emph{\\foreignlanguage{welsh}{am}} \\foreignlanguage{welsh}{adref} of",
+        "\\foreignlanguage{latin}{Parus major}.",
+    ] {
+        assert!(tex.contains(words), "{words} in {tex}");
+    }
+    let slides = from(text, &ExportFormat::Pptx, Some("ppt/slides/slide1.xml"));
+    let latin = "<a:rPr lang=\"la-Latn\"";
+    assert!(slides.contains(latin), "{slides}");
 }

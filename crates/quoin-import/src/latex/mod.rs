@@ -18,7 +18,9 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, Behind, DOTS, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
+use quoin_source::{
+    BLANK, Behind, DOTS, Language, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER,
+};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -118,6 +120,8 @@ struct Scope {
     /// whose size is the template's, such as a heading.
     size: Option<u16>,
     fixed: bool,
+    /// One that is not the document's.
+    language: Option<Language>,
     align: Align,
     /// How much further in the lines after the first of a paragraph are.
     hang: Option<f64>,
@@ -134,8 +138,12 @@ impl Scope {
             Some(size) => Inline::Marked(Mark::Size(size), vec![run]),
             None => run,
         };
-        match self.colour {
+        let run = match self.colour {
             Some(colour) => Inline::Coloured(colour, vec![run]),
+            None => run,
+        };
+        match self.language.filter(|_| !blank) {
+            Some(language) => Inline::Marked(Mark::Language(language), vec![run]),
             None => run,
         }
     }
@@ -813,6 +821,12 @@ impl Reader<'_> {
             "textcolor" => {
                 let colour = self.colour();
                 self.styled(|s| s.colour = colour);
+            }
+            "foreignlanguage" => {
+                self.input.option();
+                let name = self.input.group();
+                let language = self.spoken(&name);
+                self.styled(|s| s.language = language);
             }
             "color" => {
                 let colour = self.colour();
@@ -1709,6 +1723,14 @@ impl Reader<'_> {
         if let Some(tag) = lookup(LANGUAGES, name.trim()) {
             self.doc.language = Some(tag.into());
         }
+    }
+
+    /// The language that Babel calls `name`, where it is not the document's.
+    fn spoken(&self, name: &str) -> Option<Language> {
+        let short = |tag: &str| tag.split('-').next().unwrap_or(tag).to_owned();
+        let code = short(lookup(LANGUAGES, name.trim())?);
+        let own = self.doc.language.as_deref().map_or("en".into(), short);
+        Language::new(&code).filter(|_| code != own)
     }
 
     fn margins(&mut self, options: &[(String, String)]) {

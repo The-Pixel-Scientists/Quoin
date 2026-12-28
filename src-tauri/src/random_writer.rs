@@ -259,6 +259,17 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             };
             (vec![alike], true)
         }
+        7 if selected && dice.upto(5) == 0 => {
+            let language = dice.of(&[None, Some("cy"), Some("fr")]).map(str::to_owned);
+            (
+                vec![Edit::SayLanguage {
+                    from: at,
+                    to,
+                    language,
+                }],
+                true,
+            )
+        }
         7 if selected && dice.upto(3) == 0 => {
             let size = *dice.of(&[None, Some(65), Some(150)]);
             (vec![Edit::Resize { from: at, to, size }], true)

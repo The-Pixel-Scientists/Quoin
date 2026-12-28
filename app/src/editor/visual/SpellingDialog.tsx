@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Spelling suggestions for one word (issue #22): pick a spelling, add the
-// word to the document's own words, or leave it. Opened with F7 on a word
+// word to the document's own words, say it is in another language, or leave it. Opened with F7 on a word
 // or a right-click on an underlined one.
 
 import { useEffect, useState } from 'react';
@@ -18,10 +18,12 @@ interface Props {
   /** Replaces the word; answers why it was refused, or null. */
   replace: (from: number, to: number, text: string) => Promise<string | null>;
   addWord: (word: string) => Promise<void>;
+  /** Asks which language the word is in (issue #497). */
+  another: (from: number, to: number) => void;
   onClose: () => void;
 }
 
-export function SpellingDialog({ word, known, suggest, replace, addWord, onClose }: Props) {
+export function SpellingDialog({ word, known, suggest, replace, addWord, another, onClose }: Props) {
   const [options, setOptions] = useState<string[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -63,6 +65,7 @@ export function SpellingDialog({ word, known, suggest, replace, addWord, onClose
       actions={
         <>
           <Button onClick={onClose}>Leave it</Button>
+          {!known && word && <Button onClick={() => another(word.from, word.to)}>It is in another language…</Button>}
           {!known && <Button onClick={() => void add()}>Add to this document’s words</Button>}
         </>
       }

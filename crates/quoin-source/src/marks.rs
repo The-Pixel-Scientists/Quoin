@@ -1,6 +1,6 @@
 //! Bold, italic, underlined, lowered and raised words (#198), and
 //! highlighted, struck through and coloured ones (#281), and larger or
-//! smaller ones (#475): put on a selection, taken off all or part of what has them, or typed.
+//! smaller ones (#475), and those of another language (#497): put on a selection, taken off all or part of what has them, or typed.
 
 use std::ops::Range;
 
@@ -23,6 +23,29 @@ pub enum Dressing {
     /// Words of another size, in hundredths of that around them; `None` for
     /// the same.
     Size(Option<u16>),
+    /// Words of another language; `None` for the document's.
+    Language(Option<Language>),
+}
+
+/// The two or three letters that a language has for a code, such as `cy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Language([u8; 3]);
+
+impl Language {
+    /// The language that `code` stands for, if it could be one.
+    pub fn new(code: &str) -> Option<Self> {
+        let letters = code.as_bytes();
+        if !(2..=3).contains(&letters.len()) || !letters.iter().all(u8::is_ascii_lowercase) {
+            return None;
+        }
+        let mut own = [b' '; 3];
+        own[..letters.len()].copy_from_slice(letters);
+        Some(Language(own))
+    }
+
+    pub fn code(&self) -> &str {
+        str::from_utf8(&self.0).unwrap_or_default().trim_end()
+    }
 }
 
 /// Markup that dresses words: all of it, how it opens and how it closes.
@@ -38,7 +61,7 @@ impl Dressing {
             Dressing::Super => "super",
             Dressing::Highlight => "highlight",
             Dressing::Strike => "strike",
-            Dressing::Colour(_) | Dressing::Size(_) => "text",
+            Dressing::Colour(_) | Dressing::Size(_) | Dressing::Language(_) => "text",
         }
     }
 
@@ -56,13 +79,17 @@ impl Dressing {
         match self {
             Dressing::Colour(_) => Some("fill"),
             Dressing::Size(_) => Some("size"),
+            Dressing::Language(_) => Some("lang"),
             _ => None,
         }
     }
 
     /// Whether it only takes such a value off.
     fn takes_off(self) -> bool {
-        matches!(self, Dressing::Colour(None) | Dressing::Size(None))
+        matches!(
+            self,
+            Dressing::Colour(None) | Dressing::Size(None) | Dressing::Language(None)
+        )
     }
 
     /// Words are lowered or raised, not both.
@@ -107,6 +134,10 @@ impl Dressing {
             let open = format!("#text(size: {}em)[", f64::from(size) / 100.0);
             return (open, call_end(after));
         }
+        if let Dressing::Language(Some(language)) = self {
+            let open = format!("#text(lang: \"{}\")[", language.code());
+            return (open, call_end(after));
+        }
         match self.delim() {
             Some(d) if !tight && !inner.starts_with(' ') && !inner.ends_with(' ') => {
                 (d.to_string(), d.to_string())
@@ -117,7 +148,7 @@ impl Dressing {
 }
 
 /// What the one thing is that `args`, those of a call to `text`, give its
-/// words: a colour or a size. `None` for another, or for more.
+/// words: a colour, a size or a language. `None` for another, or for more.
 pub(crate) fn only_gives(args: &SyntaxNode) -> Option<&'static str> {
     let args = args.cast::<ast::Args>()?;
     let mut gives = None;
@@ -136,7 +167,7 @@ pub(crate) fn only_gives(args: &SyntaxNode) -> Option<&'static str> {
 }
 
 /// What Quoin has a call to `text` give words, one in each call.
-pub(crate) const GIVEN: [&str; 2] = ["fill", "size"];
+pub(crate) const GIVEN: [&str; 3] = ["fill", "size", "lang"];
 
 /// Whether `open` is how a call that only gives its words `name` opens.
 fn opens_text(open: &str, name: &str) -> bool {
@@ -325,7 +356,7 @@ impl Document {
     }
 
     /// [`Document::make_marked`] for words that are inside a colour already,
-    /// or a size. That is taken off first, so that one never holds another.
+    /// or a size or a language. That is taken off first, so that one never holds another.
     /// `None` where they are in none.
     fn given_again(
         &self,

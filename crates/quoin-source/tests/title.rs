@@ -22,6 +22,64 @@ fn block(doc: &Document, words: &str) -> usize {
 }
 
 #[test]
+fn the_cursor_stays_in_the_words_when_they_become_something_else() {
+    // `|` is the cursor, before and after. #499.
+    let heading = BlockKind::Heading(1);
+    let cases = [
+        ("#title[Lemon cake|]\n", Some(&heading), "= Lemon cake|\n"),
+        ("#title[|Lemon cake]\n", Some(&heading), "= |Lemon cake\n"),
+        (
+            "= Lemon |cake <a>\n",
+            Some(&BlockKind::ListItem),
+            "- Lemon |cake <a>\n",
+        ),
+        ("== Lemon cake|\n", None, "#title[Lemon cake|]\n"),
+        (
+            "#title[- Lemon| cake]\n",
+            Some(&BlockKind::Paragraph),
+            "\\- Lemon| cake\n",
+        ),
+        (
+            "Lemon\ncake |and\ntea\n",
+            Some(&heading),
+            "= Lemon cake |and tea\n",
+        ),
+        (
+            "#align(center)[Lemon c|ake]\n",
+            Some(&heading),
+            "= Lemon c|ake\n",
+        ),
+        (
+            "One.\n\nLemon cake|\n",
+            None,
+            "One.\n\n#title[Lemon cake|]\n",
+        ),
+        (
+            "- One\n- Lemon| cake\n",
+            Some(&heading),
+            "- One\n= Lemon| cake\n",
+        ),
+    ];
+    for (source, kind, made) in cases {
+        let at = source.find('|').unwrap();
+        let source = source.replace('|', "");
+        let doc = open(&source);
+        let i = block(&doc, "Lemon");
+        let patch = match kind {
+            Some(kind) => doc.set_block_kind(i, kind.clone()),
+            None => doc.set_title(i),
+        };
+        let patch = patch.unwrap();
+        let now = doc
+            .caret_in_kind(i, kind, &patch, at)
+            .unwrap_or_else(|| panic!("{source:?} {patch:?}"));
+        let mut text = after(&source, patch);
+        text.insert(now, '|');
+        assert_eq!(text, made);
+    }
+}
+
+#[test]
 fn a_title_is_a_paragraph_of_its_own_style() {
     let doc = open("#title[Annual review]\n\nWords.\n");
     assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);

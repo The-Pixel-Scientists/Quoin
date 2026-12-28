@@ -21,6 +21,7 @@ mod remarks;
 mod reviewed;
 mod runs;
 mod sizes;
+mod spoken;
 mod styles;
 mod table;
 mod tabs;
@@ -108,6 +109,7 @@ fn read_with(
     let tree = Document::parse(&text).map_err(|_| NOT_WORD)?;
     let body = child(tree.root_element(), "body").ok_or(NOT_WORD)?;
     let language = styles.language(&words_in(body));
+    let spoken = spoken::Spoken::read(body, language.as_deref());
     let works = cite::Works::read(&mut package);
     let mut word = Word {
         package,
@@ -125,6 +127,7 @@ fn read_with(
         bullets: Vec::new(),
         dropped: None,
         usual: None,
+        spoken,
         among: None,
         depth: 0,
         keeping: false,
@@ -347,6 +350,8 @@ struct Word<'a> {
     /// The size most words here have, and that of the paragraph being read,
     /// where one that differs from it shows.
     usual: Option<f64>,
+    /// Languages that some of the words are in.
+    spoken: spoken::Spoken,
     among: Option<f64>,
     depth: usize,
     /// Whether what was read last is on one page with what comes next.

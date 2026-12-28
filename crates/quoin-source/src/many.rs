@@ -94,7 +94,7 @@ impl Document {
     }
 
     /// Patch to take every mark, colour and size off the text in `range`, and where
-    /// the text then is. Its links and the styles of its paragraphs stay.
+    /// the text then is. Its languages, its links and the styles of its paragraphs stay.
     /// `None` when it has none.
     pub fn make_plain(
         &self,

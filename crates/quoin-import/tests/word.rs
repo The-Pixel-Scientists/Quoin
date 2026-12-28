@@ -520,6 +520,32 @@ fn contents_go_as_deep_as_they_went() {
 }
 
 #[test]
+fn words_in_another_language_say_so_and_stray_tags_do_not() {
+    let of = |tag: &str, words: &str| r(&format!(r#"<w:lang w:val="{tag}"/>"#), words);
+    let long =
+        "The town had a market on most days of the week, and a ferry over to the other side. ";
+    let (text, _) = body(&p(
+        "Normal",
+        &[
+            t(long),
+            of("cy-GB", "Croeso cynnes"),
+            t(" and "),
+            of("en-US", "color"),
+            t(" and "),
+            // Typed with a French keyboard on, not in French.
+            of("fr-FR", "then the boats"),
+            of("de-DE", " 12 "),
+        ]
+        .concat(),
+    ));
+    let made = format!("{long}#text(lang: \"cy\")[Croeso cynnes] and color and then the boats 12");
+    assert_eq!(text.trim(), made);
+    // All of a text is in a language only where the document says it is.
+    let (text, _) = body(&p("Normal", &of("fr-FR", "Bonjour tout le monde")));
+    assert_eq!(text.trim(), "Bonjour tout le monde");
+}
+
+#[test]
 fn lines_across_the_page_are_kept() {
     let border = |sides: &str| {
         let sides: String = (sides.split(' '))

@@ -142,7 +142,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("francais", "fr"), ("german", "de"), ("ngerman", "de"), ("austrian", "de-AT"),
     ("naustrian", "de-AT"), ("dutch", "nl"), ("spanish", "es"), ("catalan", "ca"), ("galician", "gl"),
     ("portuguese", "pt"), ("portuges", "pt"), ("brazil", "pt-BR"), ("brazilian", "pt-BR"),
-    ("italian", "it"), ("romanian", "ro"), ("polish", "pl"), ("czech", "cs"), ("slovak", "sk"),
+    ("italian", "it"), ("latin", "la"), ("romanian", "ro"), ("polish", "pl"), ("czech", "cs"), ("slovak", "sk"),
     ("slovene", "sl"), ("croatian", "hr"), ("hungarian", "hu"), ("magyar", "hu"), ("danish", "da"),
     ("norsk", "nb"), ("nynorsk", "nn"), ("swedish", "sv"), ("finnish", "fi"), ("estonian", "et"),
     ("icelandic", "is"), ("greek", "el"), ("russian", "ru"), ("ukrainian", "uk"), ("bulgarian", "bg"),

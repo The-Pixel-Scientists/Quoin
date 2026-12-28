@@ -3,6 +3,8 @@
 //! does not: citations, references to figures, notes in the line, and
 //! words picked out.
 
+use quoin_source::Language;
+
 use super::attributes::Attributes;
 use crate::latex::without_word;
 use crate::model::{Block, Cited, Inline, Mark, Reference};
@@ -305,10 +307,16 @@ impl Marks<'_> {
                 ("smallcaps", Mark::SmallCaps),
             ];
             let mark = marks.into_iter().find(|(class, _)| attributes.has(class));
+            let lang = attributes.pairs.iter().find(|(key, _)| key == "lang");
+            let language = lang.and_then(|(_, tag)| Language::new(tag.split('-').next()?));
             let words = Inline::Text(inside.into());
             let run = match mark {
                 Some((_, mark)) => Inline::Marked(mark, vec![words]),
                 None => words,
+            };
+            let run = match language {
+                Some(language) => Inline::Marked(Mark::Language(language), vec![run]),
+                None => run,
             };
             return Some((vec![run], end + 1 + length));
         }

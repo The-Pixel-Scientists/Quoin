@@ -21,8 +21,8 @@ import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, rowsOf, saidBeside } from './cells.ts';
-import { isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { isAnother, isFromRight } from './language.ts';
+import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -304,6 +304,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   colour?: string | null;
   /** The size they were given, such as `1.5em`, or `mixed` (issue #475). */
   size?: string | null;
+  /** The code of the language they say they are in, or `mixed` (issue #497). */
+  language?: string | null;
   /** The character style the cursor is in, by its name in the source. */
   wordStyle?: string | null;
   /** The cursor is in a link, or the selection is all of one. */
@@ -418,19 +420,19 @@ export interface GrammarAsked {
 const NO_GRAMMAR: Grammar = new Map();
 
 /** Two lines under what the grammar check found, so that it does not look like a spelling. */
-function grammarMarks(doc: PMNode, found: Grammar): Decoration[] {
+function grammarMarks(doc: PMNode, found: Grammar, language: string | null): Decoration[] {
   const marks: Decoration[] = [];
   if (found.size === 0) return marks;
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
-    for (const f of found.get(readOut(node)) ?? []) marks.push(Decoration.inline(pos + 1 + f.from, pos + 1 + f.to, { class: 'q-grammar' }));
+    for (const f of found.get(readOut(node)) ?? []) if (!inAnother(node, f.from, f.to, language)) marks.push(Decoration.inline(pos + 1 + f.from, pos + 1 + f.to, { class: 'q-grammar' }));
     return false;
   });
   return marks;
 }
 
 /** Underlines each misspelt word, also one that is bold only in part. */
-function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>, words: WordReader): Decoration[] {
+function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>, words: WordReader, language: string | null): Decoration[] {
   const marks: Decoration[] = [];
   if (misspelt.size === 0) return marks;
   words.next();
@@ -438,7 +440,7 @@ function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>, words: WordRe
     if (!node.isTextblock || node.attrs['prompt']) return !node.isTextblock;
     // Atoms count as one character, so offsets match positions.
     for (const w of words.read(node.textBetween(0, node.content.size, undefined, '\ufffc'))) {
-      if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + 1 + w.index, pos + 1 + w.index + w.word.length, { class: 'q-misspelt' }));
+      if (misspelt.has(w.word) && !inAnother(node, w.index, w.index + w.word.length, language)) marks.push(Decoration.inline(pos + 1 + w.index, pos + 1 + w.index + w.word.length, { class: 'q-misspelt' }));
     }
     return false;
   });
@@ -813,8 +815,8 @@ const styleAt = (state: EditorState) => (state.selection.$to.marks().findLast((m
 type Look = { marks: Dressing[]; colour: [number, number, number] | null; size: number | null; style: string | null };
 let copiedLook: Look | null = null;
 
-/** The colour or size given to the words at the cursor or selected; `mixed` when they differ. */
-function givenAt(state: EditorState, what: 'colour' | 'size'): string | null {
+/** The colour, size or language given to the words at the cursor or selected; `mixed` when they differ. */
+function givenAt(state: EditorState, what: 'colour' | 'size' | 'lang'): string | null {
   const { from, to, empty, $head } = state.selection;
   // The one nearest the words is the one they have.
   const of = (marks: readonly PMMark[]) => (marks.findLast((m) => m.type.name === 'dress' && m.attrs[what])?.attrs[what] as string | undefined) ?? null;
@@ -1035,6 +1037,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const askSpelling = useCallback((doc: PMNode, pos: number, onlyMisspelt: boolean) => {
     const w = wordAt(doc, pos);
     if (!w || (onlyMisspelt && !spelling.current.misspelt.has(w.word))) return false;
+    if (isAnother(languageAmong(doc.resolve(w.from).nodeAfter?.marks ?? []), latest.current.language)) return false;
     const r = toSourceRange(built.current, w.from, w.to);
     if (!r || !latest.current.onSpelling) return false;
     latest.current.onSpelling({ word: w.word, from: r.from, to: r.to });
@@ -1044,7 +1047,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   /** Asks about what the grammar check found at a ProseMirror position, if anything. */
   const askGrammar = useCallback((doc: PMNode, pos: number) => {
     const at = findingAt(doc, pos, spelling.current.grammar);
-    if (!at || !latest.current.onGrammar) return false;
+    if (!at || !latest.current.onGrammar || inAnother(doc.resolve(at.from).parent, at.finding.from, at.finding.to, latest.current.language)) return false;
     const { paragraph, finding } = at;
     latest.current.onGrammar({ paragraph, finding, words: paragraph.slice(finding.from, finding.to), at: toSourceRange(built.current, at.from, at.to) ?? null });
     return true;
@@ -1075,6 +1078,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       place.marks = [...here];
       place.colour = colourAt(state);
       place.size = givenAt(state, 'size');
+      place.language = givenAt(state, 'lang');
       place.wordStyle = styleAt(state);
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
@@ -1568,10 +1572,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const block = blockOfHead(bb, state.selection);
         // One in the middle comes out, and the first of its level is there again as a heading.
         const side = block?.frame?.side;
+        const at = state.selection.empty || side ? toSource(bb, state.selection.head) : undefined;
+        const here = at === undefined ? {} : { at };
         if (block && side && kind.type !== 'paragraph') {
           const level = kind.type === 'heading' && !bb.blocks.some((b) => b.kind.type === 'heading' && b.kind.level === kind.level) ? kind.level : null;
-          const at = toSource(bb, state.selection.head);
-          const put: Edit = { op: 'setBlockKind', block: block.index, kind, ...(at === undefined ? {} : { at }) };
+          const put: Edit = { op: 'setBlockKind', block: block.index, kind, ...here };
           return level === null || latest.current.headingSides[level] === side ? [put] : [put, { op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: side }];
         }
         if (block?.role === 'cell' && ['paragraph', 'listItem', 'enumItem'].includes(kind.type)) {
@@ -1581,7 +1586,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!block || !block.editable || block.role !== 'block') return [];
         // The empty line Return leaves becomes the heading or item (#122).
         if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
-        return block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
+        return block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind, ...here }] : [];
       }),
     [run],
   );
@@ -1646,7 +1651,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt, words), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...boxed(state.doc).map((b) => Decoration.node(b.from, b.to, { class: 'q-held', 'data-box': b.style })), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
+          const marks = [...spellingMarks(state.doc, sp.misspelt, words, latest.current.language), ...grammarMarks(state.doc, sp.grammar, latest.current.language), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...boxed(state.doc).map((b) => Decoration.node(b.from, b.to, { class: 'q-held', 'data-box': b.style })), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         const { selection } = state;
@@ -2523,9 +2528,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       apply: (edit, quiet, over) => {
         if (over && 'at' in edit) return run(() => [{ op: 'deleteRange', ...over }, { ...edit, at: over.from }], quiet);
         // A dialog knows only the words of the cell that the block began in.
-        const cells = (edit.op === 'colour' || edit.op === 'resize') && pm.current ? blockIn(pm.current.state) : null;
+        const cells = (edit.op === 'colour' || edit.op === 'resize' || edit.op === 'sayLanguage') && pm.current ? blockIn(pm.current.state) : null;
         if (cells && edit.op === 'resize') return run(() => [{ op: 'markCells', ...cells, look: { type: 'size', size: edit.size } }], quiet);
         if (cells && edit.op === 'colour') return run(() => [{ op: 'markCells', ...cells, look: { type: 'colour', colour: edit.colour } }], quiet);
+        if (cells && edit.op === 'sayLanguage') return run(() => [{ op: 'markCells', ...cells, look: { type: 'language', language: edit.language } }], quiet);
         if (edit.op !== 'assistant') return run(() => [edit], quiet);
         // An assistant's change never breaks into a word an input method is
         // composing, nor moves text a dialog is about. Asked in its turn: one
@@ -2747,7 +2753,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const r = chosen(b, v.state.selection);
         if (!r) return null;
         const place = placeOf(blockOfHead(b, v.state.selection));
-        if (place) [place.colour, place.size] = [colourAt(v.state), givenAt(v.state, 'size')];
+        if (place) [place.colour, place.size, place.language] = [colourAt(v.state), givenAt(v.state, 'size'), givenAt(v.state, 'lang')];
         if (place && v.state.selection instanceof CellsSelection) place.cells = v.state.selection.block;
         const { depth, parent } = v.state.selection.$head;
         const blank = depth === 1 && parent.type.name === 'paragraph' && parent.content.size === 0;

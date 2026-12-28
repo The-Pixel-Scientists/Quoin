@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use quoin_import::model::{Align, Block, Cell, Cited, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
-use quoin_source::{Document, EditError, Entry, Patch};
+use quoin_source::{Document, EditError, Entry, Language, Patch};
 use serde::Deserialize;
 
 use crate::editor::SideName;
@@ -85,6 +85,8 @@ pub enum Run {
         colour: Option<String>,
         /// The size they were given there, in hundredths of that around them.
         size: Option<u16>,
+        /// The code of the language they were said to be in there (#497).
+        language: Option<String>,
     },
     /// A mark for the index or the glossary, copied within Quoin (#307).
     Entry {
@@ -168,6 +170,7 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
                     link: None,
                     colour: None,
                     size: None,
+                    language: None,
                 };
             }
         }
@@ -426,6 +429,7 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             link,
             colour,
             size,
+            language,
         } => {
             let mut marks = marks.clone();
             marks.sort();
@@ -451,6 +455,9 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             }
             if let Some(size) = size.filter(|s| (10..=2000).contains(s)) {
                 out = Inline::Marked(Mark::Size(size), vec![out]);
+            }
+            if let Some(language) = language.as_deref().and_then(Language::new) {
+                out = Inline::Marked(Mark::Language(language), vec![out]);
             }
             match link {
                 Some(url) if url.starts_with("http") || url.starts_with("mailto:") => {
@@ -866,6 +873,16 @@ mod tests {
             let doc = Document::open(made.clone(), Config::default());
             assert_eq!(doc.plain_text(0..made.len()).trim(), format!("A {forged}"));
         }
+    }
+
+    #[test]
+    fn words_keep_the_language_they_were_said_to_be_in() {
+        let blocks = |code| serde_json::json!([{"type": "paragraph", "runs": [{"text": "tref", "marks": ["emph"], "language": code}]}]);
+        assert_eq!(
+            pasted("A |\n", blocks("cy"), "tref"),
+            "A #text(lang: \"cy\")[_tref_]\n"
+        );
+        assert_eq!(pasted("A |\n", blocks("en-GB\")"), "tref"), "A _tref_\n");
     }
 
     #[test]

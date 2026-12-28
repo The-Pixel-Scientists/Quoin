@@ -57,6 +57,18 @@ export const LANGUAGES = [
   ['cy', 'Welsh'],
 ] as const;
 
+/** Languages for some of the words in a document, which have no region (issue #497). */
+export const WORDS_LANGUAGES: readonly (readonly [string, string])[] = [
+  ...LANGUAGES.filter(([tag]) => !tag.includes('-')).map(([tag, name]) => [tag, tag === 'zh' ? 'Chinese' : name] as const),
+  ['la', 'Latin'] as const,
+].sort(([, a], [, b]) => a.localeCompare(b, 'en'));
+
+/** What a language is called, or its code where it is not in the list. */
+export const languageName = (code: string) => WORDS_LANGUAGES.find(([tag]) => tag === code)?.[1] ?? code;
+
+/** Whether words in the language `words`, if they say one, are in another than their document. */
+export const isAnother = (words: string | null, document: string | null) => words !== null && words !== (document ?? 'en').split('-')[0];
+
 /** Those Typst sets from the right. */
 const FROM_RIGHT = new Set(['ar', 'dv', 'fa', 'he', 'ks', 'pa', 'ps', 'sd', 'ug', 'ur', 'yi']);
 

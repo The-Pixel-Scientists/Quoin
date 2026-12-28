@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use quoin_source::{StyleLook, StyleSide};
+use quoin_source::{Language, StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
 use super::lines::{Style as TableStyle, TableStyles};
@@ -33,6 +33,8 @@ pub(super) struct Look {
     pub(super) size: Option<f64>,
     /// In hundredths of that of the words round it, where it stands out.
     pub(super) share: Option<u16>,
+    /// Where it is not the document's.
+    pub(super) language: Option<Language>,
     // Of paragraphs.
     pub(super) fill: Option<String>,
     pub(super) bar: Option<String>,
@@ -143,6 +145,7 @@ impl Look {
             mono: self.mono.or(under.mono),
             size: self.size.or(under.size),
             share: self.share.or(under.share),
+            language: self.language.or(under.language),
             fill: self.fill.or(under.fill),
             bar: self.bar.or(under.bar),
             indent: self.indent.or(under.indent),

@@ -459,10 +459,15 @@
   font-variant-caps: small-caps;
 }
 /* Words with a colour of their own, chosen for white paper (#281). */
-:root[data-page='dark'] .q-visual .q-dress-text {
+:root[data-page='dark'] .q-visual .q-dress-text[style^='color'] {
   padding-inline: 0.1em;
   border-radius: 0.15em;
   background: #fff;
+}
+/* Words said to be in another language, which the pages do not show (#497). */
+.q-visual .q-dress-text[lang] {
+  text-decoration: underline dotted var(--color-muted);
+  text-underline-offset: 0.3em;
 }
 /* Lines fill up from the first, as they do on the pages. Evened out, the
    words of a whole paragraph would move from line to line while one types. */

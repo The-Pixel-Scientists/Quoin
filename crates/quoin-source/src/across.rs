@@ -242,13 +242,54 @@ impl Document {
         })
     }
 
-    /// Where the place `at` in words set to one side is once they are of
-    /// `kind`.
-    pub fn caret_out_of_side(&self, block: usize, kind: &BlockKind, at: usize) -> Option<usize> {
-        let words = self.aligned(block)?.words;
-        let sign = crate::sign_of(kind).ok()?;
-        let within = at.clamp(words.start, words.end) - words.start;
-        Some(self.blocks[block].range.start + sign.len() + within)
+    /// Where the place `at` in the words of `block` is once `patch` has made
+    /// them `kind`, or the title without one. Found by the letters before it,
+    /// as what is round the words may be written again.
+    pub fn caret_in_kind(
+        &self,
+        block: usize,
+        kind: Option<&BlockKind>,
+        patch: &Patch,
+        at: usize,
+    ) -> Option<usize> {
+        let s = self.source();
+        let b = self.blocks.get(block)?;
+        let held = self.words_held(block).or_else(|| self.title_words(block));
+        let words = held.map(|(words, _)| words.start).unwrap_or(match b.kind {
+            BlockKind::Paragraph => b.range.start,
+            _ => b.range.start + crate::sign_len(&s[b.range.clone()]),
+        });
+        let letters = |c: &char| !c.is_whitespace();
+        let before = s.get(words..at.max(words))?;
+        let made = format!(
+            "{}{}{}",
+            &s[..patch.range.start],
+            patch.text,
+            &s[patch.range.end..]
+        );
+        let open = match kind {
+            Some(kind) => crate::sign_of(kind).ok()?,
+            None => crate::title::OPEN.to_string(),
+        };
+        let now = made.get(b.range.start..)?;
+        let mut now = now.trim_start().strip_prefix(&open)?;
+        // A sign that would start something else at the start of a line.
+        if let Some(rest) = now.strip_prefix('\\')
+            && !s[words..].starts_with('\\')
+        {
+            now = rest;
+        }
+        let start = made.len() - now.len();
+        let many = before.chars().filter(letters).count();
+        // After a space, it stays after it.
+        let space = before.chars().rev().take_while(|c| *c == ' ').count();
+        let Some(last) = many.checked_sub(1) else {
+            return Some(start);
+        };
+        let (i, c) = now.char_indices().filter(|(_, c)| letters(c)).nth(last)?;
+        let end = i + c.len_utf8();
+        let spaces = now[end..].chars().take_while(|c| *c == ' ').count();
+        Some(start + end + space.min(spaces))
     }
 
     /// Patch to start a paragraph set to `side` on the empty line at `at`,

@@ -98,7 +98,7 @@ pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
 pub use insert::{
     MOST_CELLS, described_picture_markup, picture_markup, signing_markup, table_markup,
 };
-pub use marks::Dressing;
+pub use marks::{Dressing, Language};
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Behind, Frame, Running, Side};
@@ -465,8 +465,8 @@ const MOST_FIGURES: usize = 3;
 /// word processors: how many bytes of them go, and what comes instead. At the
 /// start of a paragraph `-`, `+`, `*`, `1.` or `1)` starts a list (#122) and
 /// `#`, `##` and so on a heading (#269). Two hyphens with a space on each side
-/// are a dash, and three dots an ellipsis, unless they are in code or maths,
-/// which never come here.
+/// are a dash, three dots an ellipsis and `1/2` a half, unless they are in
+/// code or maths, which never come here.
 fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
     let plain = typed.replace('\\', "");
     if paragraph && !plain.is_empty() {
@@ -496,10 +496,30 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
     if tail.replace('\\', "") == "..." && !tail.contains("\\\\") {
         return Some((tail.len(), "\u{2026} ".to_string()));
     }
+    if let Some(fraction) = fraction(typed) {
+        return Some(fraction);
+    }
     let (before, hyphens) = two_hyphens(typed)?;
     before
         .ends_with(' ')
         .then(|| (hyphens, "\u{2013} ".to_string()))
+}
+
+/// The half, quarter or three quarters that `typed` ends with, as a word of
+/// its own, in one letter. As in most word processors a date can look like
+/// one, so there are only these (#500).
+fn fraction(typed: &str) -> Option<(usize, String)> {
+    let (top, bottom) = typed.rsplit_once('/')?;
+    let top = top.strip_suffix('\\').unwrap_or(top);
+    let before = top.strip_suffix(|c: char| c.is_ascii_digit())?;
+    let sign = match (&top[before.len()..], bottom) {
+        ("1", "2") => "\u{bd} ",
+        ("1", "4") => "\u{bc} ",
+        ("3", "4") => "\u{be} ",
+        _ => return None,
+    };
+    let alone = before.is_empty() || before.ends_with([' ', '(', '\u{a0}']);
+    alone.then(|| (typed.len() - before.len(), sign.to_string()))
 }
 
 fn is_number(typed: &str) -> bool {

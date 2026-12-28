@@ -108,7 +108,8 @@ they will in the finished document.
   off. It is the same in Word and LaTeX files, and when a web page is printed.
 - Two hyphens between words become a long dash, and with a space on each side, or
   between figures as in 1990--1995, a short one. Three dots and a space become an
-  ellipsis. Undo once gives back what you typed.
+  ellipsis, and `1/2`, `1/4` and `3/4` with a space after them become ½, ¼ and ¾. Undo
+  once gives back what you typed.
 - Enter at the end of a heading starts a plain paragraph. At its start it makes room
   above, and in the middle it makes two headings.
 - Where headings have numbers, one such as Acknowledgements can go without: put the
@@ -424,6 +425,12 @@ words.
 
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.
+
+For words in another language, such as a Welsh greeting or a Latin name, select them,
+press Ctrl+K and type `language of the words`. They have a line of dots under them from
+then on, only in the writing, and their spelling is left alone. A screen reader reads
+them out in that language, and Word, web pages, slides and LaTeX know which it is too.
+A word that is underlined offers the same when you press F7 on it.
 
 ## Find your way round a long document
 

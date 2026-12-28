@@ -129,7 +129,7 @@ static SCRIPTS: [Script; 13] = [
 ];
 
 /// Babel's names for languages in Latin letters. Any LaTeX has them.
-const LATIN: [(&str, &str); 30] = [
+const LATIN: [(&str, &str); 31] = [
     ("ca", "catalan"),
     ("cs", "czech"),
     ("cy", "welsh"),
@@ -148,6 +148,7 @@ const LATIN: [(&str, &str); 30] = [
     ("id", "indonesian"),
     ("is", "icelandic"),
     ("it", "italian"),
+    ("la", "latin"),
     ("lt", "lithuanian"),
     ("lv", "latvian"),
     ("nb", "norsk"),
@@ -166,6 +167,16 @@ const LATIN: [(&str, &str); 30] = [
 /// `"` and the like mean in the rest of the file.
 const PLAIN_SIGNS: [(&str, &str); 2] = [("sq", "albanian"), ("tr", "turkish")];
 
+/// Babel's name for the language `code`, if it is one of those here.
+pub(crate) fn named(code: &str) -> Option<&'static str> {
+    let ours = SCRIPTS
+        .iter()
+        .flat_map(|s| std::iter::once(&s.language).chain(s.others));
+    let all = [("en", "english")];
+    let mut all = all.iter().chain(&LATIN).chain(&PLAIN_SIGNS).chain(ours);
+    all.find(|(c, _)| *c == code).map(|(_, name)| *name)
+}
+
 /// What Babel needs for a document.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Languages {
@@ -175,10 +186,11 @@ pub(crate) struct Languages {
     pub lua: bool,
 }
 
-/// For a document in `lang` with these `words`, whose text is in `font`.
-/// Nothing where LaTeX does well by itself.
+/// For a document in `lang` with these `words`, whose text is in `font`, and
+/// some of which are said to be in the languages `spoken`. Nothing where LaTeX does well by itself.
 pub(crate) fn languages<'a>(
     lang: Option<&str>,
+    spoken: &[&'static str],
     words: impl Iterator<Item = &'a str>,
     font: Option<&str>,
 ) -> Option<Languages> {
@@ -190,7 +202,12 @@ pub(crate) fn languages<'a>(
             .copied()
     };
     let main = SCRIPTS.iter().position(|s| of_its_own(s).is_some());
-    let mut met = [false; SCRIPTS.len()];
+    let has = |s: &Script, name: &str| {
+        let mut all = std::iter::once(&s.language).chain(s.others);
+        all.any(|(_, n)| *n == name)
+    };
+    let mut met: [bool; SCRIPTS.len()] =
+        std::array::from_fn(|n| spoken.iter().any(|name| has(&SCRIPTS[n], name)));
     if let Some(main) = main {
         met[main] = true;
     }
@@ -208,30 +225,40 @@ pub(crate) fn languages<'a>(
         met[HAN] = main == Some(HAN);
     }
     if !met.contains(&true) {
-        return latin(code);
+        return latin(code, spoken);
     }
     Some(Languages {
-        preamble: many(code, main, &met, font, of_its_own),
+        preamble: many(code, main, &met, spoken, font, of_its_own),
         lua: true,
     })
 }
 
-fn latin(code: &str) -> Option<Languages> {
+fn latin(code: &str, spoken: &[&'static str]) -> Option<Languages> {
     let of = |list: &[(&str, &'static str)]| {
         let found = list.iter().find(|(c, _)| *c == code);
         found.map(|(_, name)| *name)
     };
-    let preamble = match of(&LATIN) {
-        Some(name) => format!("\\usepackage[{name}]{{babel}}\n"),
-        None => format!(
-            "\\usepackage[shorthands=off,{}]{{babel}}\n",
-            of(&PLAIN_SIGNS)?
-        ),
+    let mut preamble = match (of(&LATIN), of(&PLAIN_SIGNS)) {
+        (Some(name), _) => format!("\\usepackage[{name}]{{babel}}\n"),
+        (_, Some(name)) => format!("\\usepackage[shorthands=off,{name}]{{babel}}\n"),
+        _ if !spoken.is_empty() => "\\usepackage[english]{babel}\n".to_owned(),
+        _ => return None,
     };
+    preamble.push_str(&others(code, spoken));
     Some(Languages {
         preamble,
         lua: false,
     })
+}
+
+/// The languages in Latin letters that some words are `spoken` in, beside the
+/// document's own `code`. Babel has what it needs for these with it, also where
+/// LaTeX was not installed whole.
+fn others(code: &str, spoken: &[&str]) -> String {
+    let all = LATIN.iter().chain(&PLAIN_SIGNS).chain(&[("en", "english")]);
+    let ours = all.filter(|(c, name)| *c != code && spoken.contains(name));
+    ours.map(|(c, name)| format!("\\babelprovide[import={c}]{{{name}}}\n"))
+        .collect()
 }
 
 /// The document's own language and every other there are letters of.
@@ -239,6 +266,7 @@ fn many(
     code: &str,
     main: Option<usize>,
     met: &[bool],
+    spoken: &[&str],
     font: Option<&str>,
     of_its_own: impl Fn(&Script) -> Option<(&'static str, &'static str)>,
 ) -> String {
@@ -261,13 +289,18 @@ fn many(
         let (code, name) = known.copied().unwrap_or(("en", "english"));
         let _ = writeln!(out, "\\babelprovide[import={code},main]{{{name}}}");
     }
+    out.push_str(&others(code, spoken));
     for (n, (script, _)) in SCRIPTS
         .iter()
         .zip(met)
         .enumerate()
         .filter(|(_, (_, m))| **m)
     {
-        let (code, name) = of_its_own(script).unwrap_or(script.language);
+        let others = script.others.iter().filter(|(_, n)| spoken.contains(n));
+        let said = std::iter::once(&script.language).chain(others).next_back();
+        let (code, name) = of_its_own(script)
+            .or(said.copied())
+            .unwrap_or(script.language);
         let own = if main == Some(n) { ",main" } else { "" };
         let _ = writeln!(
             out,
@@ -293,7 +326,7 @@ mod tests {
     use super::*;
 
     fn of(lang: &str, words: &str) -> Option<Languages> {
-        languages(Some(lang), [words].into_iter(), Some("Georgia"))
+        languages(Some(lang), &[], [words].into_iter(), Some("Georgia"))
     }
 
     #[test]
