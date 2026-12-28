@@ -17,7 +17,8 @@
 //! and leave the other is refused, as any that changes a locked block is.
 //!
 //! What is kept on one page (issue #455) is the same, with Typst's own block
-//! in place of a style: `#block(breakable: false)[`.
+//! in place of a style: `#block(breakable: false)[`. So is a part of the page
+//! in columns (issue #501): `#columns(2, gutter: 2em)[`.
 
 use std::ops::Range;
 
@@ -31,21 +32,46 @@ use crate::{Block, BlockKind, Config, Document, EditError, Patch, callee_name};
 pub const TOGETHER: &str = "block";
 /// How that starts.
 pub const KEPT: &str = "block(breakable: false)";
+/// What stands for a style in two and in three columns.
+pub const COLUMNS: [&str; 2] = ["columns(2)", "columns(3)"];
+const COLUMN_CALLS: [&str; 2] = ["columns(2, gutter: 2em)", "columns(3, gutter: 2em)"];
 
 /// Has what is to stay on one page go on over the pages when it is higher
 /// than one, where Typst would have it run off the end. `layout` makes a
 /// block itself, so without the setting before it the rule would never end.
 pub const TOGETHER_FITS: &str = "#show block.where(breakable: false): it => { set block(breakable: true); layout(size => if measure(width: size.width, it).height > size.height { it.body } else { it }) }\n";
 
+/// Has columns come out even, where Typst would fill the first to the foot of
+/// the page: it looks for the least height that holds all of it. They stay as
+/// they are when a break in them says where the next one starts, or when they
+/// take much of a page. The gap in the columns it makes is said in points, so
+/// that the rule is not for those.
+pub const EVEN_COLUMNS: &str = "#show columns.where(gutter: 2em): it => layout(size => { let gap = 2em.to-absolute(); let n = it.count; let all = columns(n, gutter: gap, it.body); if it.body.at(\"children\", default: ()).any(c => c.func() == colbreak) { return all }; let high = measure(width: (size.width - gap * (n - 1)) / n, it.body).height / n; let fits = range(80).map(i => high + i * 1pt).find(h => h < size.height * 60% and measure(width: size.width, height: h, all).height < h); if fits == none { all } else { block(height: fits, breakable: false, all) } })\n";
+
+/// Typst's own calls that go round blocks, and what stands for each.
+const TYPSTS: [(&str, &str); 3] = [
+    (TOGETHER, KEPT),
+    (COLUMNS[0], COLUMN_CALLS[0]),
+    (COLUMNS[1], COLUMN_CALLS[1]),
+];
+
 /// What `#` and `[` have between them for the style `name`.
-fn call(name: &str) -> &str {
-    if name == TOGETHER { KEPT } else { name }
+pub fn round_blocks(name: &str) -> &str {
+    let own = TYPSTS.iter().find(|(own, _)| *own == name);
+    own.map_or(name, |(_, call)| call)
+}
+
+/// What stands for the style in the call that starts with `said`, if it is
+/// one of Typst's own.
+fn typsts(said: &str) -> Option<&'static str> {
+    let own = TYPSTS.iter().find(|(_, call)| *call == said);
+    own.map(|(name, _)| *name)
 }
 
 /// A box round several blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Group {
-    /// The paragraph style, or [`TOGETHER`].
+    /// The paragraph style, [`TOGETHER`] or one of [`COLUMNS`].
     pub(crate) name: String,
     /// `#boxed[`.
     pub(crate) open: Range<usize>,
@@ -56,7 +82,12 @@ pub(crate) struct Group {
 impl Group {
     /// The box that `call` makes, with its ends.
     pub(crate) fn new(call: &SyntaxNode, open: Range<usize>, close: Range<usize>) -> Self {
-        let name = call.children().next().and_then(callee_name);
+        let said = call.full_text();
+        let name = said
+            .split_once('[')
+            .and_then(|(said, _)| typsts(said))
+            .map(str::to_string)
+            .or_else(|| call.children().next().and_then(callee_name));
         Self {
             name: name.unwrap_or_default(),
             open,
@@ -90,7 +121,7 @@ pub(crate) fn held<'a>(node: &'a SyntaxNode, config: &Config) -> Option<(&'a Syn
     let before = callee.len() + args.len() - content.len();
     let said = node.full_text();
     let said = &said[..before];
-    if said != KEPT && !(own && said == name) {
+    if typsts(said).is_none() && !(own && said == name) {
         return None;
     }
     if content.kind() != SyntaxKind::ContentBlock {
@@ -230,23 +261,42 @@ impl Document {
     }
 
     fn can_be(&self, style: &str) -> Result<(), EditError> {
-        match style == TOGETHER || self.config.paragraph_styles.iter().any(|s| s == style) {
+        let typsts = TYPSTS.iter().any(|(own, _)| *own == style);
+        match typsts || self.config.paragraph_styles.iter().any(|s| s == style) {
             true => Ok(()),
             false => Err(EditError::UnknownStyle),
         }
     }
 
-    /// How many times blocks are kept on one page.
+    /// How many times blocks are kept on one page, or in columns.
     pub fn together(&self) -> usize {
-        self.groups.iter().filter(|g| g.name == TOGETHER).count()
+        let typsts = |g: &&Group| TYPSTS.iter().any(|(own, _)| *own == g.name);
+        self.groups.iter().filter(typsts).count()
     }
 
-    /// Patch that has what is kept on one page go on when it is higher than
-    /// one, where there is any and the document does not say so yet.
+    /// Patch to add a rule that what is kept on one page or in columns needs,
+    /// where the document does not have it yet: that the first goes on when it
+    /// is higher than a page, and that the others come out even.
     pub fn together_fits(&self) -> Option<Patch> {
-        let any = self.groups.iter().any(|g| g.name == TOGETHER);
-        let there = self.source().contains(TOGETHER_FITS.trim_end());
-        (any && !there).then(|| self.settings_patch(TOGETHER_FITS.to_string()))
+        let uses = |names: &[&str]| self.groups.iter().any(|g| names.contains(&&*g.name));
+        let rules = [
+            (uses(&[TOGETHER]), TOGETHER_FITS),
+            (uses(&COLUMNS), EVEN_COLUMNS),
+        ];
+        let missing = |rule: &str| !self.source().contains(rule.trim_end());
+        let (_, rule) = rules
+            .into_iter()
+            .find(|(any, rule)| *any && missing(rule))?;
+        Some(self.settings_patch(rule.to_string()))
+    }
+
+    /// Whether blocks from `first` to `last` are in columns, or some of them
+    /// are.
+    fn has_columns(&self, first: usize, last: usize) -> bool {
+        let range = self.blocks[first].range.start..self.blocks[last].range.end;
+        let columns = self.groups.iter().filter(|g| COLUMNS.contains(&&*g.name));
+        let mut wholes = columns.map(Group::whole);
+        wholes.any(|w| w.start < range.end && range.start < w.end)
     }
 
     /// Patch to put one box in the style `style` round the blocks `first` to
@@ -280,6 +330,9 @@ impl Document {
         if blocks.iter().all(|b| b.kind == BlockKind::Break) {
             return Err(EditError::WrongKind);
         }
+        if COLUMNS.contains(&style) && self.has_columns(first, last) {
+            return Err(EditError::WrongKind);
+        }
         // Typst refuses a page break in anything, and a rule would then only
         // hold for the box.
         let stays = |i: usize| {
@@ -304,7 +357,7 @@ impl Document {
             }
         }
         inside.push_str(&s[at..range.end]);
-        let open = format!("#{}[\n\n", call(style));
+        let open = format!("#{}[\n\n", round_blocks(style));
         let text = format!("{open}{inside}\n\n]");
         Ok(Patch { range, text })
     }
@@ -335,10 +388,23 @@ impl Document {
             Some((group, _)) => group,
             None => self.group_at(b.range.start).ok_or(EditError::WrongKind)?,
         };
-        let text = self.source()[group.inside()].trim_matches('\n');
+        let inside = group.inside();
+        let mut text = self.source()[inside.clone()].to_string();
+        if COLUMNS.contains(&&*group.name) {
+            // Where the page has one column, a break to the next is one to
+            // the next page.
+            for b in self.blocks.iter().rev() {
+                let within = inside.start <= b.range.start && b.range.end <= inside.end;
+                if within && self.source()[b.range.clone()].trim() == "#colbreak()" {
+                    let before = &text[..b.range.start - inside.start];
+                    let from = before.trim_end().len();
+                    text.replace_range(from..b.range.end - inside.start, "");
+                }
+            }
+        }
         Ok(Patch {
             range: group.whole(),
-            text: text.into(),
+            text: text.trim_matches('\n').into(),
         })
     }
 
@@ -354,7 +420,11 @@ impl Document {
         // Both ends change place with it, so the whole of it is written anew.
         Ok(Patch {
             range: group.whole(),
-            text: format!("#{}[{}]", call(style), &self.source()[group.inside()]),
+            text: format!(
+                "#{}[{}]",
+                round_blocks(style),
+                &self.source()[group.inside()]
+            ),
         })
     }
 }

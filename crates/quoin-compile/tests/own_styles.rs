@@ -193,3 +193,42 @@ fn what_is_kept_on_one_page_is_in_every_export() {
     let without = written("= One\n\nTwo.\n", &ExportFormat::Latex, Some("main.tex"));
     assert!(!without.contains("onepage"));
 }
+
+#[test]
+fn a_part_of_the_page_in_columns_is_in_every_export() {
+    // #501.
+    let source = "= Cake\n\nFor eight.\n\n#columns(2, gutter: 2em)[\n\n- Butter\n- Eggs\n\n\
+        #colbreak()\n\n#figure(table(columns: 1, [a]), caption: [Weights])\n\n]\n\nMix.\n";
+    let evened = quoin_source::EVEN_COLUMNS;
+    for source in [source.to_string(), format!("{evened}{source}")] {
+        let word = written(&source, &ExportFormat::Docx, Some("word/document.xml"));
+        let (_, word) = word.split_once("For eight.").unwrap();
+        // What is above ends its section, and so do the columns.
+        let ends = word.matches("<w:type w:val=\"continuous\"/>").count();
+        assert_eq!(ends, 2, "{word}");
+        let (inside, after) = word.split_once("<w:cols w:num=\"2\"").unwrap();
+        assert!(inside.contains("Butter") && inside.contains("<w:br w:type=\"column\"/>"));
+        assert!(after.contains("Mix."));
+
+        let latex = written(&source, &ExportFormat::Latex, Some("main.tex"));
+        assert!(latex.contains("\\usepackage{multicol}"));
+        let (_, inside) = latex.split_once("\\begin{multicols}{2}\n").unwrap();
+        let (inside, after) = inside.split_once("\n\\end{multicols}\n").unwrap();
+        assert!(inside.contains("\\columnbreak\n"), "{inside}");
+        // Nothing floats in there.
+        assert!(inside.contains("\\captionof{table}{Weights}"), "{inside}");
+        assert!(after.contains("Mix."));
+
+        let page = written(&source, &ExportFormat::Html, None);
+        for one in ["columns: 2; column-gap: 2em", "break-before: column"] {
+            assert_eq!(page.matches(one).count(), 1, "{one}\n{page}");
+        }
+    }
+    let kept = source.replace("#columns", "#block(breakable: false)[\n\n#columns") + "\n]\n";
+    let latex = written(&kept, &ExportFormat::Latex, Some("main.tex"));
+    let (_, inside) = latex.split_once("\\begin{onepage}").unwrap();
+    let (inside, _) = inside.split_once("\\end{onepage}").unwrap();
+    assert!(inside.contains("\\begin{multicols}{2}"), "{inside}");
+    let without = written("= One\n\nTwo.\n", &ExportFormat::Latex, Some("main.tex"));
+    assert!(!without.contains("multicol"));
+}

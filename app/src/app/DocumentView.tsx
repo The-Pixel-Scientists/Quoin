@@ -1942,7 +1942,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       : null;
     const boxable = place?.box !== undefined || place?.style === BOXED.name ? null : whole;
     // Typst never parts a heading from what is under it, nor breaks a picture (issue #455).
-    const keepable = place?.kept || place?.role === 'caption' || place?.role === 'part' || (!place?.several && place?.kind.type === 'heading') ? null : whole;
+    const gathered = place?.role === 'caption' || place?.role === 'part' || (!place?.several && place?.kind.type === 'heading') ? null : whole;
+    const keepable = place?.kept ? null : gathered;
+    const pageColumns = Number(shown?.view.settings?.columns ?? rest?.main?.settings?.columns ?? 1);
+    // A page that is all in columns has them already.
+    const splittable = pageColumns > 1 || place?.columns ? null : gathered;
+    const split = (count: number) => () => void pane.current?.putInColumns(count).then((why) => why && say(why, 'danger'));
     const keep = (on: boolean) => () => void pane.current?.keepTogether(on).then((why) => why && say(why, 'danger'));
     const counted = shown?.view.counts && sayWords(shown.view.counts, rest, file === doc.main, chosenWords, limit);
     const inItem = place !== null && isItem((place.cell && place.line) || place.kind);
@@ -1972,6 +1977,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       place?.box !== undefined && !place.style && ['Take the box off', 'text box callout remove plain shading background', () => putStyle(null)],
       keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid widow orphan', keep(true)],
       place?.kept && ['Let it run over two pages', 'keep together on one page remove split break', keep(false)],
+      splittable !== null && [`Put ${splittable} in two columns`, 'columns part of the page newsletter newspaper side by side text beside next to ingredients split halves', split(2)],
+      splittable !== null && [`Put ${splittable} in three columns`, 'columns part of the page newsletter newspaper side by side text split thirds', split(3)],
+      place?.columns === 2 && ['Make these columns three', 'in three columns part of the page change number of more', split(3)],
+      place?.columns === 3 && ['Make these columns two', 'in two columns part of the page change number of fewer', split(2)],
+      Boolean(place?.columns) && ['Take this out of its columns', 'columns remove part of the page one column back plain full width', split(0)],
       place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => putStyle(null)],
       backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph references', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
@@ -2029,7 +2039,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page', addPageBreak],
       ['Put this page in the middle, top to bottom', 'vertical align alignment vertically middle centre center of the page certificate title page half title dedication cover notice', putInMiddle],
-      ['Add a column break', 'insert start go to the next column newsletter', Number(shown?.view.settings?.columns ?? rest?.main?.settings?.columns ?? 1) > 1 ? addColumnBreak : () => say('The writing is in one column, so there is no next one to go to.', 'neutral', false, { label: 'Put it in columns', run: () => openSettings('Columns') })],
+      ['Add a column break', 'insert start go to the next column newsletter', pageColumns > 1 || place?.columns ? addColumnBreak : () => say('The writing is in one column, so there is no next one to go to.', 'neutral', false, { label: 'Put it in columns', run: () => openSettings('Columns') })],
       ['Start counting the pages again…', 'restart start page numbers again numbering from 1 first page number roman numerals i ii iii front matter preface contents section different insert', () => addList('pages')],
       ['Make a copy of a page', 'duplicate a page repeat again', () => say('Select what is on it and copy it. Then add a page break where the copy is to go, and paste.')],
       ['Curly or straight quotation marks', 'smart quotes speech marks apostrophe inverted commas quote marks', () => say('Type them straight: the pages have them curly, as the document’s language does. Each kind is among the special characters too.')],

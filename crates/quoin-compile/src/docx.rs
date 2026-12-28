@@ -113,6 +113,7 @@ pub(crate) fn docx(
         section: 0,
         across: false,
         runs_on: false,
+        split: None,
         closed: None,
         caption_below: false,
         keep: false,
@@ -451,6 +452,8 @@ pub(crate) struct Writer<'a> {
     /// on down the same page.
     across: bool,
     runs_on: bool,
+    /// How many columns the section is in, where that is its own (#501).
+    split: Option<usize>,
     /// Where the empty paragraph that ends the section before starts, if it
     /// has one, and that section's settings.
     closed: Option<(usize, String)>,
@@ -755,6 +758,9 @@ impl Writer<'_> {
     fn text_width(&self) -> usize {
         if let Some(room) = self.room {
             room
+        } else if let Some(columns) = self.split {
+            let all = self.paper.text_width(self.sideways[0]);
+            (all - (GAP * (columns - 1)).min(all / 2)) / columns
         } else if self.across {
             self.paper.text_width(self.sideways[0])
         } else {
@@ -830,6 +836,9 @@ impl Writer<'_> {
         out += &self
             .paper
             .section(self.sideways[0], self.across, &borders, &numbers);
+        if let Some(columns) = self.split {
+            let _ = write!(out, "<w:cols w:num=\"{columns}\" w:space=\"{GAP}\"/>");
+        }
         // Only in the first section, where the first page is.
         if self.section == 0 && (own || self.drawn.iter().any(|e| e.pages == "first")) {
             out.push_str("<w:titlePg/>");
@@ -885,6 +894,16 @@ impl Writer<'_> {
         self.finish_paragraph();
         self.runs_on |= self.end_section();
         self.across = across;
+    }
+
+    /// Writes the part `el` in as many `columns`, in a section on the same page.
+    fn in_columns(&mut self, el: &HtmlElement, columns: usize) {
+        let around = self.across;
+        self.go_across(true);
+        self.split = Some(columns);
+        self.children(el);
+        self.go_across(around);
+        self.split = None;
     }
 
     /// What starts the next column, where the next paragraph is to.
@@ -1313,6 +1332,14 @@ impl Writer<'_> {
                         self.starts.0 = side;
                     }
                 }
+            }
+            "div"
+                if let Some(columns) = laid_out::columns(el)
+                    && !(self.in_note || self.in_box || self.split.is_some())
+                    && self.room.is_none()
+                    && self.lists.is_empty() =>
+            {
+                self.in_columns(el, columns);
             }
             "div" if turns::is_column_break(el) => {
                 self.finish_paragraph();
@@ -2587,6 +2614,8 @@ fn relationships(rels: &[Rel]) -> String {
     out
 }
 
+/// The gap between the columns of a part of the page, in twentieths of a point.
+const GAP: usize = 440;
 const REL_LINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 /// What a header calls the picture behind the pages.

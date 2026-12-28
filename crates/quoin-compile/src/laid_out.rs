@@ -14,8 +14,9 @@ use typst::foundations::{
     Value, dict,
 };
 use typst::layout::{
-    Abs, AlignElem, ColumnsElem, Dir, GridChild, GridElem, GridItem, HAlignment, LayoutElem,
-    MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
+    Abs, AlignElem, ColbreakElem, ColumnsElem, Dir, GridChild, GridElem, GridItem, HAlignment,
+    LayoutElem, MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild,
+    StackElem,
 };
 use typst::model::{FigureElem, ParbreakElem, TableCell, TableElem};
 use typst::syntax::Span;
@@ -85,6 +86,33 @@ pub(crate) fn pictures(el: &HtmlElement) -> impl Iterator<Item = &HtmlElement> {
 }
 
 const BESIDE: &str = "beside-";
+
+/// How a part of the page in two or three columns is said (issue #501), which
+/// web pages and e-books do as it says.
+const COLUMNS: [(usize, &str); 2] = [
+    (2, "columns: 2; column-gap: 2em"),
+    (3, "columns: 3; column-gap: 2em"),
+];
+
+/// How many columns what is in the block `el` is in, where [`keep_words`]
+/// made it of some.
+pub(crate) fn columns(el: &HtmlElement) -> Option<usize> {
+    let style = attr(el, "style")?;
+    let found = COLUMNS.iter().find(|(_, said)| *said == style)?;
+    Some(found.0)
+}
+
+/// Has a break between two columns be one on a web page, where nothing else
+/// says so.
+pub(crate) fn keep_breaks(library: &mut Library) {
+    let mark = HtmlElem::new(typst_html::tag::div);
+    let mark = mark.with_attr(typst_html::attr::style, "break-before: column");
+    library.styles.push(Recipe::new(
+        Some(Selector::Elem(ColbreakElem::ELEM, None)),
+        Transformation::Content(mark.pack()),
+        Span::detached(),
+    ));
+}
 
 /// Whether all there is in `body` is one picture or figure.
 fn is_picture(body: &Content) -> bool {
@@ -267,6 +295,13 @@ fn held_by(it: &Content, rtl: bool) -> Option<Content> {
     let Ok(Value::Content(body)) = it.get_by_name("body") else {
         return None;
     };
+    if let Some(columns) = it.to_packed::<ColumnsElem>() {
+        let count = columns.count.get(StyleChain::default()).get();
+        if let Some((_, style)) = COLUMNS.iter().find(|(n, _)| *n == count) {
+            let made = block(body).with_attr(typst_html::attr::style, *style);
+            return Some(made.pack());
+        }
+    }
     let style = it
         .to_packed::<AlignElem>()
         .and_then(|align| align.alignment.get(StyleChain::default()).x())

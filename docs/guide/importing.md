@@ -35,6 +35,7 @@ These come across:
 - boxes with a colour behind them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them
 - what Quoin's own Word files keep together on one page
+- part of a document in two or three columns, where the rest is in one
 - pictures, with their alt text, and those that stand side by side in a table of
   their own. One between two steps of a numbered list is in the first of them, so the
   numbers go on
@@ -76,8 +77,9 @@ These do not:
 - fonts
 - the lines round words in a box with a heading in it, when it has no colour behind it:
   the words are with the rest
-- columns in only some of the document, except that the title, or a picture or table
-  on its own, stays across all the columns
+- columns in only some of the document, where they are more than three or most of it is
+  in another number of them. The title, or a picture or table on its own, stays across
+  all the columns
 - pictures in the header or footer, and any that are only for some pages
 - numbers with three parts in the clauses of an agreement, such as 1.1.1. They become
   (a), and the notes after the import say so
@@ -97,7 +99,7 @@ figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, boxes made with `tcolorbox`, `mdframed` or `framed`, tables with
 the widths of their columns, figures, figures side by side and in parts, the alt
 text of pictures where `\includegraphics` has one, footnotes, lists, code, larger and smaller words, page size, margins, two columns and what runs across
-them, numbered lines, wide pages, what `samepage` keeps together, empty space down the page, text size, indented first lines where
+them, a part in columns with `multicols`, numbered lines, wide pages, what `samepage` keeps together, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with
 `draftwatermark`, and kinds of figure the document makes for itself, such as

@@ -870,8 +870,9 @@ export const schema = new Schema({
       toDOM: (n) => {
         const { starts, style, label } = n.attrs as { starts: boolean; style: string; label: string };
         const kept = style === KEPT;
-        const said = kept ? `${starts ? 'What follows' : 'What comes before'} is kept on one page` : `${label}: ${starts ? 'the box starts here' : 'the box ends here'}`;
-        const title = kept ? 'The edge of what is kept on one page. To let it run over two, click here and press Delete.' : 'The edge of a box. To take the box off, click here and press Delete.';
+        const columns = partColumns(style) > 0;
+        const said = kept || columns ? `${starts ? 'What follows' : 'What comes before'} is ${columns ? label.toLowerCase() : 'kept on one page'}` : `${label}: ${starts ? 'the box starts here' : 'the box ends here'}`;
+        const title = kept ? 'The edge of what is kept on one page. To let it run over two, click here and press Delete.' : columns ? 'The edge of what is in columns on the pages. To take it out of them, click here and press Delete.' : 'The edge of a box. To take the box off, click here and press Delete.';
         return ['div', { class: `q-block q-edge ${starts ? 'q-edge-start' : 'q-edge-end'}`, 'data-box': style, contenteditable: 'false', role: 'separator', 'aria-label': said, title }, ...(starts ? [['span', { class: 'q-edge-label', 'aria-hidden': 'true' }, label]] : [])];
       },
     },
@@ -2173,7 +2174,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     }
     if (b.boxStarts !== undefined) {
       const style = b.style ?? '';
-      const label = style === KEPT ? 'Kept on one page' : (view.styles?.paragraph.find((s) => s.name === style)?.label ?? style);
+      const label = roundLabel(style) ?? (view.styles?.paragraph.find((s) => s.name === style)?.label ?? style);
       nodes.push(schema.nodes['edge']!.create({ ...attrs, starts: b.boxStarts, style, label }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: 'box', box: { starts: b.boxStarts, style } });
       pos += 1;
@@ -2557,10 +2558,26 @@ export function inLastLine(built: Built, pm: number): boolean {
 /** What the shell calls the style of blocks that are kept on one page, which is none of the document's (issue #455). */
 export const KEPT = 'block';
 
-/** The box round several blocks that this one is in, or an end of: its style, and the block it starts with (issue #454). With `kept`, what is kept on one page. */
-export function boxRound(built: Built, block: BlockMap, kept = false): { style: string; index: number } | null {
+/** What the shell calls the style of blocks that are in `count` columns while the rest of the page is not (issue #501). */
+export const inColumns = (count: number) => `columns(${count})`;
+
+/** How many columns a style of that kind has, or 0 for any other. */
+export const partColumns = (style: string) => [2, 3].find((n) => style === inColumns(n)) ?? 0;
+
+/** What to call blocks with one of these round them, or null where the style is one of the document's. */
+export function roundLabel(style: string): string | null {
+  if (style === KEPT) return 'Kept on one page';
+  const count = partColumns(style);
+  return count > 0 ? `In ${count === 2 ? 'two' : 'three'} columns` : null;
+}
+
+/** What can go round blocks: a box in a style of the document, one page for all of them, or columns. */
+export type Round = 'box' | 'kept' | 'columns';
+
+/** The box round several blocks that this one is in, or an end of: its style, and the block it starts with (issue #454). With `kind`, what is kept on one page or in columns. */
+export function boxRound(built: Built, block: BlockMap, kind: Round = 'box'): { style: string; index: number } | null {
   const open: BlockMap[] = [];
-  const counts = (b: BlockMap) => (b.box!.style === KEPT) === kept;
+  const counts = (b: BlockMap) => (b.box!.style === KEPT ? 'kept' : partColumns(b.box!.style) > 0 ? 'columns' : 'box') === kind;
   for (const b of built.blocks) {
     if (b === block) {
       if (b.box && counts(b)) return { style: b.box.style, index: b.index };

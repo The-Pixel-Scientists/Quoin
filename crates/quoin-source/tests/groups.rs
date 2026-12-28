@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! One box round several blocks (issue #454).
 
-use quoin_source::{BlockKind, Config, Document, EditError, Place, TOGETHER, TOGETHER_FITS};
+use quoin_source::{
+    BlockKind, COLUMNS, Config, Document, EVEN_COLUMNS, EditError, Place, TOGETHER, TOGETHER_FITS,
+};
 
 const DOC: &str = "\
 = Trip
@@ -302,11 +304,54 @@ fn blocks_kept_on_one_page_are_held_like_a_box() {
 }
 
 #[test]
+fn a_part_of_the_page_goes_in_columns_and_out_again() {
+    let mut doc = open("One.\n\n- Two\n- Three\n\nFour.\n");
+    let [two, three] = COLUMNS;
+    let at = block(&doc, "Two");
+    let patch = doc.set_box(at, block(&doc, "Three"), Some(two)).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    let made = "One.\n\n#columns(2, gutter: 2em)[\n\n- Two\n- Three\n\n]\n\nFour.\n";
+    assert_eq!(doc.source(), made);
+    let views = doc.view();
+    let ends = views.iter().filter(|b| b.box_starts.is_some());
+    assert!(ends.map(|b| b.style.as_deref()).eq([Some(two), Some(two)]));
+
+    // Not in columns of their own, nor with others.
+    let at = block(&doc, "Two");
+    assert_eq!(doc.set_box(at, at, Some(three)), Err(EditError::WrongKind));
+    assert_eq!(doc.set_box(0, at, Some(three)), Err(EditError::WrongKind));
+
+    let rule = doc.together_fits().unwrap();
+    doc.apply_locked(&rule).unwrap();
+    assert!(doc.source().starts_with(EVEN_COLUMNS), "{}", doc.source());
+    assert!(doc.together_fits().is_none());
+
+    let patch = doc.set_box(block(&doc, "#columns("), 0, None);
+    assert!(patch.is_ok());
+    let first = block(&doc, "#columns(");
+    let patch = doc.set_box(first, first, Some(three)).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(doc.source().ends_with(&made.replace("(2", "(3")));
+    let patch = doc.set_box(block(&doc, "Two"), 0, None).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(doc.source().ends_with("One.\n\n- Two\n- Three\n\nFour.\n"));
+
+    // A break to the next column would be one to the next page.
+    let mut doc =
+        open("#columns(2, gutter: 2em)[\n\nOne.\n\n#colbreak()\n\n#colbreak()\n\nTwo.\n\n]\n");
+    let patch = doc.set_box(block(&doc, "Two"), 0, None).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), "One.\n\nTwo.\n");
+}
+
+#[test]
 fn other_blocks_of_typst_are_left_alone() {
     for call in [
         "block",
         "block(breakable: true)",
         "block(breakable: false, inset: 8pt)",
+        "columns(2)",
+        "columns(4, gutter: 2em)",
     ] {
         let doc = open(&format!("#{call}[\n\nOne.\n\n]\n"));
         assert_eq!(doc.together(), 0, "{call}");

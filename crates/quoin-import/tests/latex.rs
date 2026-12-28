@@ -893,3 +893,33 @@ fn larger_and_smaller_words_keep_their_size() {
     }
     assert_eq!(notes, Vec::<String>::new());
 }
+
+#[test]
+fn a_part_of_the_page_in_columns_is_read() {
+    // #501.
+    let made = |body: &str| {
+        let main = with(
+            "\\usepackage{multicol}",
+            &format!("Before.\n{body}\nAfter."),
+        )
+        .main;
+        let words = main.split_once("Before.\n\n").unwrap().1;
+        words.strip_suffix("\n\nAfter.\n").unwrap().to_string()
+    };
+    let two = "\\begin{multicols}{2}[Across both.]\nOne.\n\\columnbreak\n\nTwo.\n\\end{multicols}";
+    assert_eq!(
+        made(two),
+        "Across both.\n\n#columns(2, gutter: 2em)[\n\nOne.\n\n#colbreak()\n\nTwo.\n\n]"
+    );
+    // Quoin has two or three.
+    let four = "\\begin{multicols*}{4}\nOne.\n\\end{multicols*}";
+    assert_eq!(made(four), "#columns(3, gutter: 2em)[\n\nOne.\n\n]");
+    // A box in a list or in columns has none of its own.
+    let inside = "\\begin{multicols}{2}\n\\begin{multicols}{2}\nOne.\n\\columnbreak\n\nTwo.\n\\end{multicols}\n\\end{multicols}";
+    assert_eq!(
+        made(inside),
+        "#columns(2, gutter: 2em)[\n\nOne.\n\nTwo.\n\n]"
+    );
+    let list = "\\begin{itemize}\n\\item One.\n\\begin{multicols}{2}\nTwo.\n\\end{multicols}\n\\end{itemize}";
+    assert_eq!(made(list), "- One.\n\n  Two.");
+}

@@ -3,7 +3,7 @@
 //! in Markdown, `tcolorbox` and its like in LaTeX. Each is one of the
 //! document's own styles round them, as Quoin makes one.
 
-use quoin_source::{StyleLook, TOGETHER};
+use quoin_source::{COLUMNS, StyleLook, TOGETHER, round_blocks};
 
 use crate::model::{Block, Doc, Style};
 
@@ -55,6 +55,8 @@ fn callout_look(kind: &str) -> StyleLook {
 enum Place {
     /// On the page itself, the only place where Quoin draws one.
     Page,
+    /// There too, in columns that are for part of it.
+    Columns,
     /// In a list, a quotation or another box.
     Within,
     Cell,
@@ -142,13 +144,18 @@ impl Doc {
     }
 }
 
+/// Whether `style` stands for one of Typst's own calls round blocks.
+fn typsts(style: &str) -> bool {
+    round_blocks(style) != style
+}
+
 /// Has `styles` hold that of each callout in `blocks`.
 fn named(blocks: &[Block], styles: &mut Vec<Style>) {
     for block in blocks {
         let Block::Boxed(name, inside) = block else {
             continue;
         };
-        if name == TOGETHER {
+        if typsts(name) {
             named(inside, styles);
         } else if !styles.iter().any(|s| s.name == *name) {
             styles.push(Style {
@@ -184,8 +191,11 @@ fn settle(blocks: Vec<Block>, place: Place) -> Vec<Block> {
             }
             Block::Boxed(..) => {
                 if let Block::Boxed(style, inside) = block {
-                    // A box can go in what is kept on one page.
-                    let within = match style == TOGETHER {
+                    // A box can go in what is kept on one page, or in columns.
+                    let within = match typsts(&style) {
+                        true if COLUMNS.contains(&&*style) && place == Place::Page => {
+                            Place::Columns
+                        }
                         true => place,
                         false => Place::Within,
                     };
@@ -215,10 +225,16 @@ fn one(style: String, mut inside: Vec<Block>, place: Place) -> Vec<Block> {
                 | Block::Bibliography { .. }
         )
     };
-    if place == Place::Cell || inside.is_empty() || inside.iter().any(refused) {
-        return inside;
-    }
-    if place == Place::Within && style == TOGETHER {
+    let columns = COLUMNS.contains(&&*style);
+    if place == Place::Cell
+        || inside.is_empty()
+        || inside.iter().any(refused)
+        || (place == Place::Within && typsts(&style))
+        || (place == Place::Columns && columns)
+    {
+        if columns {
+            inside.retain(|b| !matches!(b, Block::ColumnBreak));
+        }
         return inside;
     }
     if place == Place::Within {
@@ -231,7 +247,7 @@ fn one(style: String, mut inside: Vec<Block>, place: Place) -> Vec<Block> {
         }
     }
     match &mut inside[..] {
-        [Block::Paragraph(body)] if style != TOGETHER => vec![Block::Styled {
+        [Block::Paragraph(body)] if !typsts(&style) => vec![Block::Styled {
             style,
             body: std::mem::take(body),
         }],

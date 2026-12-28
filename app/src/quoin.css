@@ -429,8 +429,10 @@
 .q-visual .q-edge:is(:hover, .ProseMirror-selectednode) .q-edge-label {
   opacity: 1;
 }
-/* What is kept on one page has no look on it, so only a thin line says so (issue #455). */
-.q-visual [data-box='block'] {
+/* What is kept on one page has no look on it, so only a thin line says so (issue #455),
+   nor has what is in columns on the pages (issue #501). */
+.q-visual [data-box='block'],
+.q-visual [data-box^='columns'] {
   --q-bar: 1px dashed var(--color-muted);
 }
 .q-visual .q-edge-start + .q-held {

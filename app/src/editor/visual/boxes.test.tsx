@@ -8,7 +8,7 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import boxes from './boxes-view.json';
-import { KEPT, boxed, boxRound, build, inLastLine, lastFigure } from './model.ts';
+import { KEPT, boxed, boxRound, build, inColumns, inLastLine, lastFigure } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { PLAIN_LOOK, styleSheet } from './styleLook.ts';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -163,6 +163,42 @@ describe('what is kept on one page (issue #455)', () => {
     await act(() => boxedOnly.editor.keepTogether(true));
     const [edit] = boxedOnly.edits as { block: number; last: number }[];
     expect(edit).toMatchObject({ op: 'setParagraphStyle', style: KEPT, around: true });
+    expect(edit!.last).toBeGreaterThan(edit!.block);
+  });
+});
+
+describe('part of a page in columns (issue #501)', () => {
+  const two: EditorView = { ...view, blocks: view.blocks.map((b) => (b.boxStarts === undefined ? b : { ...b, style: inColumns(2) })) };
+
+  it('says so at its edge', () => {
+    const { box, editor, onPlace, onThing } = open(two);
+    expect(box.querySelector('.q-edge-label')?.textContent).toBe('In two columns');
+    expect(box.querySelector('.q-edge')?.getAttribute('aria-label')).toBe('What follows is in two columns');
+    act(() => editor.reveal(at('A coat')));
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ box: undefined, kept: false, columns: 2 }));
+    act(() => editor.reveal(at('#note[')));
+    expect(onThing).toHaveBeenLastCalledWith('In two columns');
+  });
+
+  it('changes how many there are, and goes back to one', async () => {
+    const { edits, editor } = open(two);
+    act(() => editor.reveal(at('A coat')));
+    await act(() => editor.putInColumns(2));
+    expect(edits).toEqual([]);
+    await act(() => editor.putInColumns(3));
+    expect(edits.pop()).toEqual({ op: 'setParagraphStyle', block: starts, style: 'columns(3)', around: true });
+    await act(() => editor.putInColumns(0));
+    expect(edits.pop()).toEqual({ op: 'setParagraphStyle', block: starts, style: null, around: true });
+  });
+
+  it('takes the whole of a list', async () => {
+    const { edits, editor } = open();
+    act(() => editor.reveal(at('A coat')));
+    await act(() => editor.putInColumns(0));
+    expect(edits).toEqual([]);
+    await act(() => editor.putInColumns(2));
+    const [edit] = edits as { block: number; last: number }[];
+    expect(edit).toMatchObject({ op: 'setParagraphStyle', style: 'columns(2)', around: true });
     expect(edit!.last).toBeGreaterThan(edit!.block);
   });
 });

@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use quoin_source::{
-    BLANK, Behind, DOTS, Language, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER,
+    BLANK, Behind, COLUMNS, DOTS, Language, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER,
 };
 
 use unicode_normalization::UnicodeNormalization;
@@ -90,6 +90,7 @@ pub fn read(
         outside: false,
         hang: None,
         passes: false,
+        in_columns: false,
         before: 0,
         numbers: Vec::new(),
         targets: Vec::new(),
@@ -218,6 +219,8 @@ struct Reader<'a> {
     /// figure or a cell, and whether the next of `blocks` still does.
     flow: bool,
     passes: bool,
+    /// Whether that is in columns while most of the page is not (#501).
+    in_columns: bool,
     /// How much further in those of this paragraph alone are.
     hang: Option<f64>,
     /// How the pages are numbered here, as Typst has it.
@@ -975,6 +978,7 @@ impl Reader<'_> {
                 self.input.option();
                 self.block(Block::ColumnBreak);
             }
+            "columnbreak" if self.in_columns => self.block(Block::ColumnBreak),
             "columnbreak" => {}
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
@@ -2191,6 +2195,25 @@ impl Reader<'_> {
             let blocks = self.blocks(&inside);
             if self.body {
                 self.out.push(Block::Boxed(TOGETHER.into(), blocks));
+            }
+            return;
+        }
+        if matches!(name, "multicols" | "multicols*") && self.body && self.doc.page.columns < 2 {
+            let count = self.input.group();
+            let above = self.input.option();
+            let inside = self.input.environment(name);
+            self.end_paragraph();
+            let around = std::mem::replace(&mut self.in_columns, true);
+            // What goes across all of them stands above.
+            let above = self.blocks(&above.unwrap_or_default());
+            self.passes = true;
+            let blocks = self.blocks(&inside);
+            self.in_columns = around;
+            self.out.extend(above);
+            match count.trim() {
+                "1" => self.out.extend(blocks),
+                "2" => self.out.push(Block::Boxed(COLUMNS[0].into(), blocks)),
+                _ => self.out.push(Block::Boxed(COLUMNS[1].into(), blocks)),
             }
             return;
         }
