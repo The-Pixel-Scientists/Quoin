@@ -502,7 +502,8 @@ preview and an export. Exports read the files as they are, through `ExportWorld`
 the size they are drawn (`smaller.rs`).
 
 A cropped picture is a new file beside the whole one (`crop.rs`), named so that the way
-back can be found.
+back can be found. One that is turned (`turn.rs`) is too, and is always made from the
+picture as it was, however often it is turned.
 
 ## Import
 

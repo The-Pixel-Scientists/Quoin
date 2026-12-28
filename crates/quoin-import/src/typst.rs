@@ -111,6 +111,9 @@ pub fn write(doc: &Doc) -> String {
             CHAPTERS
         });
     }
+    if let Some(sign) = doc.bullet {
+        let _ = writeln!(out, "#set list(marker: [{sign}])");
+    }
     if doc.items {
         out.push_str(ITEMS);
     }

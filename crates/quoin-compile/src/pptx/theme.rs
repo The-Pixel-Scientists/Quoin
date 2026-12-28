@@ -15,6 +15,8 @@ pub(super) struct Theme {
     /// Which of the theme's colours the titles have.
     pub(super) titles: &'static str,
     pub(super) bold: bool,
+    /// The sign of every bulleted list, where it has one of its own.
+    pub(super) bullet: Option<char>,
 }
 
 /// The font for `font` on slides. PowerPoint puts any other in place of one
@@ -72,5 +74,6 @@ pub(super) fn theme(look: &Look) -> Theme {
         xml,
         titles: if colour.is_some() { "tx2" } else { "tx1" },
         bold: heading.is_none_or(|h| h.bold),
+        bullet: look.bullet(),
     }
 }

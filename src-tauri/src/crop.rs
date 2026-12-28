@@ -21,7 +21,7 @@ const CROPPED: &str = "-cropped";
 const KINDS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// `path` as its folder, the name in it, and what kind of file it is.
-fn parts(path: &str) -> (&str, &str, &str) {
+pub(crate) fn parts(path: &str) -> (&str, &str, &str) {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
     let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
     (folder, stem, kind)
@@ -29,7 +29,12 @@ fn parts(path: &str) -> (&str, &str, &str) {
 
 /// What a cropped picture was called before, or `None` for a whole one.
 fn uncropped(stem: &str) -> Option<&str> {
-    let (whole, after) = stem.rsplit_once(CROPPED)?;
+    without(stem, CROPPED)
+}
+
+/// `stem` as it was before `ending` went on it, and perhaps a number.
+pub(crate) fn without<'a>(stem: &'a str, ending: &str) -> Option<&'a str> {
+    let (whole, after) = stem.rsplit_once(ending)?;
     let counted = after
         .strip_prefix('-')
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
@@ -40,7 +45,11 @@ fn uncropped(stem: &str) -> Option<&str> {
 /// beside it.
 fn whole(root: &Path, path: &str) -> Option<String> {
     let (folder, stem, _) = parts(path);
-    let stem = uncropped(stem)?;
+    beside(root, folder, uncropped(stem)?)
+}
+
+/// The picture in `folder` with the name `stem`, whatever its kind.
+pub(crate) fn beside(root: &Path, folder: &str, stem: &str) -> Option<String> {
     let there = std::fs::read_dir(root.join(folder)).ok()?;
     let mut names: Vec<String> = there
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -57,9 +66,9 @@ fn whole(root: &Path, path: &str) -> Option<String> {
     })
 }
 
-/// The folder that a crop of the picture at `path` goes in: the same one,
+/// The folder that what is made of the picture at `path` goes in: the same one,
 /// unless that is a way out of the document's own.
-fn folder_for<'a>(root: &Path, path: &'a str) -> &'a str {
+pub(crate) fn folder_for<'a>(root: &Path, path: &'a str) -> &'a str {
     let (folder, ..) = parts(path);
     let real = |p: &Path| std::fs::canonicalize(p).ok();
     let inside = real(&root.join(folder))

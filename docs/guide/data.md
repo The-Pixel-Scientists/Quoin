@@ -66,6 +66,11 @@ data changes.
 
 ## Charts
 
+To draw a table that is in the document already, put the cursor in it, press Ctrl+K, type
+`chart` and choose **Make a chart of this table**. Its numbers go into a CSV file in the
+document's folder, without a row for the total, and the same window opens on them. The chart
+follows that file and not the table, so make it again when the table changes.
+
 There are four kinds: columns, bars, lines and points. Columns and bars compare
 amounts, lines show change over time, and points show how two numbers go
 together.

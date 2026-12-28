@@ -63,6 +63,8 @@ These come across:
   whether the first page is without them
 - words across the pages, such as DRAFT, and a line round the page, where they are the
   same on every page
+- the sign of bulleted lists, where all of them have the same dash, square, circle,
+  tick or arrow
 - the colour of the headings, where all of them have the same one
 - a picture as large as the page behind the words, such as a letterhead, on every page or
   the first alone

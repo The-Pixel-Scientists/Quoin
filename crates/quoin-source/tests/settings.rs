@@ -380,3 +380,17 @@ fn a_label_is_a_width_and_a_height() {
         assert!(doc.set_doc_setting("page", "paper", Some(wrong)).is_err());
     }
 }
+
+#[test]
+fn bulleted_lists_have_a_sign_for_the_whole_document() {
+    // Issue #493.
+    let mut doc = open("- One\n- Two\n");
+    let patch = doc.set_doc_setting("list", "marker", Some("[–]")).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(doc.source().starts_with("#set list(marker: [–])\n"));
+    assert_eq!(doc.doc_settings().bullet.as_deref(), Some("[–]"));
+    let patch = doc.set_doc_setting("list", "marker", None).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.doc_settings().bullet, None);
+    assert!(!doc.source().contains("marker"));
+}

@@ -514,7 +514,7 @@ pub(super) struct Numbering {
     pub(super) indents: HashMap<String, Vec<f64>>,
     /// The number at each level as Word has it, such as `%1.%2`, and
     /// Typst's sign for how that level counts.
-    texts: HashMap<String, Vec<(String, char)>>,
+    pub(super) texts: HashMap<String, Vec<(String, char)>>,
     /// The list that each one counts in, where several share it.
     kinds: HashMap<String, String>,
 }

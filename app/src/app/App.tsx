@@ -642,16 +642,16 @@ function Window() {
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
-          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'save as pdf convert turn into word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible', run: exportAsPdf },
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'save as pdf convert turn into word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible smaller file compress shrink pictures email', run: exportAsPdf },
           ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague someone', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
-          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides', run: () => void print() },
+          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides some pages only range', run: () => void print() },
           { id: 'booklet', group: 'Actions', title: 'Print as a booklet to fold…', icon: 'page', words: 'leaflet brochure pamphlet programme order of service zine two pages per sheet half fold imposition a5', run: exportBooklet },
           { id: 'labels', group: 'Actions', title: 'Print labels or cards on sheets…', icon: 'page', words: 'address label sticker name badge business card place card several copies on one page sheet', run: exportLabels },
         );
       }
       const comments = workspace.layout.comments !== 'hidden' && !leavePages;
-      all.push({ id: 'panel-comments', group: 'Actions', title: comments ? 'Hide the comments' : 'Show the comments', icon: 'text', words: 'panel remarks notes review feedback replies', run: toggleComments });
+      all.push({ id: 'panel-comments', group: 'Actions', title: comments ? 'Hide the comments' : 'Show the comments', icon: 'text', words: 'panel remarks notes review feedback replies reply resolve delete', run: toggleComments });
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the pages' : 'Show the pages', icon: 'page', words: 'page preview print layout split screen side by side', run: () => toggle('preview') });
     }

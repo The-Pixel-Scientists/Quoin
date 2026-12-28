@@ -48,6 +48,7 @@ pub mod whole;
 
 mod grammar;
 mod sources;
+mod turn;
 mod zotero;
 
 use quoin_versions::words;
@@ -175,6 +176,7 @@ pub fn run() {
             files::picture,
             crop::crop_picture,
             crop::whole_picture,
+            turn::turn_picture,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,

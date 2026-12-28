@@ -309,6 +309,11 @@ they will in the finished document.
   own: the whole picture stays in the document's folder, and **Crop** can show it again.
   If there is something in it that nobody should see, take the whole one out of the
   folder before you send that. Drawings in SVG and PDF cannot be cropped.
+- **Turn** turns a photo or a scan that lies on its side, a quarter to the right with each
+  click. It stays as large as it was, and turning it all the way round leads back to the
+  first file. Ctrl+K has a turn to the left.
+- **Replace** puts another picture there, such as a newer version. Its size, its place, its
+  caption and its alt text stay, so check that the alt text is still true.
 - In a list, a picture goes in the item you are in, under its words, and the numbers go
   on after it: press Enter for the next step, or write on for more words in the same one.
   In a table it goes in the cell. **Change caption** beside its alt text opens a box
@@ -358,6 +363,9 @@ line, and what a screen reader reads the document in. In Arabic, Hebrew, Persian
 
 Long words are broken with a hyphen at the ends of lines when both edges line up. The
 box under that one breaks them without it, or never.
+
+**Bulleted lists** has other signs than the round one: a dash, a square, a circle, a tick
+or an arrow, for every list in the document.
 
 **Colour of the headings** is for all of them and the title. Choose one from the list, or
 **Another colour** for one of your own, such as `#a32020`. Word, slides, web pages and LaTeX

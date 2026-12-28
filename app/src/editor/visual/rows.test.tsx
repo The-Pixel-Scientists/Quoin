@@ -57,10 +57,10 @@ describe('pictures side by side (issue #370)', () => {
 
   it('offer what can be done with those next to them', () => {
     const { buttons } = open();
-    expect(buttons('quay.png')).toEqual(['Change alt text', 'Size', 'Add a caption']);
-    expect(buttons('low.png')).toEqual(['Change alt text', 'Put beside the one above', 'Take out of the row']);
-    expect(buttons('high.png')).toEqual(['Add alt text', 'Move left', 'Take out of the row']);
-    expect(buttons('tide.png')).toEqual(['Add alt text', 'Size', 'Put beside the one above']);
+    expect(buttons('quay.png')).toEqual(['Change alt text', 'Size', 'Replace', 'Add a caption']);
+    expect(buttons('low.png')).toEqual(['Change alt text', 'Replace', 'Put beside the one above', 'Take out of the row']);
+    expect(buttons('high.png')).toEqual(['Add alt text', 'Replace', 'Move left', 'Take out of the row']);
+    expect(buttons('tide.png')).toEqual(['Add alt text', 'Size', 'Replace', 'Put beside the one above']);
   });
 
   it('go together, change places and come apart', async () => {

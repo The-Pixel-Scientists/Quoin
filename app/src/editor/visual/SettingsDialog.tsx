@@ -132,6 +132,15 @@ const PAGE_COLOURS = [
   ['rgb("#f3f4f6")', 'Pale grey'],
 ] as const;
 
+/** Signs for bulleted lists, at every level. */
+const BULLETS = [
+  ['[–]', '– Dash'],
+  ['[▪]', '▪ Square'],
+  ['[○]', '○ Circle'],
+  ['[✓]', '✓ Tick'],
+  ['[→]', '→ Arrow'],
+] as const;
+
 /** Colours for headings, dark enough to read on every one of those. */
 const HEADING_COLOURS = [
   ['rgb("#1f3a5f")', 'Dark blue'],
@@ -197,6 +206,7 @@ interface Form {
   font: string;
   headingFont: string;
   headingFill: string;
+  bullet: string;
   leading: string;
   indent: string;
   justify: string;
@@ -226,7 +236,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -240,7 +250,7 @@ const anyRuns = (f: Form, own: ByHand) => {
 /** The edits that turn `was` into `now`, one argument each. */
 export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string, /** What the document has in Typst of its own. */ own: ByHand = {}): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'par' | 'par.line' | 'chapters', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
@@ -251,6 +261,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   if (was.headings !== now.headings) set('heading', 'numbering', now.headings || null);
   if (was.font !== now.font) set('text', 'font', str(now.font));
   if (was.headingFont !== now.headingFont) set('heading text', 'font', str(now.headingFont));
+  if (was.bullet !== now.bullet) set('list', 'marker', now.bullet || null);
   if (was.headingFill !== now.headingFill) set('heading text', 'fill', now.headingFill || null);
   if (was.leading !== now.leading) set('par', 'leading', now.leading || null);
   if (was.indent !== now.indent) set('par', 'first-line-indent', now.indent || null);
@@ -598,6 +609,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             {!templated && <HeadingColour value={form.headingFill} onChange={put('headingFill')} />}
             {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
             {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
+            {!templated && <Choice label="Bulleted lists" value={form.bullet} onChange={put('bullet')} options={BULLETS} none="• Round, and others further in" />}
             {!templated && <Choice label="Main headings" value={form.chapters} onChange={put('chapters')} options={MAIN} none="Carry on down the page" />}
             {!templated && <Choice label="Columns" value={form.columns} onChange={put('columns')} options={COLUMNS} none="One" />}
             {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}

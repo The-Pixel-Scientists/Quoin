@@ -20,7 +20,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, saidBeside } from './cells.ts';
+import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, rowsOf, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
 import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
@@ -38,9 +38,10 @@ import { fitGaps } from './gaps.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
 import { carryOn } from './series.ts';
+import { chartData } from './tableData.ts';
 import { givesWay, productsOf, sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
-import type { Looks } from './pictures.ts';
+import type { Looks, PictureChange } from './pictures.ts';
 import { dragCorner } from './pictureDrag.ts';
 import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
 import { nextSize, shareOf } from './sizes.ts';
@@ -145,8 +146,8 @@ function pictureAt(doc: PMNode, at: number): NodeSelection | null {
 export interface VisualEditorHandle {
   /** The page's paragraphs, for the grammar check. */
   paragraphs: () => string[];
-  /** The picture that is selected, or whose caption the cursor is in. */
-  picture: () => Picture | null;
+  /** The picture that is selected, or whose caption the cursor is in, or the one at a source byte offset. */
+  picture: (at?: number) => Picture | null;
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
   /** Puts the cursor at a source byte offset. */
@@ -188,6 +189,8 @@ export interface VisualEditorHandle {
   addUp: (language: string, average?: boolean) => Promise<Sum | null>;
   /** Multiplies the two columns before the one the cursor is in, and answers for how many rows (issue #466). */
   multiply: (language: string) => Promise<number>;
+  /** The table the cursor is in as a data file for a chart, or null where it has no numbers (issue #492). */
+  tableData: () => string | null;
   /** Goes on with the days, dates or numbers of the column or row the cursor is in, and answers in how many cells (issue #489). */
   carryOn: (language: string, along: boolean) => Promise<number>;
   /** Starts a new line in the same paragraph, as Shift+Enter does. */
@@ -357,7 +360,7 @@ interface Props {
   /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
   onThing?: (what: string) => void;
   /** The person asked to change a picture: its alt text, its size and side, or what of it shows. */
-  onAlt?: (picture: Picture, what?: 'size' | 'crop' | 'caption') => void;
+  onAlt?: (picture: Picture, what?: Exclude<PictureChange, 'alt'>) => void;
   /** A picture is to be chosen for where the cursor is. */
   onAddPicture?: () => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
@@ -2043,7 +2046,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
-          if (p && (does === 'size' || does === 'crop')) latest.current.onAlt?.(p, does);
+          if (p && (does === 'size' || does === 'crop' || does === 'turn' || does === 'replace')) latest.current.onAlt?.(p, does);
           else if (p && does === 'words') latest.current.onAlt?.(p, 'caption');
           else if (p) latest.current.onAlt?.(p);
           return true;
@@ -2489,7 +2492,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     ref,
     () => ({
       setKind,
-      picture: () => {
+      picture: (start) => {
+        if (start !== undefined) return built.current.pictures.find((p) => p.call.start === start) ?? null;
         const { selection } = pm.current?.state ?? {};
         const node = selection instanceof NodeSelection ? selection.node : null;
         const block = selection && blockAt(built.current, selection.from);
@@ -2622,6 +2626,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         });
         pm.current?.focus();
         return why === null ? rows : 0;
+      },
+      tableData: () => {
+        const state = pm.current?.state;
+        const at = state ? cellAround(state.selection.$from) : null;
+        if (!state || at === null) return null;
+        const { rows, headed } = rowsOf(state.doc, at);
+        return chartData(rows, headed);
       },
       carryOn: async (language, along) => {
         let filled = 0;

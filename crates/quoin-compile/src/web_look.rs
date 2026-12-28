@@ -44,6 +44,8 @@ pre { overflow-x: auto; padding: 0.9em 1.1em; background: #f4f6f8; line-height: 
 pre code { font-size: 1em; }
 blockquote { margin: 1.5em 0; padding-inline-start: 1.2em; border-inline-start: 3px solid; }
 li { margin: 0.25em 0; }
+li > p { margin: 0; }
+li > p + p { margin-top: 0.75em; }
 li > ul, li > ol { margin: 0.25em 0; }
 dt { font-weight: bold; }
 dd { margin: 0 0 0.75em 1.5em; }
@@ -120,6 +122,9 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
             let _ = write!(style, " text-align: {side};");
         }
         let _ = writeln!(out, "h{n} {{ {style} }}");
+    }
+    if let Some(sign) = look.bullet() {
+        let _ = writeln!(out, "ul {{ list-style-type: \"{sign}  \"; }}");
     }
     let accent = look.sheet().and_then(|s| s.accent);
     if let Some(accent) = accent {

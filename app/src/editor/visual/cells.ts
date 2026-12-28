@@ -169,6 +169,18 @@ export function saidBeside(doc: PMNode, pos: number): { above: string[]; before:
   };
 }
 
+/** What every cell of the table at `pos` says, by row and column. One that is merged is in the first place it has. */
+export function rowsOf(doc: PMNode, pos: number): { rows: string[][]; headed: boolean } {
+  const cells = cellsOf(doc, tableOf(doc, pos));
+  const rows: string[][] = [];
+  for (const c of cells) {
+    const row = (rows[c.row] ??= []);
+    while (row.length < c.column) row.push('');
+    row[c.column] = says(c).trim().replace(/\s+/g, ' ');
+  }
+  return { rows: Array.from(rows, (r) => Array.from(r ?? [], (c) => c ?? '')), headed: cells.some((c) => c.row === 0 && c.node.attrs['header'] === true) };
+}
+
 /** What `cell` says. Live data and the like are one node each, and show what they say. */
 const says = (cell: Found) => cell.node.textBetween(0, cell.node.content.size, ' ', (leaf) => String(leaf.attrs['label'] ?? ''));
 

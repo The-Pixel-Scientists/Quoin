@@ -47,6 +47,9 @@ pub struct DocSettings {
     pub font_by_hand: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub heading_font_by_hand: bool,
+    /// The sign of every bulleted list, as Typst has it: `[–]` (#493).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet: Option<String>,
     /// The colour of every heading and of the title, as Typst has it (#486).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heading_fill: Option<String>,
@@ -145,6 +148,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("text", "font"),
     (HEADING_TEXT, "font"),
     (HEADING_TEXT, "fill"),
+    ("list", "marker"),
     ("par", "leading"),
     ("par", "spacing"),
     ("par", "first-line-indent"),
@@ -407,6 +411,7 @@ impl Document {
                     (HEADING_TEXT, "fill") if rule.leading => {
                         (&mut d.heading_fill, Some(raw.to_string()))
                     }
+                    ("list", "marker") if rule.leading => (&mut d.bullet, Some(raw.to_string())),
                     ("par", "leading") if rule.leading => (&mut d.leading, Some(raw.to_string())),
                     ("par", "spacing") if rule.leading => (&mut d.spacing, Some(raw.to_string())),
                     ("par", "first-line-indent") if rule.leading => {
