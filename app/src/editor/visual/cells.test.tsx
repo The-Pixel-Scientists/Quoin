@@ -129,6 +129,8 @@ describe('several cells of a table (issue #396)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Merge the cells' }));
     expect(apply).toHaveBeenCalledWith({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block, change: 'merge' });
     expect(screen.getByRole('button', { name: 'Delete 2 columns' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 rows below' }));
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ block, change: 'rowsBelow' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete 2 rows' }));
     expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ change: 'deleteRows' }));
   });

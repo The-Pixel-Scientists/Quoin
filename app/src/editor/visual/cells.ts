@@ -163,10 +163,24 @@ export function leaving(doc: PMNode, sel: CellsSelection, back: boolean): Select
 export function saidBeside(doc: PMNode, pos: number): { above: string[]; before: string[] } {
   const here = spot(doc.nodeAt(pos)!);
   const all = cellsOf(doc, tableOf(doc, pos)).filter((c) => c.pos !== pos && !c.node.attrs['header']);
-  // Live data and the like are one node each, and show what they say.
-  const said = (cells: Found[]) => cells.map((c) => c.node.textBetween(0, c.node.content.size, ' ', (leaf) => String(leaf.attrs['label'] ?? '')));
   return {
-    above: said(all.filter((c) => c.row < here.row && c.column <= here.column && c.column + c.span > here.column)),
-    before: said(all.filter((c) => c.column < here.column && c.row <= here.row && c.row + c.deep > here.row)),
+    above: all.filter((c) => c.row < here.row && c.column <= here.column && c.column + c.span > here.column).map(says),
+    before: all.filter((c) => c.column < here.column && c.row <= here.row && c.row + c.deep > here.row).map(says),
   };
+}
+
+/** What `cell` says. Live data and the like are one node each, and show what they say. */
+const says = (cell: Found) => cell.node.textBetween(0, cell.node.content.size, ' ', (leaf) => String(leaf.attrs['label'] ?? ''));
+
+/** The cells of the column of the one at `pos` that are not headings or merged, with what the two before each say. */
+export function columnOf(doc: PMNode, pos: number): { table: PMNode; column: number; rows: { row: number; said: string; before: [string, string] }[] } {
+  const { column } = spot(doc.nodeAt(pos)!);
+  const table = tableOf(doc, pos);
+  const single = cellsOf(doc, table).filter((c) => c.span === 1 && c.deep === 1 && !c.node.attrs['header']);
+  const at = (row: number, column: number) => single.find((c) => c.row === row && c.column === column);
+  const rows = single.flatMap((c) => {
+    const before = [at(c.row, column - 2), at(c.row, column - 1)];
+    return c.column === column && before[0] && before[1] ? [{ row: c.row, said: says(c), before: [says(before[0]), says(before[1])] as [string, string] }] : [];
+  });
+  return { table: doc.nodeAt(table)!, column, rows };
 }

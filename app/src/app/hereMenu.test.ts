@@ -18,6 +18,11 @@ it('offers what can be done where the pointer is', () => {
   expect(said({ table: true })).toEqual(['paste', 'rule', 'Size of the picture…', 'rule', 'Add row above', 'Add row below', 'More for the table']);
 });
 
+it('offers as many rows as are selected (#464)', () => {
+  const several = [command('Merge the cells', 'table selected join'), command('Add 3 rows below', 'table selected insert'), command('Add 3 rows above', 'table selected insert'), command('Add column after', 'table selected insert')];
+  expect(said({ table: true, selected: true }, several)).toEqual(['cut', 'copy', 'paste', 'rule', 'Add 3 rows above', 'Add 3 rows below', 'Add column after', 'More for the table']);
+});
+
 it('leaves out what needs something else first, and does what is chosen', () => {
   const waits = command('Crop the picture…', '', { later: true });
   expect(said({}, [waits])).toEqual(['paste']);

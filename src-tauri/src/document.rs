@@ -55,9 +55,9 @@ pub(crate) struct Open {
     pub(crate) location: Location,
     pub(crate) compiler: Compiler,
     /// Files this window has just written, so the watcher skips them.
-    own: OwnWrites,
+    pub(crate) own: OwnWrites,
     /// Watches the folder for changes made outside Quoin while open.
-    _watch: Option<Watch>,
+    pub(crate) watch: Option<Watch>,
     /// Files open in the visual editor, by path.
     pub(crate) editors: HashMap<String, EditorDoc>,
     /// Files Quoin has just copied into the folder, which go again if the
@@ -104,7 +104,7 @@ impl Open {
             compiler: Compiler::open(&location).unwrap(),
             location,
             own: OwnWrites::default(),
-            _watch: None,
+            watch: None,
             editors: HashMap::new(),
             fresh: HashSet::new(),
             setters: Setters::new().unwrap(),
@@ -146,7 +146,7 @@ impl Documents {
                 location,
                 compiler,
                 own: OwnWrites::default(),
-                _watch: None,
+                watch: None,
                 editors: HashMap::new(),
                 fresh: HashSet::new(),
                 setters: Setters::new().unwrap(),
@@ -159,6 +159,22 @@ impl Documents {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(label.to_string(), Arc::new(Mutex::new(open)));
+    }
+
+    /// Has the document of the window `label` go on with what `before` had of
+    /// it: what the visual editor can undo, and the files that can still go.
+    pub(crate) fn carry_on(&self, label: &str, before: &Mutex<Open>) -> Result<(), String> {
+        let (editors, fresh) = {
+            let mut before = before.lock().map_err(|e| e.to_string())?;
+            (
+                std::mem::take(&mut before.editors),
+                std::mem::take(&mut before.fresh),
+            )
+        };
+        let open = self.get(label)?;
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        (open.editors, open.fresh) = (editors, fresh);
+        Ok(())
     }
 
     /// Every open document with its window's label, in the labels' order.
@@ -459,6 +475,29 @@ fn info(location: &Location) -> DocumentInfo {
     }
 }
 
+/// Watches the folder of the document in the window `label`, and tells the
+/// window what changed.
+pub(crate) fn watching<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    root: &Path,
+    own: &OwnWrites,
+) -> Option<Watch> {
+    let label = label.to_string();
+    let handle = app.clone();
+    watch::start(root.to_path_buf(), own.clone(), move |changed| {
+        // Read the files again before the interface asks for pages.
+        if let Ok(open) = handle.state::<Documents>().get(&label)
+            && let Ok(mut open) = open.lock()
+        {
+            open.compiler.refresh_after(&changed.files);
+        }
+        let _ = handle.emit_to(label.as_str(), watch::CHANGED_EVENT, changed);
+    })
+    .map_err(|e| eprintln!("quoin: changes outside Quoin will not show until reopened: {e}"))
+    .ok()
+}
+
 /// Opens `location` in `window`: starts its compiler, titles the window and
 /// records it as recent.
 pub(crate) async fn open_in<R: Runtime>(
@@ -491,26 +530,14 @@ pub(crate) async fn open_in<R: Runtime>(
     let _ = window.set_title(&format!("{} - Fairfold Quoin", info.name));
     crate::files::add_recent(app, recent_path(&location));
     let own = OwnWrites::default();
-    let label = window.label().to_string();
-    let handle = app.clone();
-    let watch = watch::start(location.root.clone(), own.clone(), move |changed| {
-        // Read the files again before the interface asks for pages.
-        if let Ok(open) = handle.state::<Documents>().get(&label)
-            && let Ok(mut open) = open.lock()
-        {
-            open.compiler.refresh_after(&changed.files);
-        }
-        let _ = handle.emit_to(label.as_str(), watch::CHANGED_EVENT, changed);
-    })
-    .map_err(|e| eprintln!("quoin: changes outside Quoin will not show until reopened: {e}"))
-    .ok();
+    let watch = watching(app, window.label(), &location.root, &own);
     app.state::<Documents>().put(
         window.label(),
         Open {
             location,
             compiler,
             own,
-            _watch: watch,
+            watch,
             editors: HashMap::new(),
             fresh: HashSet::new(),
             setters,

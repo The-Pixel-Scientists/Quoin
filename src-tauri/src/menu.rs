@@ -47,6 +47,8 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("reviewed", "Bring Back a Reviewed Word File…"),
     ("send", "Send a Copy as One File…"),
     ("open-published", "Open Published…"),
+    ("rename", "Rename…"),
+    ("show-folder", "Open the Document’s Folder"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("licences", "Licences"),
@@ -175,6 +177,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&keyed("save", "Save")?)
         .item(&keyed(SAVE_AS, "Save As…")?)
+        .item(&action("rename")?)
+        .item(&action("show-folder")?)
         .separator()
         .item(&action("save-version")?)
         .item(&action("versions")?)

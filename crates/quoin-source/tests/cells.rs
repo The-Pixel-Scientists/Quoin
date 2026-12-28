@@ -1,6 +1,6 @@
 //! Edits to several cells of a table at once.
 
-use quoin_source::{CellBlock, CellsChange, Config, Document, Dressing, EditError};
+use quoin_source::{CellBlock, CellWords, CellsChange, Config, Document, Dressing, EditError};
 
 const TABLE: &str = "#table(\n  columns: 3,\n  table.header[A][B][C],\n  [1], [2], [3],\n  [4], [*5* and more], [6],\n  [7], [8], [9],\n)\n";
 
@@ -87,6 +87,29 @@ fn rows_and_columns_go_together() {
         "#table(\n  columns: 1,\n  table.header[A],\n  [1],\n  [4],\n  [7],\n)\n"
     );
     assert!(change(TABLE, block([0, 3], [0, 0]), CellsChange::DeleteRows).is_err());
+    // As many come as are there, and the cursor goes in the first.
+    let two = |rows, columns, what| change(TABLE, block(rows, columns), what).unwrap().0;
+    assert_eq!(
+        two([1, 2], [0, 0], CellsChange::RowsBelow),
+        TABLE.replace("[6],\n", "[6],\n  [], [], [],\n  [], [], [],\n")
+    );
+    assert_eq!(
+        two([2, 3], [1, 1], CellsChange::RowsAbove),
+        TABLE.replace("[3],\n", "[3],\n  [], [], [],\n  [], [], [],\n")
+    );
+    let wider = |row: &str, at: usize| {
+        let mut cells: Vec<_> = row.split(", ").collect();
+        cells.splice(at..at, ["[]", "[]"]);
+        cells.join(", ")
+    };
+    for (what, at) in [
+        (CellsChange::ColumnsBefore, 1),
+        (CellsChange::ColumnsAfter, 3),
+    ] {
+        let made = two([1, 1], [1, 2], what);
+        assert!(made.contains("columns: 5"), "{made}");
+        assert!(made.contains(&wider("[7], [8], [9]", at)), "{made}");
+    }
     let (made, _) = change(TABLE, block([1, 1], [1, 2]), CellsChange::AlignRight).unwrap();
     assert!(made.contains("align: (auto, right, right)"), "{made}");
 }
@@ -140,4 +163,36 @@ fn cells_that_are_not_in_the_table_change_nothing() {
         let made = change(TABLE, block(rows, columns), CellsChange::Clear);
         assert_eq!(made, Err(EditError::OutOfBounds));
     }
+}
+
+#[test]
+fn several_cells_are_written_at_once() {
+    let words = |row, column, text: &str| CellWords {
+        row,
+        column,
+        text: text.into(),
+    };
+    let write = |source: &str, all: &[CellWords]| {
+        let mut doc = Document::open(source, Config::default());
+        let start = source.find("table").unwrap();
+        let patch = doc.write_cells(start..start + 1, all)?;
+        doc.apply(&patch)?;
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        Ok::<_, EditError>(doc.source().to_string())
+    };
+    // What Typst reads as something else is written as words.
+    let made = write(TABLE, &[words(1, 2, "£37.50"), words(3, 2, "#1_000")]).unwrap();
+    let want = TABLE
+        .replace("[3]", "[£37.50]")
+        .replace("[9]", "[\\#1\\_000]");
+    assert_eq!(made, want);
+    // The settings of a cell stay, in a figure too.
+    let figure =
+        "#figure(table(columns: 2, [a], [b], table.cell(fill: red)[c], []), caption: [Words])\n";
+    let made = write(figure, &[words(1, 0, "1"), words(1, 1, "2")]).unwrap();
+    assert!(made.contains("table.cell(fill: red)[1], [2])"), "{made}");
+    assert_eq!(
+        write(TABLE, &[words(9, 0, "1")]),
+        Err(EditError::OutOfBounds)
+    );
 }

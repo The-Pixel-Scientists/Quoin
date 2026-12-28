@@ -226,6 +226,8 @@ export function CaptionDialog({ picture, apply, onClose }: { picture: Picture | 
 
 /** Writes the sum of a column in the cell the cursor is in (issue #426). */
 export const ADD_UP = 'Add up the numbers above';
+/** Quantity times price, for every row (issue #466). */
+export const MULTIPLY = 'Multiply the two columns before it';
 /** Makes a paragraph of each row, with tabs between its cells (issue #440). */
 export const TO_LINES = 'Turn the table into lines';
 
@@ -238,7 +240,7 @@ export function tableChanges({ row, column, span, deep, part, rows, columns, wid
     { id: 'columnAfter', name: 'Add column after', words: 'insert new right' },
     { id: 'mergeRight', name: 'Merge with next cell', words: 'cells join span', not: last },
     { id: 'split', name: 'Split cell', words: 'unmerge separate', not: span < 2 && deep < 2 },
-    { id: 'header', name: 'Header row', words: hasHeader ? 'take off heading top' : 'heading top repeat' },
+    { id: 'header', name: 'Header row', words: hasHeader ? 'take off heading top' : 'heading top repeat freeze on every page' },
     { id: 'rowAbove', name: 'Add row above', words: 'insert new' },
     { id: 'rowUp', name: 'Move row up', words: 'order', not: row === part.from },
     { id: 'rowDown', name: 'Move row down', words: 'order', not: row + 1 >= part.to },
@@ -258,11 +260,16 @@ export function tableChanges({ row, column, span, deep, part, rows, columns, wid
 /** What can be done to a block of cells, with what other programs call it. `not` is for what they are in the way of. */
 export function cellsChanges({ rows, columns, part }: CellPlace, block: CellBlock): { id: CellsChange; name: string; words: string; not?: boolean }[] {
   const [deep, wide] = [block.rows, block.columns].map(([first, last]) => last! - first! + 1) as [number, number];
+  const some = (n: number, what: string) => (n > 1 ? `${n} ${what}s` : what);
   return [
+    { id: 'rowsBelow', name: `Add ${some(deep, 'row')} below`, words: 'insert new' },
+    { id: 'columnsAfter', name: `Add ${some(wide, 'column')} after`, words: 'insert new right' },
     { id: 'merge', name: 'Merge the cells', words: 'join span combine', not: block.rows[0] < part.from || block.rows[1] >= part.to },
     { id: 'clear', name: 'Empty the cells', words: 'clear delete contents words' },
-    { id: 'deleteRows', name: deep > 1 ? `Delete ${deep} rows` : 'Delete row', words: 'remove', not: deep >= rows },
-    { id: 'deleteColumns', name: wide > 1 ? `Delete ${wide} columns` : 'Delete column', words: 'remove', not: wide >= columns },
+    { id: 'deleteRows', name: `Delete ${some(deep, 'row')}`, words: 'remove', not: deep >= rows },
+    { id: 'deleteColumns', name: `Delete ${some(wide, 'column')}`, words: 'remove', not: wide >= columns },
+    { id: 'rowsAbove', name: `Add ${some(deep, 'row')} above`, words: 'insert new' },
+    { id: 'columnsBefore', name: `Add ${some(wide, 'column')} before`, words: 'insert new left' },
   ];
 }
 
@@ -291,20 +298,22 @@ export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block
       </Button>
     ),
   });
+  const later: CellsChange[] = ['rowsAbove', 'columnsBefore'];
   const tools = cellsChanges(cell, block).map(({ id, name, not }): Tool => ({
     id,
+    ...(later.includes(id) && { fold: Infinity, group: id === 'rowsAbove' ? 'Rows' : 'Columns' }),
     node: (
       <Button variant="quiet" onClick={() => go(id)} disabled={not === true}>
         {name}
       </Button>
     ),
   }));
-  tools.splice(2, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'), behindTool(cell, ask));
+  tools.splice(4, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'), behindTool(cell, ask));
   return <ToolRow label="Cells" more="More for the cells" bare tools={tools} />;
 }
 
 /** Row and column controls for the table the cursor is in. */
-export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; addUp: () => void; ask: (what: 'lines' | 'behind' | 'widths') => void }) {
+export function TableTools({ cell, fromRight = false, apply, addUp, multiply, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; addUp: () => void; multiply: () => void; ask: (what: 'lines' | 'behind' | 'widths') => void }) {
   const t = { from: cell.table.start, to: cell.table.end };
   const { row, column } = cell;
   const changes = new Map(tableChanges(cell, fromRight).map((c) => [c.id, c]));
@@ -373,6 +382,16 @@ export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cel
       node: (
         <Button variant="quiet" onClick={addUp}>
           {ADD_UP}
+        </Button>
+      ),
+    },
+    {
+      id: 'multiply',
+      group: 'Cells',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={multiply} disabled={cell.column < 2}>
+          {MULTIPLY}
         </Button>
       ),
     },

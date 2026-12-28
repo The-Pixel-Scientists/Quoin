@@ -35,6 +35,11 @@ fn may_open(files: &Files, path: &Path) -> Result<(), String> {
 #[tauri::command]
 pub async fn open_made(files: State<'_, Files>, path: PathBuf) -> Result<(), String> {
     may_open(&files, &path)?;
+    start_in_background(path).await
+}
+
+/// Opens `path` in the program the computer has for it.
+pub(crate) async fn start_in_background(path: PathBuf) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || start(&path))
         .await
         .map_err(|e| e.to_string())?

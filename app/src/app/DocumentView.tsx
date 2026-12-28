@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, TO_LINES } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -237,10 +237,10 @@ const SETTINGS = [
   ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
   ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
-  ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page', 'Put the main heading that each page is under in the header'],
+  ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page odd and even pages', 'Put the main heading that each page is under in the header'],
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
-  ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing pages mirror margins two sided bound book thesis', 'Margins'],
-  ['Change the font or the size of the text…', 'fonts typeface text size letters bigger larger smaller', 'Text font'],
+  ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
+  ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller', 'Text font'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
   ['Change the space between lines…', 'line spacing double single one and a half 1.5', 'Space between lines'],
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
@@ -728,12 +728,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     pane.current?.focus();
   }, [cursor]);
   /** The sum of a column in the cell the cursor is in (issue #426). */
-  const addUp = async () => {
-    const sum = await pane.current?.addUp(written === null || written === 'en' ? language : written);
+  const numbersIn = written === null || written === 'en' ? language : written;
+  const addUp = async (average = false) => {
+    const sum = await pane.current?.addUp(numbersIn, average);
     if (!sum) return;
     const [first, ...more] = sum.left;
     const left = first === undefined ? '' : ` Not in it: “${first}”${more.length > 0 ? ` and ${more.length} more` : ''}, which ${more.length > 0 ? 'are' : 'is'} no number.`;
-    say(`${sum.text} is the sum of ${sum.count === 1 ? 'one number' : `${sum.count} numbers`}.${left}`);
+    say(`${sum.text} is the ${average ? 'average' : 'sum'} of ${sum.count === 1 ? 'one number' : `${sum.count} numbers`}.${left}`);
+  };
+  const multiply = async () => {
+    const rows = await pane.current?.multiply(numbersIn);
+    if (rows) say(`Worked out ${rows === 1 ? 'one row' : `${rows} rows`}. When a number changes, do it again.`);
   };
   const putSide = (side: Side) => {
     pane.current?.toggleSide(side);
@@ -1627,7 +1632,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   ) : place?.role === 'cell' && place.cell && place.cells ? (
     <CellsTools cell={place.cell} block={place.cells} apply={(e) => pane.current?.apply(e)} ask={ask} />
   ) : place?.role === 'cell' && place.cell ? (
-    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} addUp={() => void addUp()} ask={ask} />
+    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} addUp={() => void addUp()} multiply={() => void multiply()} ask={ask} />
   ) : null;
 
   const styles = shown?.view.styles;
@@ -1882,7 +1887,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
       place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => putSide(place.side!)],
-      backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert', () => add('picture')],
+      backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert screenshot scan drawing from the web', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
       place?.picture && place.picture.of > 1 && ['Take the picture out of its row', 'side by side apart alone separate images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'out' })],
@@ -1895,6 +1900,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && [`Select the whole ${place?.cells && place.cells.columns[1] > place.cells.columns[0] ? 'columns' : 'column'}`, 'table choose mark all cells in', () => pane.current?.selectCells('columns')],
       cell && ['Select the whole table', 'table choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
+      cell && !place?.cells && ['Average of the numbers above', 'table mean middle calculate formula column marks scores', () => void addUp(true)],
+      cell && !place?.cells && cell.column > 1 && [MULTIPLY, 'table times product quantity by price rate hours vat percentage percent tax calculate formula amount invoice', () => void multiply()],
       cell && ['Lines and shading of the table…', 'table borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
       cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
@@ -1913,7 +1920,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
@@ -1966,7 +1973,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       // Under the names people look for, each at its own place in the settings. A template has most of them itself.
       ...(hasLook ? [] : SETTINGS).map(([title, words, at]): Entry => [title, words, () => openSettings(at)]),
       ['Change the document’s language…', 'english welsh french german spelling spelling dictionary proofing', () => openSettings('Language')],
-      ['Document settings…', `page setup number lines line numbers first page cover title author authors name date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
+      ['Document settings…', `page setup properties number lines line numbers first page cover title author authors name date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)

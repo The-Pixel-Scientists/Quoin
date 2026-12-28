@@ -147,10 +147,19 @@ pub fn add_recent<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
     crate::menu::refresh(app);
 }
 
+/// Takes one off the list, which is not there under that name any more.
+pub fn forget_recent<R: Runtime>(app: &AppHandle<R>, path: &Path) {
+    keep_recent(app, |p| p != path);
+}
+
 pub fn clear_recent<R: Runtime>(app: &AppHandle<R>) {
+    keep_recent(app, |_| false);
+}
+
+fn keep_recent<R: Runtime>(app: &AppHandle<R>, keeps: impl Fn(&Path) -> bool) {
     let files = app.state::<Files>();
     let mut recent = files.recent.lock().unwrap_or_else(|p| p.into_inner());
-    *recent = Recent::default();
+    recent.paths.retain(|p| keeps(p));
     if let Some(file) = recent_file(app) {
         let _ = recent.save(&file);
     }
