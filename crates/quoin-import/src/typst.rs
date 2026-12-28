@@ -1178,6 +1178,7 @@ impl Writer {
                     Mark::Colour([r, g, b]) => {
                         &format!("text(fill: rgb(\"#{r:02x}{g:02x}{b:02x}\"))")
                     }
+                    Mark::Size(n) => &format!("text(size: {}em)", f64::from(*n) / 100.0),
                 };
                 let sign = match mark {
                     Mark::Strong => Some('*'),

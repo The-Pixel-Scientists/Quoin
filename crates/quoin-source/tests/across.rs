@@ -165,3 +165,31 @@ fn words_in_the_middle_can_be_a_heading() {
     let two = Document::open("#align(center)[One\n\nTwo]\n", Config::default());
     assert!(two.set_block_kind(0, BlockKind::Heading(1)).is_err());
 }
+
+#[test]
+fn all_that_is_selected_goes_at_once() {
+    let sides = |source: &str, side| {
+        let mut doc = Document::open(source, Config::default());
+        let last = doc.blocks().len() - 1;
+        let at = source.find("end").unwrap_or(0);
+        let (patch, caret) = doc.set_sides(0, last, side, at)?;
+        let back = doc.apply_locked(&patch)?;
+        let mut text = doc.source().to_string();
+        doc.apply_locked(&back)?;
+        assert_eq!(doc.source(), source);
+        text.insert(caret, '|');
+        Ok::<_, EditError>(text)
+    };
+    // The title and the headings by their rules, the paragraphs beside one
+    // another in one call, and the list where it is.
+    let plain = "#title[Awards]\n\n= First\n\nOne.\n\nTwo.\n\n- An item\n\n= Second\n\n== Under\n\nThe end.\n";
+    let centred = "#show title: set align(center)\n\n#show heading.where(level: 2): set align(center)\n\n#show heading.where(level: 1): set align(center)\n\n#title[Awards]\n\n= First\n\n#align(center)[One.\n\nTwo.]\n\n- An item\n\n= Second\n\n== Under\n\n#align(center)[The |end.]\n";
+    assert_eq!(sides(plain, Some(Across::Centre)).unwrap(), centred);
+    let there = centred.replace('|', "");
+    let right = centred.replace("(center)", "(right)");
+    assert_eq!(sides(&there, Some(Across::Right)).unwrap(), right);
+    let back = sides(&there, None).unwrap().replace('|', "");
+    assert_eq!(back.trim_start(), plain);
+    // Nothing there goes anywhere.
+    assert!(sides("- One\n- The end\n", Some(Across::Centre)).is_err());
+}

@@ -236,12 +236,17 @@ fn letters(doc: &Document) -> Vec<(char, usize, BTreeSet<String>)> {
                             [Arg::Value { source, .. }] => Some(source.trim_matches('"')),
                             _ => None,
                         },
+                        Arg::Value {
+                            name: Some(_),
+                            source,
+                            ..
+                        } if name == "text" => Some(source),
                         _ => None,
                     });
                     match colour {
-                        // The colour nearest the words is the one they have.
+                        // The colour or size nearest the words is the one they have.
                         Some(colour) => {
-                            has.retain(|m| !m.starts_with('#'));
+                            has.retain(|m| is_colour(m) != is_colour(colour) || !is_given(m));
                             has.insert(colour.to_owned());
                         }
                         None => {
@@ -357,8 +362,14 @@ fn words_are_set_in_a_colour_and_back() {
 }
 
 #[test]
-fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
+fn a_colour_or_a_size_goes_on_the_selected_letters_and_nothing_else() {
     let new = [0x12, 0x34, 0x56];
+    let marks = [
+        (Dressing::Colour(Some(new)), Some("#123456")),
+        (Dressing::Colour(None), None),
+        (Dressing::Size(Some(125)), Some("1.25em")),
+        (Dressing::Size(None), None),
+    ];
     for source in [
         "ab (c)",
         "a #text(fill: rgb(\"#aa0000\"))[b c d] e",
@@ -367,6 +378,8 @@ fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
         "#underline[a #text(fill: rgb(\"#aa0000\"))[b _c_]] d#sub[e];[f]",
         "#text(fill: rgb(\"#aa0000\"))[a *b*]#text(fill: rgb(\"#00aa00\"))[(c)];(d)",
         "#highlight[a #strike[b]] c",
+        "a #text(size: 2em)[b #text(fill: rgb(\"#aa0000\"))[c] d];(e)",
+        "*a #text(size: 0.8em)[b]*(c) #text(fill: rgb(\"#aa0000\"))[d #text(size: 3em)[e]]",
     ] {
         let doc = Document::open(source, Config::default());
         let was = letters(&doc);
@@ -376,10 +389,10 @@ fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
                 continue;
             }
             let range = was[first].1..was[last].1 + was[last].0.len_utf8();
-            for colour in [Some(new), None] {
-                let what = format!("{source:?} {:?} {colour:?}", &source[range.clone()]);
+            for (mark, gives) in marks {
+                let what = format!("{source:?} {:?} {mark:?}", &source[range.clone()]);
                 let (patch, selected) = doc
-                    .make_marked(range.clone(), Dressing::Colour(colour))
+                    .make_marked(range.clone(), mark)
                     .unwrap_or_else(|_| panic!("{what} was refused"));
                 let mut doc = Document::open(source, Config::default());
                 doc.apply(&patch).expect(&what);
@@ -389,10 +402,9 @@ fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
                 for (i, (old, new)) in was.iter().zip(&now).enumerate() {
                     let mut has = old.2.clone();
                     if (first..=last).contains(&i) {
-                        has.retain(|m| !m.starts_with('#'));
-                        if colour.is_some() {
-                            has.insert("#123456".to_owned());
-                        }
+                        let colour = matches!(mark, Dressing::Colour(_));
+                        has.retain(|m| !is_given(m) || is_colour(m) != colour);
+                        has.extend(gives.map(str::to_owned));
                     }
                     assert_eq!((new.0, &new.2), (old.0, &has), "{what}, letter {i}");
                 }
@@ -401,6 +413,41 @@ fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
             }
         }
     }
+}
+
+fn is_colour(mark: &str) -> bool {
+    mark.starts_with('#')
+}
+
+/// Whether `mark` is a colour or a size.
+fn is_given(mark: &str) -> bool {
+    is_colour(mark) || mark.ends_with("em")
+}
+
+#[test]
+fn words_are_made_larger_and_as_they_were() {
+    let large = Dressing::Size(Some(150));
+    assert_eq!(
+        pressed("One «two» three.\n", large),
+        "One #text(size: 1.5em)[«two»] three.\n"
+    );
+    // One size in place of another, and never one in another.
+    assert_eq!(
+        pressed(
+            "#text(size: 1.5em)[One «two» three.]\n",
+            Dressing::Size(Some(80))
+        ),
+        "#text(size: 1.5em)[One ]#text(size: 0.8em)[«two»]#text(size: 1.5em)[ three.]\n"
+    );
+    assert_eq!(
+        pressed("One #text(size: 14pt)[«two»].\n", Dressing::Size(None)),
+        "One «two».\n"
+    );
+    // A colour stays, in a call of its own.
+    assert_eq!(
+        pressed("#text(fill: red)[«One»]\n", large),
+        "#text(fill: red)[#text(size: 1.5em)[«One»]]\n"
+    );
 }
 
 /// `source`, with « and » around what is selected, once `mark` is pressed,

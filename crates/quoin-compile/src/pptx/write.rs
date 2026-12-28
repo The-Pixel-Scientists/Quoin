@@ -77,6 +77,9 @@ impl Sheet {
     }
 }
 
+/// How large the text of a slide is at each level, in hundredths of a point.
+const BODY_SIZES: [u32; 3] = [2000, 1800, 1600];
+
 impl Deck {
     /// A paragraph. `equations` writes maths as equations, which only
     /// newer programs take, and otherwise as words.
@@ -153,8 +156,14 @@ impl Deck {
             } else {
                 size
             };
-            if let Some(size) = size {
-                let _ = write!(props, " sz=\"{}00\"", size);
+            if look.size.is_some() {
+                // The master's, where nothing says otherwise.
+                let level = para.kind.level().min(2);
+                let base = size.map_or(BODY_SIZES[level], |s| s * 100);
+                let size = (f64::from(base) * run.share()).round();
+                let _ = write!(props, " sz=\"{}\"", size.clamp(100.0, 400_000.0));
+            } else if let Some(size) = size {
+                let _ = write!(props, " sz=\"{size}00\"");
             }
             if look.bold || para.kind == Kind::Heading {
                 props.push_str(" b=\"1\"");
@@ -435,6 +444,10 @@ impl Deck {
         if let Some(title) = &slide.title {
             let mut title = title.clone();
             title.kind = Kind::Body;
+            // The look of a title is the design's, and so is its size.
+            for run in &mut title.runs {
+                run.look.size = None;
+            }
             if let Some((part, of)) = slide.part {
                 say(
                     &mut title,
@@ -443,7 +456,6 @@ impl Deck {
                     None,
                 );
             }
-            // The look of a title is the design's.
             let holder = if layout == 1 {
                 "type=\"ctrTitle\""
             } else {
@@ -899,7 +911,7 @@ fn slide_master(layouts: usize, look: &Theme) -> String {
     }
     let mut body = String::new();
     for level in 0..9 {
-        let size = [2000, 1800, 1600][level.min(2)];
+        let size = BODY_SIZES[level.min(2)];
         let _ = write!(
             body,
             "<a:lvl{0}pPr marL=\"{1}\" indent=\"-285750\" algn=\"l\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc><a:spcBef><a:spcPts val=\"800\"/></a:spcBef><a:buFont typeface=\"Arial\"/><a:buChar char=\"{2}\"/><a:defRPr sz=\"{size}\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl{0}pPr>",

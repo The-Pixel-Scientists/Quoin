@@ -1,6 +1,6 @@
 //! Bold, italic, underlined, lowered and raised words (#198), and
-//! highlighted, struck through and coloured ones (#281): put on a
-//! selection, taken off all or part of what has them, or typed.
+//! highlighted, struck through and coloured ones (#281), and larger or
+//! smaller ones (#475): put on a selection, taken off all or part of what has them, or typed.
 
 use std::ops::Range;
 
@@ -20,6 +20,9 @@ pub enum Dressing {
     Strike,
     /// Words in a colour of their own; `None` for the document's.
     Colour(Option<[u8; 3]>),
+    /// Words of another size, in hundredths of that around them; `None` for
+    /// the same.
+    Size(Option<u16>),
 }
 
 /// Markup that dresses words: all of it, how it opens and how it closes.
@@ -35,7 +38,7 @@ impl Dressing {
             Dressing::Super => "super",
             Dressing::Highlight => "highlight",
             Dressing::Strike => "strike",
-            Dressing::Colour(_) => "text",
+            Dressing::Colour(_) | Dressing::Size(_) => "text",
         }
     }
 
@@ -46,6 +49,20 @@ impl Dressing {
             Dressing::Emph => Some('_'),
             _ => None,
         }
+    }
+
+    /// What a call to `text` says for it, when it is one that takes a value.
+    fn says(self) -> Option<&'static str> {
+        match self {
+            Dressing::Colour(_) => Some("fill"),
+            Dressing::Size(_) => Some("size"),
+            _ => None,
+        }
+    }
+
+    /// Whether it only takes such a value off.
+    fn takes_off(self) -> bool {
+        matches!(self, Dressing::Colour(None) | Dressing::Size(None))
     }
 
     /// Words are lowered or raised, not both.
@@ -59,8 +76,8 @@ impl Dressing {
 
     /// Whether `open` is how markup of this kind opens.
     pub(crate) fn opens(self, open: &str) -> bool {
-        if let Dressing::Colour(_) = self {
-            return opens_colour(open);
+        if let Some(name) = self.says() {
+            return opens_text(open, name);
         }
         self.delim().is_some_and(|d| open.starts_with(d))
             || open
@@ -79,11 +96,15 @@ impl Dressing {
     pub(crate) fn around(self, inner: &str, before: &str, after: &str) -> (String, String) {
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let tight = wordy(before.chars().next_back()) || wordy(after.chars().next());
-        if let Dressing::Colour(colour) = self {
-            let Some([r, g, b]) = colour else {
-                return Default::default();
-            };
+        if self.takes_off() {
+            return Default::default();
+        }
+        if let Dressing::Colour(Some([r, g, b])) = self {
             let open = format!("#text(fill: rgb(\"#{r:02x}{g:02x}{b:02x}\"))[");
+            return (open, call_end(after));
+        }
+        if let Dressing::Size(Some(size)) = self {
+            let open = format!("#text(size: {}em)[", f64::from(size) / 100.0);
             return (open, call_end(after));
         }
         match self.delim() {
@@ -95,26 +116,30 @@ impl Dressing {
     }
 }
 
-/// Whether `args`, those of a call to `text`, give its words a colour and
-/// nothing else, such as a size.
-pub(crate) fn only_colour(args: &SyntaxNode) -> bool {
-    let Some(args) = args.cast::<ast::Args>() else {
-        return false;
-    };
-    let mut colour = false;
+/// What the one thing is that `args`, those of a call to `text`, give its
+/// words: a colour or a size. `None` for another, or for more.
+pub(crate) fn only_gives(args: &SyntaxNode) -> Option<&'static str> {
+    let args = args.cast::<ast::Args>()?;
+    let mut gives = None;
     let mut words = 0;
     for arg in args.items() {
         match arg {
-            ast::Arg::Named(named) if named.name().as_str() == "fill" => colour = true,
+            ast::Arg::Named(named) if gives.is_none() => {
+                gives = GIVEN.into_iter().find(|n| *n == named.name().as_str());
+                gives?;
+            }
             ast::Arg::Pos(ast::Expr::ContentBlock(_)) => words += 1,
-            _ => return false,
+            _ => return None,
         }
     }
-    colour && words == 1
+    gives.filter(|_| words == 1)
 }
 
-/// Whether `open` is how a call that only colours its words opens.
-fn opens_colour(open: &str) -> bool {
+/// What Quoin has a call to `text` give words, one in each call.
+pub(crate) const GIVEN: [&str; 2] = ["fill", "size"];
+
+/// Whether `open` is how a call that only gives its words `name` opens.
+fn opens_text(open: &str, name: &str) -> bool {
     if !open.starts_with("#text(") {
         return false;
     }
@@ -123,7 +148,7 @@ fn opens_colour(open: &str) -> bool {
         .children()
         .next()
         .and_then(|c| c.children().next_back());
-    args.is_some_and(only_colour)
+    args.and_then(only_gives) == Some(name)
 }
 
 /// How a call that ends in `]` closes ahead of `after`.
@@ -198,8 +223,8 @@ impl Document {
         if self.held_in(range.start) != self.held_in(range.end) {
             return Err(EditError::CrossesBlocks);
         }
-        if let Dressing::Colour(_) = mark
-            && let Some(made) = self.recoloured(&range, mark)?
+        if mark.says().is_some()
+            && let Some(made) = self.given_again(&range, mark)?
         {
             return Ok(made);
         }
@@ -218,7 +243,7 @@ impl Document {
             return self.same_words(self.change_mark(range, &around[..=at], Some(mark)));
         }
 
-        let off = mark == Dressing::Colour(None) || self.all_marked(&range, mark);
+        let off = mark.takes_off() || self.all_marked(&range, mark);
 
         // What dresses the words at only one end of the range is closed
         // ahead of the mark and opened again in it, or the other way round.
@@ -299,10 +324,10 @@ impl Document {
         self.same_words((Patch { range: whole, text }, selected))
     }
 
-    /// [`Document::make_marked`] for words that are inside a colour already.
-    /// That is taken off first, so that one never holds another. `None` where
-    /// they are in no colour.
-    fn recoloured(
+    /// [`Document::make_marked`] for words that are inside a colour already,
+    /// or a size. That is taken off first, so that one never holds another.
+    /// `None` where they are in none.
+    fn given_again(
         &self,
         range: &Range<usize>,
         mark: Dressing,
@@ -381,7 +406,7 @@ impl Document {
 
     /// Whether all the text in `range` has `mark`, in pieces of its own.
     pub(crate) fn all_marked(&self, range: &Range<usize>, mark: Dressing) -> bool {
-        if matches!(mark, Dressing::Colour(_)) {
+        if mark.says().is_some() {
             return false;
         }
         let at = self.text_in(range);

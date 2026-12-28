@@ -31,6 +31,7 @@ mod docx_language;
 mod docx_lists;
 mod docx_numbers;
 mod docx_sides;
+mod docx_sizes;
 mod docx_tables;
 mod dom;
 mod drawn;

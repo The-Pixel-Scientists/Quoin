@@ -86,6 +86,7 @@ pub use reviewed::{
 };
 mod running;
 mod settings;
+mod sides;
 mod styles;
 mod tabs;
 mod ticks;

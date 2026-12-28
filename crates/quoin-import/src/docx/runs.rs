@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
 use super::tabs::Tab;
-use super::{MAX_DEPTH, Word, remarks};
+use super::{MAX_DEPTH, Word, remarks, sizes};
 use crate::model::{BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
 use crate::notes::Kind;
 use crate::omml;
@@ -333,6 +333,11 @@ impl Word<'_> {
             }
             return;
         }
+        look.share = look
+            .size
+            .zip(self.among)
+            .filter(|_| look.raised.is_none())
+            .and_then(|(size, among)| sizes::share(size, among));
         let mut runs = Vec::new();
         for n in elements(node) {
             self.run_part(n, line, &mut runs, &look, own.as_deref(), 0);
@@ -756,6 +761,9 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
         if on {
             body = vec![Inline::Marked(mark, body)];
         }
+    }
+    if let Some(share) = look.share.filter(|_| !plain(&body).trim().is_empty()) {
+        body = vec![Inline::Marked(Mark::Size(share), body)];
     }
     if let Some(c) = &look.colour {
         body = vec![Inline::Coloured(c.clone(), body)];

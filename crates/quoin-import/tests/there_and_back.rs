@@ -593,3 +593,13 @@ fn a_column_break_comes_back() {
         assert_eq!(made.matches("#colbreak()").count(), 2, "{format:?} {made}");
     }
 }
+
+#[test]
+fn larger_and_smaller_words_keep_their_size() {
+    let text = "= Rain #text(size: 1.5em)[now]\n\nA #text(size: 2em)[large *and bold*,] #text(size: 0.65em)[small] word in a line that is as large as the others.\n\n#align(center)[#text(size: 3em)[Ada Lovelace]]\n\n#text(size: 1.25em)[All of a paragraph, which goes on for longer than the rest of them do.]\n\n- #text(fill: rgb(\"#b00020\"))[#text(size: 1.5em)[Red and large]]\n\n#table(\n  columns: (1fr, 1fr),\n  [#text(size: 0.8em)[Small]], [Usual],\n)";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let back = words(&by_way_of(&format, text));
+        let back = back.replace("columns: 2", "columns: (1fr, 1fr)");
+        assert_eq!(back, text, "{format:?}");
+    }
+}

@@ -5,6 +5,7 @@ use roxmltree::Node;
 
 use super::Word;
 use super::lines::{self, Placed};
+use super::sizes;
 use super::styles::twips;
 use crate::model::{Align, Block, Cell, Inline, Mark, Table, shares, without_mark};
 use crate::notes::Kind;
@@ -44,6 +45,9 @@ impl Word<'_> {
             stack.extend(inner.into_iter().rev());
         }
         trs.sort_by_key(|n| n.range().start);
+        // One set smaller all over is only a table.
+        let usual = sizes::usual(node, &self.styles).or(self.usual);
+        let usual = std::mem::replace(&mut self.usual, usual);
         for tr in trs {
             let settings = child(tr, "trPr");
             if settings.and_then(|s| child(s, "del")).is_some() {
@@ -122,6 +126,7 @@ impl Word<'_> {
                 width: at,
             });
         }
+        self.usual = usual;
         let columns = rows.iter().map(|r| r.width).max().unwrap_or(0);
         for row in &mut rows {
             for at in row.width..columns {
@@ -223,16 +228,19 @@ pub(super) fn looks_like_header<'a>(
             .and_then(|v| u32::from_str_radix(v, 16).ok())
             .is_some_and(|v| v & 0x20 != 0),
     });
+    fn strong(run: &Inline) -> bool {
+        match run {
+            Inline::Marked(Mark::Strong, _) => true,
+            Inline::Coloured(_, inner) | Inline::Marked(Mark::Size(_), inner) => {
+                matches!(inner.as_slice(), [one] if strong(one))
+            }
+            Inline::Text(t) => t.trim().is_empty(),
+            _ => false,
+        }
+    }
     let bold = |c: &Cell| {
         c.blocks.iter().all(|b| match b {
-            Block::Paragraph(runs) => runs.iter().all(|r| match r {
-                Inline::Marked(Mark::Strong, _) => true,
-                Inline::Coloured(_, inner) => {
-                    matches!(inner.as_slice(), [Inline::Marked(Mark::Strong, _)])
-                }
-                Inline::Text(t) => t.trim().is_empty(),
-                _ => false,
-            }),
+            Block::Paragraph(runs) => runs.iter().all(strong),
             _ => false,
         })
     };

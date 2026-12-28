@@ -22,6 +22,7 @@ import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
+import { SizeDialog } from '../editor/visual/SizeDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
 import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
@@ -494,6 +495,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     setSettingsOpen(at ?? true);
   };
   /** Sends an edit to the writing on screen. */
+  /** One from a file stands in place of the words that were selected, such as NAME, as a word typed does. */
+  const putData = (e: Edit) => {
+    const over = e.op === 'insertData' && ['cell', 'value', 'each'].includes(e.item.type) && askedAt && askedAt.from < askedAt.to ? { from: askedAt.from, to: askedAt.to } : undefined;
+    return pane.current?.apply(e, true, over) ?? Promise.resolve('The visual editor is not open.');
+  };
   const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
   const rowEdit = (e: Edit) => void pane.current?.apply(e);
   /** The same, with what Typst needs to print a reference to a heading or an equation that has no number (#215). */
@@ -632,6 +638,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }
         return;
       }
+      if (what === 'size') {
+        const on = sel.word ?? sel;
+        if (on.to <= on.from) return say('Select the words to make larger or smaller first.', 'neutral');
+        setAskedAt({ from: on.from, to: on.to, block: null });
+        return setAsking(what);
+      }
       if (what === 'colour') {
         const on = sel.word ?? sel;
         if (on.to <= on.from) return say('Select the words to colour first.', 'neutral');
@@ -741,7 +753,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (rows) say(`Worked out ${rows === 1 ? 'one row' : `${rows} rows`}. When a number changes, do it again.`);
   };
   const putSide = (side: Side) => {
-    pane.current?.toggleSide(side);
+    void pane.current?.toggleSide(side).then((stays) => stays && say('Lists, tables and pictures stay where they are.'));
     const like = block?.type === 'heading' ? (shown?.view.blocks.filter((b) => b.kind.type === 'heading' && b.kind.level === block.level).length ?? 0) : 0;
     if (like > 1) say(`All ${like} headings of this level go there, so that they look alike.`);
   };
@@ -1690,6 +1702,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           </span>
         </Button>
       ) },
+    onBar('size') && { id: 'size', group: 'Words', fold: Infinity, node: (
+        <Button variant="quiet" onClick={() => ask('size')}>
+          Size
+        </Button>
+      ) },
     expert && onBar('colour') && { id: 'colour', group: 'Words', fold: Infinity, node: (
         <Button variant="quiet" onClick={() => ask('colour')}>
           Text colour
@@ -1886,6 +1903,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Copy the look of these words', 'format painter copy formatting style paintbrush brush same', () => pane.current?.copyLook(), 'copy-look'],
       ['Give these words the look you copied', 'format painter paste formatting style apply match same', () => pane.current?.giveLook(), 'give-look'],
       ['Text colour…', 'color font red color of the words', () => ask('colour')],
+      ['Size of the words…', 'font size bigger larger smaller text size grow shrink big small', () => ask('size')],
+      ['Make the words larger', 'font size bigger grow increase text size big', () => pane.current?.resize(true), 'larger'],
+      ['Make the words smaller', 'font size shrink decrease text size small', () => pane.current?.resize(false), 'smaller'],
       backend.saveStyle && boxable !== null && [`Put ${boxable} in a box`, 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
       place?.box !== undefined && !place.style && ['Take the box off', 'text box callout remove plain shading background', () => putStyle(null)],
       keepable !== null && [`Keep ${keepable} on one page`, 'together keep with next keep lines together page break inside split across pages avoid widow orphan', keep(true)],
@@ -1960,7 +1980,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a cross-reference…', 'link see heading figure insert bookmark jump to', () => ask('reference'), 'reference'],
       ['Add a citation…', 'source reference bibliography cite doi zotero insert reference list of references works cited apa harvard vancouver chicago mla ieee style', () => ask('citation'), 'citation'],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
-      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table mail merge letters certificates each row names addresses insert', () => ask('data')],
+      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table insert', () => ask('data')],
+      backend.data && ['A copy for each person, from a list…', 'mail merge letters certificates invitations each row names addresses csv spreadsheet column insert', () => ask('copies')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
       ['Add a link…', 'hyperlink web address url insert email address mailto', () => ask('link'), 'link'],
       inItem && ['Put the item under the one above', 'increase indent sub bullet sublist nested multilevel list level demote tab in', () => pane.current?.shiftItems(true), ['Tab']],
@@ -2208,6 +2229,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           onClose={doneAsking}
         />
       )}
+      <SizeDialog open={asking === 'size'} at={askedAt} now={place?.size ?? null} apply={applyReference} onClose={doneAsking} />
       <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <ColumnWidthsDialog cell={asking === 'widths' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <TableLookDialog cell={asking === 'lines' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
@@ -2232,14 +2254,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       />
       {dataFiles && (
         <DataDialog
-          open={asking === 'data' || (dataUse !== null && !(backend.tally && tallyUse(dataUse.item)))}
+          open={asking === 'data' || asking === 'copies' || (dataUse !== null && !(backend.tally && tallyUse(dataUse.item)))}
           at={askedAt?.to ?? null}
           use={dataUse}
           start={dataFile}
           copies={copy?.copies.file ?? null}
+          forEachRow={asking === 'copies'}
           data={dataFiles}
           onTally={backend.tally && (() => setAsking('tally'))}
-          apply={applyHere}
+          apply={putData}
           onClose={doneAsking}
         />
       )}

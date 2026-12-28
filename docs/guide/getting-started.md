@@ -117,6 +117,11 @@ they will in the finished document.
   Ctrl+Shift+X. Both are under **More** too. For **Text colour**, press Ctrl+K and type
   `colour`: your template's colours come first, and it says when one is hard to read.
   All three go with the document to a PDF, Word, slides, the web and LaTeX.
+- To make some words larger or smaller, such as the name on a certificate, select them
+  and press Ctrl+] or Ctrl+[, or choose from the sizes under **More**, **Size**. The
+  sizes go by the text round the words, so they keep in step when you change the size of
+  the text in **Settings**. For all headings, or every note, a [style](styles.md) is less
+  work.
 - To give some words the look of others, put the cursor in those that have it and press
   Ctrl+Shift+C. Then select the words to give it to and press Ctrl+Alt+V, as often as you
   like, in another document too. It takes bold, colours and the like, and a style for

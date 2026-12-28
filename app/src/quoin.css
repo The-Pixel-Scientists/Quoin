@@ -648,6 +648,9 @@
 .q-visual .q-chip.ProseMirror-selectednode {
   outline: 2px solid var(--color-focus);
 }
+.q-visual .q-chip.q-chip-chosen {
+  background: color-mix(in srgb, Highlight 40%, transparent);
+}
 
 /* A number or word from a data file (issue #27): reads as part of the
    sentence, with a mark to say it follows a file. */

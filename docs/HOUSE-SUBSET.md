@@ -163,6 +163,7 @@ every file in `tests/corpus`.
 | Underline, superscript, subscript | `#underline[...]`, `#super[...]`, `#sub[...]` |
 | Highlight, strikethrough | `#highlight[...]`, `#strike[...]` |
 | Text colour | `#text(fill: rgb("#rrggbb"))[...]`, never one inside another. A call to `text` that sets more than a colour stays as it is |
+| Larger or smaller words | `#text(size: 1.5em)[...]`, with one call for the size and another for the colour. The size is a share of the size round the words |
 | Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |
 | Paragraphs in the middle or on the right | `#align(center)[...]` or `#align(right)[...]` around whole paragraphs. Taken away again, they are plain paragraphs |
 | How a numbered list counts | `#set enum(numbering: "a.i.")` as a block before the list, with a sign for each level (`1`, `a`, `A`, `i` or `I`). What held before is set again after it when anything follows, since a table or another file may have lists too. Refused when the template or the main file sets it in Typst that cannot be repeated here. A rule that sets more than this stays, with another after it |

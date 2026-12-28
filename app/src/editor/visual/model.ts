@@ -20,6 +20,7 @@ import type { Rich } from './clipboard.ts';
 import { columnsStyle, widthsOf } from './columns.ts';
 import type { HeldCopy } from './copied.ts';
 import type { StyleLook } from './styleLook.ts';
+import { sizeOf } from './sizes.ts';
 
 export interface SourceRange {
   start: number;
@@ -442,14 +443,16 @@ export type Edit =
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
   /** Capitals or small letters; `word` is where the cursor is, when they are those of the word it is in (issue #385). */
-  /** Takes every mark and colour off. `word` is as in `changeCase`. */
+  /** Takes every mark, colour and size off. `word` is as in `changeCase`. */
   | { op: 'makePlain'; from: number; to: number; word?: number }
-  /** Has the words look as others do: these marks, this colour and this character style, and nothing else (issue #458). `word` is as in `changeCase`. */
-  | { op: 'makeAlike'; from: number; to: number; marks: Dressing[]; colour: [number, number, number] | null; style: string | null; word?: number }
+  /** Has the words look as others do: these marks, this colour, this size and this character style, and nothing else (issue #458). `word` is as in `changeCase`. */
+  | { op: 'makeAlike'; from: number; to: number; marks: Dressing[]; colour: [number, number, number] | null; size: number | null; style: string | null; word?: number }
   | { op: 'changeCase'; from: number; to: number; case: Case; word?: number }
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
+  /** Makes the words larger or smaller than those around them, in hundredths, or the same again (issue #475). */
+  | { op: 'resize'; from: number; to: number; size: number | null }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'startQuotation'; at: number }
   | { op: 'setClauses'; block: number; /** Where the cursor is. */ at: number }
@@ -643,7 +646,7 @@ export interface CellBlock {
 export type CellsChange = 'clear' | 'merge' | 'rowsAbove' | 'rowsBelow' | 'columnsBefore' | 'columnsAfter' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
 
 /** What the words in a block of cells are to look like. */
-export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'plain' };
+export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'size'; size: number | null } | { type: 'plain' };
 
 /** Where a table cell sits, for the table controls. */
 export interface CellPlace {
@@ -1049,11 +1052,11 @@ export const schema = new Schema({
     },
     // Words Typst underlines, strikes out, raises and so on.
     dress: {
-      attrs: { name: { default: '' }, colour: { default: null } },
+      attrs: { name: { default: '' }, colour: { default: null }, /** As a style sheet has it. */ size: { default: null } },
       excludes: '',
       toDOM: (m) => {
-        const { name, colour } = m.attrs as { name: string; colour: string | null };
-        return [DRESS[name] ?? 'span', { class: `q-dress-${name}`, ...(colour ? { style: `color: ${colour}` } : {}) }, 0];
+        const { name, colour, size } = m.attrs as { name: string; colour: string | null; size: string | null };
+        return [DRESS[name] ?? 'span', { class: `q-dress-${name}`, ...(colour ? { style: `color: ${colour}` } : size ? { style: `font-size: ${size}` } : {}) }, 0];
       },
     },
   },
@@ -1599,16 +1602,16 @@ function fillOf(fill: Arg): string | null {
   return parts.length === 3 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? `#${parts.map((n) => n.toString(16).padStart(2, '0')).join('')}` : null;
 }
 
-/** What a call to `text` that only colours its words gives them, or null when it does more. */
-function onlyFill(call: Inline & { type: 'call' }): Arg | null {
+/** The colour or the size that a call to `text` gives its words, or null when it does more. */
+function onlyGiven(call: Inline & { type: 'call' }): Arg | null {
   const named = call.name === 'text' ? (call.args ?? []).filter((a) => a.name !== null) : [];
-  return named.length === 1 && named[0]!.name === 'fill' ? named[0]! : null;
+  return named.length === 1 && ['fill', 'size'].includes(named[0]!.name!) ? named[0]! : null;
 }
 
 /** The words of a call that only dresses them, such as a link or `#strong[...]`, or null when it has none to show. */
 function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }) | null {
   const link = call.name === 'link';
-  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS) && !onlyFill(call)) return null;
+  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS) && !onlyGiven(call)) return null;
   const given = positional(call.args ?? []);
   const body = given[link ? 1 : 0];
   return body?.type === 'content' && body.inlines.length > 0 && given.length === (link ? 2 : 1) ? body : null;
@@ -1618,8 +1621,9 @@ function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' 
 function dressMark(call: Inline & { type: 'call' }) {
   if (call.name === 'link') return schema.marks['link']!.create({ from: call.range.start, to: call.range.end, url: linkUrl(call) });
   if (call.name === 'strong' || call.name === 'emph') return schema.marks[call.name]!.create();
-  const fill = onlyFill(call);
-  return schema.marks['dress']!.create({ name: call.name, colour: fill && fillOf(fill) });
+  const given = onlyGiven(call);
+  const size = given?.name === 'size' && given.type === 'value' ? sizeOf(given.source) : null;
+  return schema.marks['dress']!.create({ name: call.name, colour: given?.name === 'fill' ? fillOf(given) : null, size });
 }
 
 /** The text of a styled paragraph or a prompt: the content of its one call. */

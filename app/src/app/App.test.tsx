@@ -749,6 +749,25 @@ describe('the visual editor (issue #12)', () => {
     expect(screen.getAllByRole('dialog')).toEqual([settings]);
   });
 
+  it('puts a column in place of the words that were selected, for a copy for each row (issue #474)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    const table = { at: [], columns: [{ name: 'Name', numeric: false }], rows: [['Ann'], ['Bo']], count: 2 };
+    backend.data = { files: async () => [{ file: 'people.csv', tables: [table], values: [] }], draw: async (all) => all.map(() => ({ text: 'Ann', width: 20, height: 10 })), add: async () => null };
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    await user.keyboard('{Control>}k{/Control}');
+    await user.paste('mail merge');
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole<HTMLInputElement>('radio', { name: 'A copy for each row' })).checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Add to each copy' }));
+    await waitFor(() => expect(edits.map((e) => e.op)).toEqual(['deleteRange', 'insertData']));
+    expect(edits[1]).toMatchObject({ at: (edits[0] as { from: number }).from, item: { type: 'each', file: 'people.csv', column: 'Name' } });
+  });
+
   it('finds what Quoin does by what other programs call it', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();

@@ -33,6 +33,7 @@ use crate::docx_language;
 use crate::docx_lists::{self, Clauses, Forms};
 use crate::docx_numbers::{self, Counted, Numbers};
 use crate::docx_sides;
+use crate::docx_sizes;
 use crate::docx_tables;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
@@ -346,6 +347,7 @@ pub(crate) struct RunStyle {
     highlight: bool,
     small_caps: bool,
     colour: Option<[u8; 6]>,
+    size: Option<colours::Size>,
     /// The document's own style they are in, if any.
     own: Option<usize>,
 }
@@ -970,6 +972,9 @@ impl Writer<'_> {
         if let Some(colour) = style.colour {
             let _ = write!(props, "<w:color w:val=\"{}\"/>", colours::digits(colour));
         }
+        if let Some(size) = style.size {
+            docx_sizes::put(&mut props, size);
+        }
         if style.highlight {
             props.push_str("<w:highlight w:val=\"yellow\"/>");
         }
@@ -1577,6 +1582,7 @@ impl Writer<'_> {
                         s.italic |= css.contains("font-style: italic");
                         s.small_caps |= css.contains("small-caps");
                         s.colour = colours::of(el).or(s.colour);
+                        s.size = colours::size_of(el).or(s.size);
                         s.own = own_styles::of(el, &self.look.own).or(s.own);
                     }
                     "br" => {
@@ -2183,8 +2189,19 @@ impl Writer<'_> {
                 .into_iter()
                 .chain(edges)
                 .any(|xml| docx_sides::any(xml));
+        // The page numbers of a contents list stand at the edge of the words.
+        let edge = self.paper.column(self.paper.side)[0];
+        let language = self.language.as_deref();
+        let language = language.map(docx_language::set).unwrap_or_default();
+        let styles = own_styles::in_word(&look.in_word(STYLES), &look.own, &self.boxes);
+        let styles = self.numbers.in_styles(styles);
+        let styles = styles
+            .replace("{language}", &language)
+            .replace("w:pos=\"9016\"", &format!("w:pos=\"{edge}\""));
         let mut put = |name: &str, bytes: &[u8]| -> Result<(), String> {
             zip.start_file(name, options).map_err(|e| e.to_string())?;
+            let sized = docx_sizes::settle(name, bytes, &styles);
+            let bytes = sized.as_deref().map_or(bytes, str::as_bytes);
             let settled = sides
                 .then(|| docx_sides::settle(name, bytes, rtl))
                 .flatten();
@@ -2411,22 +2428,7 @@ impl Writer<'_> {
             self.body, section
         );
         put("word/document.xml", document.as_bytes())?;
-        // The page numbers of a contents list stand at the edge of the words.
-        let edge = self.paper.column(self.paper.side)[0];
-        let language = self.language.as_deref();
-        let language = language.map(docx_language::set).unwrap_or_default();
-        put(
-            "word/styles.xml",
-            self.numbers
-                .in_styles(own_styles::in_word(
-                    &look.in_word(STYLES),
-                    &look.own,
-                    &self.boxes,
-                ))
-                .replace("{language}", &language)
-                .replace("w:pos=\"9016\"", &format!("w:pos=\"{edge}\""))
-                .as_bytes(),
-        )?;
+        put("word/styles.xml", styles.as_bytes())?;
 
         let mut numbering = numbering_head(&self.forms);
         let (ways, first) = (self.numbers.ways(), KINDS.len() + self.forms.len());

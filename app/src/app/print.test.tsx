@@ -39,8 +39,8 @@ const drawing = (name: string): Compiled => ({ pages: [{ hash: name, width: 600,
 
 async function open(first: Compiled, more: Partial<Backend> = {}) {
   const next = { answer: Promise.resolve(first) };
-  const compile = vi.fn(() => next.answer);
-  const backend: Backend = { ...sampleBackend(), kind: 'desktop', compile, ...more };
+  const compile = vi.fn(more.compile ?? (() => next.answer));
+  const backend: Backend = { ...sampleBackend(), ...more, kind: 'desktop', compile };
   render(<App backend={backend} />);
   await waitFor(() => expect(compile).toHaveBeenCalledTimes(1));
   await act(async () => {});
@@ -117,4 +117,55 @@ it('makes a booklet, and says how to print it', async () => {
   await user.click(await screen.findByRole('button', { name: 'Choose where to save' }));
   expect(await screen.findByText(/^Exported Sample document booklet\.pdf\. Print it on both sides, turned over the short edge/)).toBeTruthy();
   expect(exportDocument).toHaveBeenCalledWith('/out/Sample document booklet.pdf', { kind: 'booklet' });
+});
+
+/** A backend with a copy for each of `count` rows, whose pages say which they are. */
+function merged(count: number, wrong?: number) {
+  let row = 2;
+  const copies = {
+    find: async () => ({ file: 'people.csv', at: [], columns: ['Name'], count, shown: row }),
+    show: async (wanted: number) => void (row = wanted),
+    export: vi.fn(async (path: string) => [path]),
+  };
+  const compile = async (): Promise<Compiled> => (row === wrong ? ({ diagnostics: [{ severity: 'error', message: 'no such column' }], millis: 1 } as unknown as Compiled) : drawing(`copy ${row}`));
+  return { copies, compile, shown: () => row };
+}
+
+it('asks which copies of a mail merge to print, and prints the one on the pages (#476)', async () => {
+  await open(drawing('one'), merged(3));
+  await print();
+  expect(await screen.findByText(/a copy for each of the 3 rows in people\.csv\. The pages show the one for row 2\./)).toBeTruthy();
+  expect(shell.printed).toEqual([]);
+  await userEvent.click(screen.getByRole('button', { name: 'Only this one' }));
+  await waitFor(() => expect(shell.printed).toHaveLength(1));
+  expect(onPaper()).toEqual(['copy 2']);
+});
+
+it('prints every copy, and has the pages show the one they did', async () => {
+  const { shown, ...backend } = merged(3);
+  await open(drawing('one'), backend);
+  await print();
+  await userEvent.click(await screen.findByRole('button', { name: 'All 3' }));
+  await waitFor(() => expect(shell.printed).toHaveLength(1));
+  expect(onPaper()).toEqual(['copy 1', 'copy 2', 'copy 3']);
+  expect(shown()).toBe(2);
+});
+
+it('prints none when one has an error, and says which', async () => {
+  const { shown, ...backend } = merged(3, 3);
+  await open(drawing('one'), backend);
+  await print();
+  await userEvent.click(await screen.findByRole('button', { name: 'All 3' }));
+  expect(await screen.findByText('Nothing was printed. The copy for row 3 has an error: no such column')).toBeTruthy();
+  expect(shell.printed).toEqual([]);
+  expect(shown()).toBe(2);
+});
+
+it('makes a PDF of more than a printer is given at once', async () => {
+  const { shown: _, ...backend } = merged(201);
+  await open(drawing('one'), backend);
+  await print();
+  await userEvent.click(await screen.findByRole('button', { name: 'Make one PDF' }));
+  await waitFor(() => expect(backend.copies.export).toHaveBeenCalledWith('/out/Sample document.pdf', null));
+  expect(shell.printed).toEqual([]);
 });

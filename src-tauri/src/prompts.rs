@@ -78,6 +78,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::MakePlain { from, to, .. }
         | Edit::MakeAlike { from, to, .. }
         | Edit::Colour { from, to, .. }
+        | Edit::Resize { from, to, .. }
         | Edit::MakeStrong { from, to }
         | Edit::MakeEmph { from, to }
         | Edit::MakeLink { from, to, .. }

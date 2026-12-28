@@ -113,6 +113,10 @@ struct Scope {
     marks: Vec<Mark>,
     code: bool,
     colour: Option<String>,
+    /// In hundredths of the text's (#475), and whether it stands in a line
+    /// whose size is the template's, such as a heading.
+    size: Option<u16>,
+    fixed: bool,
     align: Align,
     /// How much further in the lines after the first of a paragraph are.
     hang: Option<f64>,
@@ -124,6 +128,11 @@ impl Scope {
             .marks
             .iter()
             .fold(run, |run, mark| Inline::Marked(*mark, vec![run]));
+        let blank = plain(std::slice::from_ref(&run)).trim().is_empty();
+        let run = match self.size.filter(|_| !blank) {
+            Some(size) => Inline::Marked(Mark::Size(size), vec![run]),
+            None => run,
+        };
         match self.colour {
             Some(colour) => Inline::Coloured(colour, vec![run]),
             None => run,
@@ -595,7 +604,11 @@ impl Reader<'_> {
 
     /// The runs in `text`, for places that hold no blocks.
     fn runs(&mut self, text: &str) -> Vec<Inline> {
-        let scope = std::mem::take(self.scope());
+        let line = Scope {
+            fixed: true,
+            ..Scope::default()
+        };
+        let scope = std::mem::replace(self.scope(), line);
         let blocks = self.blocks(text);
         *self.scope() = scope;
         flatten(blocks)
@@ -617,6 +630,14 @@ impl Reader<'_> {
         let mut scope = self.scope().clone();
         change(&mut scope);
         self.scopes.push(scope);
+    }
+
+    /// Has the words from here to the end of the group be of another size.
+    fn resize(&mut self, size: Option<u16>) {
+        let scope = self.scope();
+        if !scope.fixed {
+            scope.size = size.filter(|s| *s != 100);
+        }
     }
 
     fn marked(&mut self, mark: Mark) {
@@ -742,6 +763,22 @@ impl Reader<'_> {
             "textsuperscript" => self.marked(Mark::Superscript),
             "textsubscript" => self.marked(Mark::Subscript),
             "texttt" | "path" => self.styled(|s| s.code = true),
+            "sized" => {
+                let share = self.input.group().trim().parse::<f64>();
+                let size = share.ok().map(|s| (s * 100.0).round() as u16);
+                let size = size.filter(|s| (20..=1000).contains(s) && *s != 100);
+                self.styled(|s| s.size = size);
+            }
+            "fontsize" => {
+                let size = self.input.group();
+                self.input.group();
+                let points = size.trim().trim_end_matches("pt").trim().parse::<f64>();
+                let text = self.doc.text_size.unwrap_or(10.0);
+                let share = points.ok().map(|p| (p / text * 20.0).round() as u16 * 5);
+                self.resize(share.filter(|s| (20..=1000).contains(s)));
+            }
+            "normalsize" => self.resize(None),
+            name if names::size(name).is_some() => self.resize(names::size(name)),
             "bfseries" | "bf" => add(&mut self.scope().marks, Mark::Strong),
             "itshape" | "slshape" | "it" | "em" | "sl" => {
                 add(&mut self.scope().marks, Mark::Emphasis);
@@ -1100,8 +1137,10 @@ impl Reader<'_> {
                     self.macro_body()
                 };
                 // What `\providecommand` offers is for when there is none, and
-                // a marker for words is one however it is drawn.
+                // a marker for words is one however it is drawn, as are the
+                // larger words of Quoin's own files.
                 let known = called == "hl" && m.body.contains("markoverwith")
+                    || called == "sized" && m.body.contains("f@size")
                     || name == "providecommand"
                         && (self.macros.contains_key(&called)
                             || lookup(SYMBOLS, &called).is_some());

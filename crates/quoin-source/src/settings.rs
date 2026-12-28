@@ -124,7 +124,7 @@ const HEADING_SIDES: [&str; 6] = [
 
 /// What the rule for the headings of `level` starts with, as that for the
 /// title does.
-fn heading_align(level: u8) -> String {
+pub(crate) fn heading_align(level: u8) -> String {
     format!("show heading.where(level: {level}): set align(")
 }
 
@@ -333,7 +333,7 @@ impl Document {
     }
 
     /// Patch to set the title to `side`, or back to where lines start.
-    fn set_title_side(&self, side: Option<&str>) -> Result<Patch, EditError> {
+    pub(crate) fn set_title_side(&self, side: Option<&str>) -> Result<Patch, EditError> {
         if !self.title_names_typsts() {
             return Err(EditError::WrongKind);
         }
@@ -342,7 +342,7 @@ impl Document {
 
     /// Patch to have the rule that starts with `open` set `side`, or to take
     /// it out.
-    fn set_side_by(&self, open: &str, side: Option<&str>) -> Result<Patch, EditError> {
+    pub(crate) fn set_side_by(&self, open: &str, side: Option<&str>) -> Result<Patch, EditError> {
         if side.is_some_and(|s| !SIDES.contains(&s)) {
             return Err(EditError::WrongKind);
         }

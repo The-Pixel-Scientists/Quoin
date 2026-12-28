@@ -18,6 +18,15 @@ pub enum Across {
 }
 
 impl Across {
+    /// As Typst calls it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Across::Left => "left",
+            Across::Centre => "center",
+            Across::Right => "right",
+        }
+    }
+
     fn open(self) -> &'static str {
         match self {
             Across::Left => "#align(left)[",

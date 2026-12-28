@@ -49,6 +49,7 @@ it('shows the words as they are dressed, and says what they have', () => {
     ['bold', 'rgb(176, 0, 32)'],
     ['named', 'rgb(0, 31, 63)'],
     ['worked out', ''],
+    ['Small.', ''],
   ]);
   act(() => editor.reveal(at('arked]')));
   expect(places.at(-1)).toMatchObject({ marks: ['highlight'], colour: null });

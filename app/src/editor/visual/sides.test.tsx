@@ -7,9 +7,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runEditCommand } from '../../shell/editCommands.ts';
 import middle from './middle-view.json';
 import { build } from './model.ts';
 import type { Edit, EditorView, HeadingSides } from './model.ts';
+import sample from './sample-view.json';
 import sides from './sides-view.json';
 import styles from './styles-view.json';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -57,10 +59,29 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     // To the start of the next paragraph, as Ctrl+Shift+Down and three clicks select.
     fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
     const { start, end } = view.blocks[0]!.range;
-    act(() => editor.toggleSide('center'));
+    act(() => void editor.toggleSide('center'));
     act(() => editor.toggleQuotation());
     const kept = { first: 0, last: 0, at: end, selected: [start, end] };
     await waitFor(() => expect(edits).toEqual([{ op: 'setSide', side: 'center', ...kept }, { op: 'setQuotation', on: true, ...kept }]));
+  });
+
+  it('takes all of the document, as Ctrl+A selects it (issue #473)', async () => {
+    const whole = sample as EditorView;
+    const { edits, editor, box } = open(whole);
+    const all = () => (box.focus(), runEditCommand('select-all'));
+    act(all);
+    // Its lists and tables stay where they are.
+    let stays: boolean | undefined;
+    await act(async () => void (stays = await editor.toggleSide('center')));
+    expect(stays).toBe(true);
+    const ends = { first: whole.blocks[0]!.index, last: whole.blocks.at(-1)!.index };
+    expect(edits).toEqual([{ op: 'setSide', side: 'center', ...ends, at: expect.any(Number), selected: expect.any(Array) }]);
+    act(all);
+    act(() => editor.toggleQuotation());
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setQuotation', on: true, ...ends }));
+    act(all);
+    // The list of kinds says what the last of it is, and can be used.
+    expect(editor.selection()?.place?.kind.type).toBe('paragraph');
   });
 
   it('puts a style on each paragraph that is selected, and leaves them selected (#435)', async () => {
@@ -98,15 +119,15 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
   it('sets a paragraph in the middle, on the other side, and back', async () => {
     const { edits, editor, things } = open();
     act(() => editor.reveal(at('it.')));
-    act(() => editor.toggleSide('center'));
+    act(() => void editor.toggleSide('center'));
     await waitFor(() => expect(edits).toEqual([{ op: 'setSide', first: 0, last: 0, side: 'center', at: at('it.') }]));
     act(() => editor.reveal(at('father')));
     expect(things.at(-1)).toBe('Centred');
     const block = blockOf('father');
-    act(() => editor.toggleSide('right'));
+    act(() => void editor.toggleSide('right'));
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setSide', first: block, last: block, side: 'right', at: at('father') }));
     act(() => editor.reveal(at('father')));
-    act(() => editor.toggleSide('center'));
+    act(() => void editor.toggleSide('center'));
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setSide', first: block, last: block, side: null, at: at('father') }));
   });
 
@@ -176,7 +197,7 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     const put = async (view: EditorView, sides: HeadingSides) => {
       const { edits, editor, box } = open(view, sides);
       act(() => editor.reveal(3));
-      act(() => editor.toggleSide('center'));
+      act(() => void editor.toggleSide('center'));
       await waitFor(() => expect(edits).toHaveLength(1));
       const drawn = box.parentElement!.style.getPropertyValue('--h2-side');
       cleanup();
@@ -195,9 +216,9 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     expect(title.textContent).toBe('Menu');
     expect(title.style.textAlign).toBe('center');
     act(() => editor.reveal(view.source.indexOf('Menu')));
-    act(() => editor.toggleSide('center'));
+    act(() => void editor.toggleSide('center'));
     await waitFor(() => expect(edits).toEqual([{ op: 'setDocSetting', rule: 'title', name: 'align', value: null }]));
-    act(() => editor.toggleSide('right'));
+    act(() => void editor.toggleSide('right'));
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setDocSetting', rule: 'title', name: 'align', value: 'right' }));
   });
 });

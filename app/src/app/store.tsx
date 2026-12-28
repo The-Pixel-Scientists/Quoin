@@ -117,6 +117,8 @@ interface Store {
   drawnPages: () => Promise<Drawn>;
   /** Draws the pages again, when something other than the writing has changed. */
   redraw: () => Promise<void>;
+  /** The pages of every copy for a row of a list, to print (issue #476). `drawn` hears how many are there and answers whether to go on; null when it did not, or one could not be drawn, which is said. `free` lets go of their pictures. */
+  everyCopy: (count: number, drawn: (ready: number) => boolean) => Promise<{ pages: Page[]; free: () => void } | null>;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
@@ -370,6 +372,36 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     await drawing.current;
     return last.current;
   }, []);
+
+  const everyCopy = useCallback(
+    async (count: number, drawn: (ready: number) => boolean) => {
+      const copies = backend.copies!;
+      const before = (await copies.find())?.shown ?? 1;
+      // Theirs alone: the preview lets go of a picture that its pages no longer show.
+      const shows = new PagePictures();
+      const free = () => shows.keepOnly(new Set());
+      const all: Page[] = [];
+      try {
+        for (let row = 1; row <= count; row++) {
+          await copies.show(row);
+          const out = await backend.compile(shows.names());
+          if (!out.pages) throw new Error(`The copy for row ${row} has an error: ${out.diagnostics.find((d) => d.severity === 'error')?.message ?? 'Typst could not draw it'}`);
+          shows.add(out.pictures ?? []);
+          for (const p of out.pages) all.push({ hash: p.hash, width: p.width, height: p.height, svg: shows.drawn(`${row} ${p.hash}`, p.svg ?? '') });
+          if (!drawn(row)) return free(), null;
+        }
+        return { pages: all, free };
+      } catch (e) {
+        free();
+        say(`Nothing was printed. ${message(e)}`, 'danger');
+        return null;
+      } finally {
+        await copies.show(before);
+        void compile();
+      }
+    },
+    [backend, compile, say],
+  );
 
   /** Waits for the letters that are not in the text yet (issue #323). */
   const typed = useRef<(() => Promise<void>) | null>(null);
@@ -959,7 +991,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, rename, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss }),
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, everyCopy, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, rename, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss }),
     [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, rename, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, nameOf, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

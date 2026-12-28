@@ -238,6 +238,8 @@ interface Props {
   start?: string | null;
   /** The file whose rows the document has copies for. */
   copies?: string | null;
+  /** A copy for each row is what was asked for. */
+  forEachRow?: boolean;
   data: NonNullable<Backend['data']>;
   /** Takes figures from a Tally project instead, where the app can (issue #286). */
   onTally?: (() => void) | undefined;
@@ -246,7 +248,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function DataDialog({ open, at, use, start = null, copies = null, data, onTally, apply, onClose }: Props) {
+export function DataDialog({ open, at, use, start = null, copies = null, forEachRow = false, data, onTally, apply, onClose }: Props) {
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [choice, setChoice] = useState<Choice>(() => firstChoice(undefined));
   const [caption, setCaption] = useState('');
@@ -255,8 +257,10 @@ export function DataDialog({ open, at, use, start = null, copies = null, data, o
   const [refused, setRefused] = useState<string | null>(null);
   /** What the document already has between thousands, for a tick taken off and put back. */
   const separator = use?.item?.thousands || ',';
+  /** What a file begins as. */
+  const fresh = (file: DataFile | undefined) => (forEachRow && file && file.tables.length > 0 ? forEach(file) : firstChoice(file));
   /** Another file for the same thing, or for a new one. */
-  const chooseFile = (file: DataFile | undefined) => setChoice((c) => (use ? onto(c, file) : firstChoice(file)));
+  const chooseFile = (file: DataFile | undefined) => setChoice((c) => (use ? onto(c, file) : fresh(file)));
   /** The finer choices are open. They start open where some are already made. */
   const [detailed, setDetailed] = useState(false);
   const set = (change: Partial<Choice>) => setChoice((c) => ({ ...c, ...change }));
@@ -274,7 +278,8 @@ export function DataDialog({ open, at, use, start = null, copies = null, data, o
       (found) => {
         if (!live) return;
         const rows = start === null && copies !== null ? found.find((f) => f.file === copies && f.tables.length > 0) : undefined;
-        const first = use?.item ? choiceOf(use.item, found) : rows ? forEach(rows) : firstChoice(found.find((f) => f.file === start) ?? found.find((f) => !f.problem) ?? found[0]);
+        const likely = found.find((f) => f.file === start) ?? found.find((f) => !f.problem) ?? found[0];
+        const first = use?.item ? choiceOf(use.item, found) : rows ? forEach(rows) : fresh(likely);
         setFiles(found);
         setChoice(first);
         setDetailed(Boolean(first.xTitle || first.yTitle || first.digits || first.percent || first.thousands));

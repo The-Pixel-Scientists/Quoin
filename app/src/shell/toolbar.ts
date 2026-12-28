@@ -33,6 +33,7 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'highlight', title: 'Highlight' },
   { id: 'strike', title: 'Strikethrough' },
   { id: 'colour', title: 'Text colour' },
+  { id: 'size', title: 'Size of the words' },
 ];
 
 const IDS = new Set(INSERT_BUTTONS.map((b) => b.id));
