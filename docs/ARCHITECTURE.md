@@ -427,11 +427,19 @@ at its foot (`quoin-source/src/blanks.rs`). Typst's HTML leaves the stroke out, 
 `quoin-compile/src/rules.rs` marks it, and each format draws its own: a tab with a line
 before it in Word, `\hrulefill` in LaTeX, CSS in web pages and EPUB.
 
+An empty box to draw in is the same `box` with a height in centimetres and a `stroke` all
+round. In Word it is a text box that stands in the line, in LaTeX a `\framebox` as wide as
+the line. What is typed after two or more lines, or after an empty box, starts a paragraph
+or item of its own (`under_blanks` in `src-tauri/src/editor.rs`).
+
 Words at both sides of a line have `#h(1fr)` between them, as people write it in Typst by
 hand. The same file marks it for the exports: a tab that stops at the right in Word,
 `\hfill` in LaTeX. In the writing it is a node that `gaps.ts` makes as wide as the room its
-line has left, after each edit and when the page gets wider or narrower. From a Word file,
-`quoin-import/src/docx/tabs.rs` measures the words roughly to say which stop a tab gets to.
+line has left, after each edit and when the page gets wider or narrower. With dots up to
+the words at the right, as in a menu, it is a `box` that repeats a full stop in place of the
+`h`, and goes the same ways: a tab with a dotted leader, `\dotfill`, a dotted border. From a
+Word file, `quoin-import/src/docx/tabs.rs` measures the words roughly to say which stop a
+tab gets to.
 
 Empty space down the page is `#v(3em)`, or `#v(1fr)` for what the page has left. Typst's
 HTML has neither, so `quoin-compile/src/spaces.rs` keeps them for the exports. Word cannot

@@ -136,3 +136,25 @@ fn words_keep_their_size() {
         assert!(slide.contains(words), "{words} in {slide}");
     }
 }
+
+#[test]
+fn headings_have_the_colour_of_the_settings() {
+    // #486.
+    let text = "#show selector(heading).or(title): set text(fill: rgb(\"#1d5fa8\"))\n\n#title[Menu]\n\n= Starters\n\nSoup.\n";
+    let page = from(text, &ExportFormat::Html, None);
+    let of = |name: &str| {
+        page.lines()
+            .any(|l| l.trim_start().starts_with(name) && l.contains("#1d5fa8"))
+    };
+    assert!(of("h1 {") && of("h2 {"), "{page}");
+    let styles = from(text, &ExportFormat::Docx, Some("word/styles.xml"));
+    for name in ["Title", "Heading1", "Heading2"] {
+        let style = styles.lines().find(|l| l.contains(&format!("\"{name}\"")));
+        assert!(style.is_some_and(|l| l.contains("1D5FA8")), "{style:?}");
+    }
+    // They say it in the style alone, so that a change there changes all.
+    let words = from(text, &ExportFormat::Docx, Some("word/document.xml"));
+    assert!(!words.contains("1D5FA8"), "{words}");
+    let theme = from(text, &ExportFormat::Pptx, Some("ppt/theme/theme1.xml"));
+    assert!(theme.contains("1D5FA8"), "{theme}");
+}

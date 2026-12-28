@@ -101,10 +101,10 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
             .as_ref()
             .map_or(usual, |l| (l.size / look.points()).clamp(1.0, 2.6));
         let _ = write!(style, "font-size: {}em;", trim(step));
+        if let Some(colour) = look.heading_colour(part) {
+            let _ = write!(style, " color: #{};", colour.to_lowercase());
+        }
         if let Some(letters) = letters {
-            if let Some(colour) = letters.colour {
-                let _ = write!(style, " color: #{};", colour.digits().to_lowercase());
-            }
             if !letters.bold {
                 style.push_str(" font-weight: normal;");
             }

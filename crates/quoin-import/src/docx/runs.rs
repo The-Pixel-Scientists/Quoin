@@ -16,7 +16,7 @@ use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
 use crate::xml::{attr, child, elements, is_on};
-use quoin_source::TO_RIGHT;
+use quoin_source::{DOTS, TO_RIGHT};
 
 /// A field, or anything else that holds runs, being read.
 pub(super) struct Field {
@@ -382,9 +382,10 @@ impl Word<'_> {
                 };
                 match tab {
                     Tab::Line => push_blank(here),
+                    Tab::Dots => here.push(Inline::Call(DOTS.into())),
                     _ => here.push(Inline::Call(TO_RIGHT.into())),
                 }
-                if tab == Tab::Gap {
+                if tab != Tab::Line {
                     runs.push(text(" "));
                 }
             }
@@ -639,6 +640,10 @@ impl Word<'_> {
             self.picture(&ids, alt.clone(), width, line);
         }
         let found = !pictures.is_empty() || !boxes.is_empty();
+        if let Some(high) = to_draw_in(node).filter(|_| pictures.is_empty()) {
+            line.push(Inline::Call(quoin_source::empty_box(high)));
+            return;
+        }
         for text in boxes {
             self.text_box(text);
         }
@@ -934,4 +939,22 @@ pub(super) fn outermost<'a, 'i>(node: Node<'a, 'i>, take: &mut impl FnMut(Node<'
             next[at..].reverse();
         }
     }
+}
+
+/// How high `drawing` is, in centimetres, where it is a box in the line with a
+/// line round it and nothing in it, to draw or write in (issue #483).
+fn to_draw_in(drawing: Node) -> Option<f64> {
+    let inside = child(drawing, "inline")?;
+    let is = |name: &'static str| move |n: &Node| n.tag_name().name() == name;
+    let shape = inside.descendants().find(is("wsp"))?;
+    let filled = ["t", "blip", "tbl", "drawing", "sym"];
+    if (shape.descendants()).any(|n| filled.contains(&n.tag_name().name())) {
+        return None;
+    }
+    let looks = child(shape, "spPr")?;
+    let rect = child(looks, "prstGeom").and_then(|g| attr(g, "prst")) == Some("rect");
+    let line = child(looks, "ln").is_some_and(|l| child(l, "solidFill").is_some());
+    let high: f64 = attr(child(inside, "extent")?, "cy")?.parse().ok()?;
+    let high = high / 360_000.0;
+    (rect && line && quoin_source::BOX_HIGH.contains(&high)).then_some(high)
 }

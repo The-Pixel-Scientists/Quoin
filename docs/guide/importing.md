@@ -24,10 +24,11 @@ These come across:
 - the title, headings, lists, tables, captions, cross-references and links. Lines that
   start with one of Word's check boxes, and lists with boxes for bullets, become a
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are, and
-  the lines that a form has to write on are still that long. Words that a tab puts at
-  the right of a line, such as dates in a CV, are still there, and so are tabs between
-  words. Four or more empty paragraphs in a row become as much empty space. Captions
-  can have names of their own, such as "Map 1"
+  the lines that a form has to write on are still that long. So are the empty boxes that
+  Quoin put in a file it exported. Words that a tab puts at
+  the right of a line, such as dates in a CV, are still there, with the dots up to them
+  if they have any, and so are tabs between words. Four or more empty paragraphs in a
+  row become as much empty space. Captions can have names of their own, such as "Map 1"
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead
 - boxes with a colour behind them or a line down the side, as [styles of your
@@ -61,6 +62,7 @@ These come across:
   whether the first page is without them
 - words across the pages, such as DRAFT, and a line round the page, where they are the
   same on every page
+- the colour of the headings, where all of them have the same one
 - a picture as large as the page behind the words, such as a letterhead, on every page or
   the first alone
 - comments, with their answers, on the words they were on

@@ -184,36 +184,61 @@ export function SigningDialog({ open, at, refused, send, onClose }: Bits) {
 /** The most lines that go in at once, as `blanks.rs` has it. */
 const MOST_LINES = 30;
 
-/** Lines to write an answer on, for a form or a questionnaire (issue #423). */
-export function BlanksDialog({ open, at, refused, send, onClose }: Bits) {
+/** How high an empty box can be, in centimetres, as `blanks.rs` has it. */
+const LEAST_HIGH = 0.5;
+const MOST_HIGH = 25;
+
+/** Lines to write an answer on, or an empty box to draw in, for a form or a worksheet (issues #423 and #483). */
+export function BlanksDialog({ open, at, box = false, few = false, refused, send, onClose }: Bits & { /** The box was asked for. */ box?: boolean; /** After words such as "Name:", where one line is meant. */ few?: boolean }) {
+  const [isBox, setIsBox] = useState(box);
   const [lines, setLines] = useState('3');
-  useEffect(() => setLines('3'), [open]);
-  const n = Number(lines);
-  const fits = Number.isInteger(n) && n >= 1 && n <= MOST_LINES;
+  const [high, setHigh] = useState('4');
+  useEffect(() => {
+    // It keeps its words while it closes.
+    if (!open) return;
+    setIsBox(box);
+    setLines(few ? '1' : '3');
+    setHigh('4');
+  }, [open, box, few]);
+  const n = Number((isBox ? high : lines).replace(',', '.'));
+  const fits = isBox ? n >= LEAST_HIGH && n <= MOST_HIGH : Number.isInteger(n) && n >= 1 && n <= MOST_LINES;
   const ready = at !== null && fits;
-  const go = () => ready && void send({ op: 'insertBlanks', at, lines: n });
+  const go = () => ready && void send(isBox ? { op: 'insertEmptyBox', at, high: n } : { op: 'insertBlanks', at, lines: n });
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Lines to write on"
-      description="For answers written by hand. They go under the words where the cursor was, up to the side of the page. A single line goes after the words, as in “Name:”."
+      title={isBox ? 'An empty box' : 'Lines to write on'}
+      description={
+        isBox
+          ? 'To draw or write in by hand. It goes under the words where the cursor was, and is as wide as the writing.'
+          : 'For answers written by hand. They go under the words where the cursor was, up to the side of the page. A single line goes after the words, as in “Name:”.'
+      }
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={go} disabled={!ready}>
-            Add lines
+            {isBox ? 'Add box' : 'Add lines'}
           </Button>
         </>
       }
     >
+      <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
+        <legend className="sr-only">What to add</legend>
+        {[false, true].map((b) => (
+          <label key={String(b)} className="flex min-h-control items-center gap-2">
+            <input type="radio" name="blanks" checked={isBox === b} onChange={() => setIsBox(b)} className="size-4 accent-(--color-accent)" />
+            {b ? 'An empty box' : 'Lines'}
+          </label>
+        ))}
+      </fieldset>
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        How many lines
+        {isBox ? 'How high, in centimetres' : 'How many lines'}
         <input
           data-autofocus
-          inputMode="numeric"
-          value={lines}
-          onChange={(e) => setLines(e.target.value)}
+          inputMode={isBox ? 'decimal' : 'numeric'}
+          value={isBox ? high : lines}
+          onChange={(e) => (isBox ? setHigh : setLines)(e.target.value)}
           onFocus={(e) => e.target.select()}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
@@ -223,7 +248,7 @@ export function BlanksDialog({ open, at, refused, send, onClose }: Bits) {
           className={`${field} w-24`}
         />
       </label>
-      {!fits && <p className="text-sm text-muted">A number from 1 to {MOST_LINES}.</p>}
+      {!fits && <p className="text-sm text-muted">{isBox ? `A number from ${LEAST_HIGH} to ${MOST_HIGH}.` : `A number from 1 to ${MOST_LINES}.`}</p>}
       <Refused why={refused} />
     </Dialog>
   );

@@ -170,6 +170,8 @@ every file in `tests/corpus`.
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth`. A list of figures or tables has `target: figure.where(kind: image)` or `kind: table`, and no `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Page break that turns the pages after it | `#set page(flipped: true)` as a block of its own, after the first words, and `false` to turn them upright again. Before the first words it is a setting of the whole document |
+| Lines to write on, or an empty box | `#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))` for each line, or `#box(width: 1fr, height: 4cm, stroke: 0.5pt)`, on a new line (` \ `) of the paragraph. A single line goes after the words |
+| Words at both sides of a line | `#h(1fr)` between them, or `#box(width: 1fr, repeat(gap: 0.2em)[.])` with dots. In the lines of a selection, one takes the place of the other |
 | Line across the page | `#line(length: 100%)` as a block of its own. One of another length or at a slant stays as it was written |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |

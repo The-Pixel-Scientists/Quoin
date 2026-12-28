@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', headingFill: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -55,9 +55,10 @@ describe('document settings as a form (#124)', () => {
     expect(settingEdits(was, indented, '3em')).toEqual([par('first-line-indent', '1.5em')]);
   });
   it('sets fonts, line spacing and lined-up edges (#275)', () => {
-    expect(settingEdits(was, { ...was, font: 'Lato', headingFont: 'Georgia', leading: '1.7em', justify: 'true' })).toEqual([
+    expect(settingEdits(was, { ...was, font: 'Lato', headingFont: 'Georgia', headingFill: 'rgb("#a32020")', leading: '1.7em', justify: 'true' })).toEqual([
       { op: 'setDocSetting', rule: 'text', name: 'font', value: '"Lato"' },
       { op: 'setDocSetting', rule: 'heading text', name: 'font', value: '"Georgia"' },
+      { op: 'setDocSetting', rule: 'heading text', name: 'fill', value: 'rgb("#a32020")' },
       { op: 'setDocSetting', rule: 'par', name: 'leading', value: '1.7em' },
       { op: 'setDocSetting', rule: 'par', name: 'spacing', value: '2.25em' },
       { op: 'setDocSetting', rule: 'par', name: 'justify', value: 'true' },

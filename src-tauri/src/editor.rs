@@ -638,9 +638,22 @@ pub enum Edit {
         at: usize,
         lines: usize,
     },
+    /// Puts an empty box `high` centimetres high under the words at `at`, to
+    /// draw or write in (#483).
+    InsertEmptyBox {
+        at: usize,
+        high: f64,
+    },
     /// Puts what is after `at` in its line at the right (#424).
     InsertToRight {
         at: usize,
+    },
+    /// Puts dots in the lines from `from` to `to` that have something at the
+    /// right, or takes them away where all have some. With nothing there yet,
+    /// puts what is after `from` there, with dots up to it (#485).
+    Dots {
+        from: usize,
+        to: usize,
     },
     /// Has what is after `at` start at the next stop (#437).
     InsertTab {
@@ -1661,7 +1674,10 @@ impl EditorDoc {
             }
             // Made through [`EditorDoc::assistant`], which knows what it is.
             Edit::Assistant { .. } => return Err("That change is no longer asked for.".into()),
-            Edit::InsertText { at, text } => d.insert_text(*at, text),
+            Edit::InsertText { at, text } => match under_blanks(d, *at, text) {
+                Some(under) => with_caret(Ok(under), &mut set_caret),
+                None => d.insert_text(*at, text),
+            },
             Edit::PasteText { at, text } => crate::clip::paste(d, *at, &[], text).map(|made| {
                 set_caret = made.1;
                 made.0
@@ -2328,7 +2344,25 @@ impl EditorDoc {
                 }
                 with_caret(d.insert_blanks(*at, *lines), &mut set_caret)
             }
+            Edit::InsertEmptyBox { at, high } => {
+                let most = quoin_source::BOX_HIGH;
+                if !most.contains(high) {
+                    let (least, most) = (most.start(), most.end());
+                    return Err(format!("A box is between {least} and {most} cm high."));
+                }
+                with_caret(d.insert_empty_box(*at, *high), &mut set_caret)
+            }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
+            Edit::Dots { from, to } => match d.turn_dots(range(*from, *to)) {
+                Some((patch, now)) => {
+                    marked = Some([now.start, now.end]);
+                    Ok(patch)
+                }
+                None if (d.source().get(*from..*to)).is_some_and(|words| words.contains('\n')) => {
+                    return Err("None of these lines has something at the right. Put the cursor before what goes there, a line at a time.".into());
+                }
+                None => with_caret(d.insert_dots(*from), &mut set_caret),
+            },
             Edit::InsertTab { at } => with_caret(d.insert_tab(*at), &mut set_caret),
             Edit::PageMiddle { at } => {
                 match d.middle(*at).map(|(patch, caret, _)| (patch, caret)) {
@@ -2821,6 +2855,34 @@ fn before_rest(text: &str) -> &str {
 }
 
 /// Keeps where an edit says the cursor goes, and answers its patch.
+/// Typing after lines to write on, or an empty box, goes on under them, as if
+/// Enter were pressed first (issue #484), with where the writing goes on.
+fn under_blanks(d: &Document, at: usize, text: &str) -> Option<(Patch, usize)> {
+    let is_word = text.chars().next().is_some_and(|c| !c.is_whitespace());
+    let rest = d.source().get(at..)?;
+    if !is_word || !(rest.is_empty() || rest.starts_with('\n')) || !d.ends_in_blanks(at) {
+        return None;
+    }
+    let (split, start) = match d.split_styled(at) {
+        Some(made) => made.ok()?,
+        None => {
+            let split = d.split_block(at).ok()?;
+            let start = split.range.start + split.text.len();
+            (split, start)
+        }
+    };
+    let mut under = d.clone();
+    under.apply(&split).ok()?;
+    let words = under.insert_text(start, text).ok()?;
+    let caret = words.range.start + words.text.len();
+    under.apply(&words).ok()?;
+    let range = split.range.start.min(words.range.start)..split.range.end;
+    let tail = d.source().len() - range.end;
+    let now = under.source();
+    let text = now.get(range.start..now.len() - tail)?.to_string();
+    Some((Patch { range, text }, caret))
+}
+
 fn with_caret(
     made: Result<(Patch, usize), EditError>,
     caret: &mut Option<usize>,
@@ -3112,6 +3174,39 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn typing_after_lines_to_write_on_goes_under_them() {
+        // #484.
+        let blank = format!("#{}", quoin_source::BLANK);
+        let source = "+ Why?\n+ How?\n\nDraw it:\n";
+        let mut doc = EditorDoc::open(source, None);
+        let at = source.find("\n+ How").unwrap();
+        let v = edit(&mut doc, Edit::InsertBlanks { at, lines: 2 });
+        let type_all = |doc: &mut EditorDoc, mut at: usize, words: &str| {
+            for c in words.chars() {
+                let text = c.to_string();
+                at = edit(doc, Edit::InsertText { at, text }).caret.unwrap();
+            }
+            doc.source().replace(&blank, "_")
+        };
+        let now = type_all(&mut doc, v.caret.unwrap(), "When?");
+        assert_eq!(now, "+ Why? \\ _ \\ _\n+ When?\n+ How?\n\nDraw it:\n");
+        let at = doc.source().trim_end().len();
+        let v = edit(&mut doc, Edit::InsertEmptyBox { at, high: 4.0 });
+        let now = type_all(&mut doc, v.caret.unwrap(), "Then this.");
+        assert!(
+            now.ends_with(
+                "Draw it: \\ #box(width: 1fr, height: 4cm, stroke: 0.5pt)\n\nThen this.\n"
+            ),
+            "{now}"
+        );
+        // A line for one word is a gap in the sentence.
+        let mut doc = EditorDoc::open("The \n", None);
+        let v = edit(&mut doc, Edit::InsertBlanks { at: 4, lines: 1 });
+        let now = type_all(&mut doc, v.caret.unwrap(), " is high.");
+        assert_eq!(now, "The _ is high.\n");
     }
 
     #[test]

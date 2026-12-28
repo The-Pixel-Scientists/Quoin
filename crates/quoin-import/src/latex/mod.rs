@@ -18,7 +18,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, Behind, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
+use quoin_source::{BLANK, Behind, DOTS, NextPage, Restart, Running, Side, TO_RIGHT, TOGETHER};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -457,10 +457,10 @@ impl Reader<'_> {
         }
     }
 
-    /// Puts what follows at the right of the line.
-    fn at_right(&mut self) {
+    /// Puts what follows at the right of the line, with `gap` before it.
+    fn at_right(&mut self, gap: &str) {
         self.push(Inline::Text(" ".into()));
-        self.push(Inline::Call(TO_RIGHT.into()));
+        self.push(Inline::Call(gap.into()));
         self.push(Inline::Text(" ".into()));
     }
 
@@ -797,6 +797,12 @@ impl Reader<'_> {
             "centering" => self.scope().align = Align::Centre,
             "raggedleft" => self.scope().align = Align::Right,
             "raggedright" => self.scope().align = Align::Auto,
+            "framebox"
+                if self.body
+                    && let Some(high) = self.empty_frame() =>
+            {
+                self.push(Inline::Call(quoin_source::empty_box(high)));
+            }
             "textrm" | "textsf" | "textnormal" | "textup" | "textmd" | "mbox" | "hbox" | "text"
             | "makebox" | "framebox" | "fbox" | "parbox" | "vbox" | "resizebox" | "scalebox"
             | "rotatebox" | "raisebox" | "colorbox" | "fcolorbox" | "adjustbox"
@@ -840,14 +846,15 @@ impl Reader<'_> {
                     self.note_mark(number);
                 }
             }
-            "hfill" | "hfil" if self.body => self.at_right(),
+            "hfill" | "hfil" if self.body => self.at_right(TO_RIGHT),
+            "dotfill" if self.body => self.at_right(DOTS),
             "hspace" => {
                 self.input.take('*');
                 if self.input.group().trim() == "\\fill" && self.body {
-                    self.at_right();
+                    self.at_right(TO_RIGHT);
                 }
             }
-            "hrulefill" | "dotfill" if self.body => self.push(Inline::Call(BLANK.into())),
+            "hrulefill" if self.body => self.push(Inline::Call(BLANK.into())),
             "enquote" | "textquote" => {
                 self.input.take('*');
                 let text = self.input.group();
@@ -1509,6 +1516,16 @@ impl Reader<'_> {
                     self.input.push(&format!("{across}\\par "));
                 }
             }
+            // The colour of the headings, where all of them have one.
+            "allsectionsfont" if !self.body => {
+                let look = self.input.group();
+                let named = look
+                    .split_once("\\color{")
+                    .and_then(|(_, c)| c.split_once('}'));
+                if let Some(c) = named.and_then(|(name, _)| self.colours.get(name)) {
+                    self.doc.heading_colour = Some(c.clone());
+                }
+            }
             "pagecolor" => {
                 let colour = self.colour();
                 self.doc.page.fill = colour.filter(|c| !c.eq_ignore_ascii_case("ffffff"));
@@ -1945,6 +1962,27 @@ impl Reader<'_> {
         } else {
             Inline::Text(plain(&body))
         });
+    }
+
+    /// Reads a frame as wide as the line with only a height in it, which is
+    /// to draw or write in (issue #483). It has 3.4 points inside its line.
+    fn empty_frame(&mut self) -> Option<f64> {
+        let wide = self.input.option()?;
+        let inside = self.input.group();
+        let high = |inside: &str| {
+            let full = ["\\linewidth", "\\textwidth", "\\columnwidth"];
+            // In an item there is a space after the name of a command.
+            let inside: String = inside.split_whitespace().collect();
+            let rule = inside.strip_prefix("\\rule{0pt}{")?;
+            let high = centimetres(rule.strip_suffix('}')?)? + 6.8 / 72.0 * 2.54;
+            let is = full.contains(&wide.trim()) && quoin_source::BOX_HIGH.contains(&high);
+            is.then_some(high)
+        };
+        let high = high(&inside);
+        if high.is_none() {
+            self.input.push(&format!("[{wide}]{{{inside}}}"));
+        }
+        high
     }
 
     /// Boxes, whose sizes and frames do not come across but whose words do.

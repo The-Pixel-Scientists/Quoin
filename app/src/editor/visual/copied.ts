@@ -73,7 +73,7 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
     if (kind === 'entry' || kind === 'label') return [tag, own];
     if (kind === 'footnote') return ['sup', own, label];
     if (kind === 'link') return [isAddress(label) ? 'a' : tag, isAddress(label) ? { ...own, href: label } : own, label];
-    return [tag, own, kind === 'cite' ? chipText(node) : label];
+    return [tag, own, kind === 'cite' || kind.startsWith('gap') || kind.startsWith('blank') ? chipText(node) : label];
   },
 };
 
@@ -198,7 +198,9 @@ export function copiedText(slice: Slice): string {
       inList = item;
       gap = '\n\n';
       // A list in a cell may be all there is in it.
-      const words = node.textBetween(0, node.content.size, undefined, leafText);
+      let words = node.textBetween(0, node.content.size, undefined, leafText);
+      // In a cell a tab would start the next one.
+      if (node.type.name === 'cell') words = words.replaceAll('\t', ' ');
       out += node.firstChild?.type.name === 'sign' ? words.slice(1) : words;
       return false;
     }

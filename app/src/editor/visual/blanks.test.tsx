@@ -27,6 +27,11 @@ it('a line to write on goes to the side of the page, unless words follow it', ()
   expect(kinds).toEqual(['q-chip q-chip-blank-short', 'q-chip q-chip-blank', 'q-chip q-chip-blank', 'q-chip q-chip-blank']);
 });
 
+it('an empty box to draw in says how high it is (#483)', () => {
+  const draw = open().querySelector('.q-chip-draw')!;
+  expect(draw.textContent).toBe('Empty box, 4 cm high');
+});
+
 it('what stands on its own in an item is drawn', () => {
   expect(piecesIn(view)).toEqual([TABLE, CODE]);
   const box = open();

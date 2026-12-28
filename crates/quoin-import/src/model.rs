@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use quoin_source::{BLANK, Entry, Lines, NextPage, Restart, Running, Shades, StyleLook, TO_RIGHT};
+use quoin_source::{
+    BLANK, DOTS, Entry, Lines, NextPage, Restart, Running, Shades, StyleLook, TO_RIGHT,
+};
 
 pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
@@ -582,7 +584,7 @@ pub fn push_blank(runs: &mut Vec<Inline>) {
 /// look.
 pub fn is_gap(run: &Inline) -> bool {
     match run {
-        Inline::Call(call) => call == TO_RIGHT,
+        Inline::Call(call) => call == TO_RIGHT || call == DOTS,
         Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Styled { body, .. } => {
             !body.is_empty() && body.iter().all(is_gap)
         }
@@ -591,9 +593,16 @@ pub fn is_gap(run: &Inline) -> bool {
 }
 
 /// Has the gaps in `runs` be spaces where nothing is there to go to the right,
-/// and between pictures. Those with no words between them are one.
+/// and between pictures. Those with no words between them are one. Dots with
+/// nothing after them are a line to write on.
 pub fn settle_gaps(runs: &mut [Inline]) {
     for line in runs.split_mut(|r| *r == Inline::LineBreak) {
+        let nothing = |r: &Inline| matches!(r, Inline::Text(t) if t.trim().is_empty());
+        if let Some(last) = line.iter().rposition(|r| !nothing(r))
+            && line[last] == Inline::Call(DOTS.into())
+        {
+            line[last] = Inline::Call(BLANK.into());
+        }
         let shows = |r: &Inline| match r {
             Inline::Text(t) => !t.trim().is_empty(),
             Inline::Name(_) => false,

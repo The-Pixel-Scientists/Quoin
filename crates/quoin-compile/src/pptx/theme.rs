@@ -31,7 +31,7 @@ fn there(font: Option<&str>) -> &str {
 
 pub(super) fn theme(look: &Look) -> Theme {
     let heading = look.letters(Part::Heading(1));
-    let colour = heading.as_ref().and_then(|h| h.colour);
+    let colour = look.heading_colour(Part::Heading(1));
     let accent = look.sheet().and_then(|s| s.accent);
     let digits = |colour: Option<crate::dress::Colour>, usual: &str| {
         colour.map_or(usual.to_string(), |c| c.digits())
@@ -42,7 +42,7 @@ pub(super) fn theme(look: &Look) -> Theme {
     for (name, value) in [
         ("dk1", "1B1F23".to_string()),
         ("lt1", "FFFFFF".to_string()),
-        ("dk2", digits(colour, "4A5560")),
+        ("dk2", colour.clone().unwrap_or("4A5560".to_string())),
         ("lt2", rule),
         ("accent1", digits(accent, "B83A20")),
         ("accent2", "1F6F8B".to_string()),
