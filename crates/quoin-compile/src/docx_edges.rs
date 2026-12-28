@@ -13,13 +13,18 @@ use crate::dom::escape;
 use crate::drawn::Picture;
 use crate::letterhead::{Letterhead, Line, Part, Run, Words};
 use crate::look;
+use crate::turns;
 
 /// What runs along the pages of `world`'s document. A number that a template
 /// asks for is only known from the pages as they were last drawn.
 pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Running {
     let source = world.source(world.main());
     let text = source.map_or(String::new(), |s| s.text().to_string());
-    let mut out = Document::open(text, Config::default()).running();
+    let mut out = Document::open(&*text, Config::default()).running();
+    // What the last page has is not what the others have.
+    if out.numbers.is_some() && turns::counts_again(&text) {
+        return out;
+    }
     let none = Running {
         look: out.look.clone(),
         later: out.later,
@@ -51,8 +56,14 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
 
 /// The inside of the header and of the footer, where there is one, over
 /// `width` of words, on paper whose shorter side is `side`.
-pub(crate) fn edges(running: &Running, width: usize, side: usize) -> [Option<String>; 2] {
-    let [mut header, footer] = words(running, width);
+/// With `counted`, each section says how its numbers look.
+pub(crate) fn edges(
+    running: &Running,
+    width: usize,
+    side: usize,
+    counted: bool,
+) -> [Option<String>; 2] {
+    let [mut header, footer] = words(running, width, counted);
     if !running.mark.is_empty() {
         let mark = mark(&running.mark, side);
         match &mut header {
@@ -111,8 +122,8 @@ fn mark(words: &str, side: usize) -> String {
 /// Word's own description of a line of letters stretched to a shape.
 const ART: &str = r##"<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>"##;
 
-fn words(running: &Running, width: usize) -> [Option<String>; 2] {
-    let number = running.numbers.as_deref().map(fields);
+fn words(running: &Running, width: usize, counted: bool) -> [Option<String>; 2] {
+    let number = running.numbers.as_deref().map(|n| fields(n, counted));
     [(true, &running.header), (false, &running.footer)].map(|(top, words)| {
         // One written by hand may be anything, a number or none of it.
         if [running.footer_by_hand, running.header_by_hand][usize::from(top)] {
@@ -205,9 +216,30 @@ fn run(words: &str) -> String {
     )
 }
 
+/// How the page's own number in `numbering` looks, as Word's name for it.
+fn format(numbering: Option<&str>) -> &'static str {
+    let pattern = numbering.map_or("1", |l| l.trim_matches('"'));
+    let known = pattern.chars().find_map(|c| match c {
+        '1' => Some("decimal"),
+        'i' => Some("lowerRoman"),
+        'I' => Some("upperRoman"),
+        'a' => Some("lowerLetter"),
+        'A' => Some("upperLetter"),
+        _ => None,
+    });
+    known.unwrap_or("decimal")
+}
+
+/// Whether the sections of a document say how its numbers look, so that a
+/// list of contents has them so too.
+pub(crate) fn counted(running: &Running, again: bool) -> bool {
+    again || format(running.numbers.as_deref()) != "decimal"
+}
+
 /// A Typst numbering as Word's fields: the first number of a pattern is the
-/// page and the second is how many there are.
-fn fields(numbering: &str) -> String {
+/// page and the second is how many there are. With `counted`, the section says
+/// how that of the page looks.
+fn fields(numbering: &str, counted: bool) -> String {
     let pattern = numbering.trim_matches('"');
     let pattern = if pattern.len() + 2 == numbering.len() {
         pattern
@@ -235,15 +267,26 @@ fn fields(numbering: &str) -> String {
         if !text.is_empty() {
             out.push_str(&run(&std::mem::take(&mut text)));
         }
+        let format = match counted && name == "PAGE" {
+            true => String::new(),
+            false => format!("\\* {format} "),
+        };
         let _ = write!(
             out,
-            "<w:fldSimple w:instr=\" {name} \\* {format} \"><w:r><w:t>{c}</w:t></w:r></w:fldSimple>"
+            "<w:fldSimple w:instr=\" {name} {format}\"><w:r><w:t>{c}</w:t></w:r></w:fldSimple>"
         );
     }
     if !text.is_empty() {
         out.push_str(&run(&text));
     }
     out
+}
+
+/// How the numbers of a section look, and what they start at if that is not
+/// after those before it.
+pub(crate) fn numbered(look: Option<&str>, from: Option<usize>) -> String {
+    let start = from.map_or(String::new(), |n| format!(" w:start=\"{n}\""));
+    format!("<w:pgNumType w:fmt=\"{}\"{start}/>", format(look))
 }
 
 /// A header or footer that a template draws, and the pictures in it.

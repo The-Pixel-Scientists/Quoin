@@ -61,6 +61,7 @@ mod nowhere;
 mod numbers;
 mod own_styles;
 pub mod page_pictures;
+mod page_refs;
 mod panels;
 mod pdf_comments;
 mod pdf_update;
@@ -1051,6 +1052,10 @@ impl Compiler {
                     Some(drawn) => references::read(drawn, &self.world).references,
                     None => BTreeMap::new(),
                 });
+                if let Some(drawn) = drawn.filter(|_| page_refs::any(document.root())) {
+                    let said = references::read(drawn, &self.world).references;
+                    page_refs::settle(document.root_mut(), &said);
+                }
                 rules::settle(&mut document);
                 let measure = ExportWorld {
                     library: &self.world.libraries.spaces,
@@ -1614,6 +1619,7 @@ fn html_library(row: Option<usize>) -> Library {
     math_lines::keep(&mut library);
     rules::keep(&mut library);
     spaces::keep(&mut library);
+    page_refs::keep(&mut library);
     library
 }
 

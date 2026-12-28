@@ -673,7 +673,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
-  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space'; onSide?: boolean; at: number } | null>(null);
+  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space' | 'pages'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
   const [chapterAt, setChapterAt] = useState<number | null>(null);
   const addChapter = useCallback(() => {
@@ -684,7 +684,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     setChapterAt(sel.to);
   }, [cursor]);
   const addList = useCallback(
-    (first?: 'index' | 'space') => {
+    (first?: 'index' | 'space' | 'pages') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
@@ -816,17 +816,26 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const sendingAdd = useRef(false);
   const sendAdd = useCallback(
     async (e: Edit) => {
-      if (sendingAdd.current) return;
+      if (sendingAdd.current) return false;
       sendingAdd.current = true;
       const applying = pane.current?.apply(e, true);
       const why = await (applying ?? Promise.resolve('The visual editor is not open.')).finally(() => (sendingAdd.current = false));
-      if (why) return setAddRefused(why);
+      if (why) {
+        setAddRefused(why);
+        return false;
+      }
       doneAdding();
       // A new file is in the list at once, and its name is read.
       if (e.op === 'addChapter') await changedOnDisk([]);
+      return true;
     },
     [doneAdding, changedOnDisk],
   );
+  /** A piece, and what the whole document needs for it. */
+  const sendPiece = async (e: Edit, also?: Edit) => {
+    const why = (await sendAdd(e)) && also ? await applySetting(also) : null;
+    if (why !== null) say(why);
+  };
   /** Data files brought in for the dialog that is open. */
   const addedData = useRef<string[]>([]);
   const dataFiles = useMemo(
@@ -1863,6 +1872,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
+      ['Start counting the pages again…', 'restart start page numbers again numbering from 1 first page number roman numerals i ii iii front matter preface contents section different insert', () => addList('pages')],
       ['Delete a page', 'remove empty blank page take out', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
       ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert', () => addList('space')],
       ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
@@ -2218,7 +2228,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
-      {pieceAt && <PieceDialog {...pieceAt} expert={expert} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
+      {pieceAt && <PieceDialog {...pieceAt} expert={expert} running={(rest?.main ?? shown?.view)?.running} refused={addRefused} send={sendPiece} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
         takeBack(adding?.path);
         doneAdding();

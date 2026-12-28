@@ -322,8 +322,12 @@ to tick for that.
 - **Put the main heading that each page is under in the header** saves readers from turning
   back to see where they are. A page that a chapter starts on goes without.
 
-Word and LaTeX files take these with them, though in Word a chapter starts on the next
-page, whichever side that is.
+- **Start counting the pages again**, in Find anything, puts in a page break after which
+  the numbers start from 1, or from any other. Tick **Number the pages before it i, ii,
+  iii** where a book has its contents and preface. Click the page break to change it, and
+  a table of contents gives the numbers as they are printed.
+
+Word and LaTeX files take these with them.
 
 Three stars between two scenes of a story are in Find anything, as **Add a scene
 break**.

@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use quoin_source::{
     APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES,
-    STYLES_FILE, TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
+    NextPage, STYLES_FILE, TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -549,6 +549,14 @@ fn block(b: &Block) -> String {
             }
         }
         Block::PageBreak => "#pagebreak()".into(),
+        Block::NewPage(next, count) => {
+            let count = count.as_ref().and_then(|c| c.write(*next).ok());
+            count.unwrap_or_else(|| match next {
+                NextPage::Any => "#pagebreak()".into(),
+                NextPage::Odd => "#pagebreak(to: \"odd\")".into(),
+                NextPage::Even => "#pagebreak(to: \"even\")".into(),
+            })
+        }
         Block::Turn(side) => format!("#set page(flipped: {side})"),
         Block::Outline(None) => "#outline()".into(),
         Block::Outline(Some(depth)) => format!("#outline(depth: {depth})"),

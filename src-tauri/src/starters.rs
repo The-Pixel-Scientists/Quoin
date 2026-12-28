@@ -997,7 +997,9 @@ mod tests {
             let mut mapped = mapped(s);
             let slots = mapped.slots();
             let body = slots.iter().find(|s| s.main).unwrap();
-            let (patch, _) = mapped.insert_page_break(body.content.end).unwrap();
+            let (patch, _) = mapped
+                .insert_page_break(body.content.end, quoin_source::NextPage::Any, None)
+                .unwrap();
             mapped.apply(&patch).unwrap();
             fs::write(doc.join(MAIN_FILE), mapped.source()).unwrap();
             let compiled = Compiler::open(&location)

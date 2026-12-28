@@ -765,3 +765,61 @@ fn columns_of_a_set_width_keep_their_shares() {
     assert_eq!(columns("tabular", "{lp{8cm}}"), "columns: 2");
     assert_eq!(columns("tabular", "{p{2cm}p{3cm}}"), "columns: 2");
 }
+
+/// The words from the first heading on, and how the first pages count.
+fn counted(tex: &str) -> (String, bool) {
+    let folder = Folder::new();
+    folder.write("paper.tex", tex.as_bytes());
+    let imported = import(&folder.path("paper.tex")).unwrap();
+    check(&imported);
+    let main = imported.main;
+    let from = main.find("\n= ").unwrap();
+    (
+        main[from..].trim().to_string(),
+        main.contains("numbering: \"i\""),
+    )
+}
+
+#[test]
+fn the_numbers_of_pages_start_again() {
+    let again = |to: &str, look: &str, from: u8| {
+        format!("#pagebreak({to}){look}\n#counter(page).update({from})\n#pagebreak(weak: true)")
+    };
+    let arabic = "\n#set page(numbering: \"1\")";
+    let article = |between: &str| {
+        counted(&format!(
+            "\\documentclass{{article}}\\begin{{document}}\\pagenumbering{{roman}}\\section{{A}}One.{between}\\section{{B}}Two.\\end{{document}}"
+        ))
+    };
+    for between in [
+        "\\newpage\\pagenumbering{arabic}",
+        "\\clearpage\n\\pagenumbering{arabic}\n\\setcounter{page}{1}\n",
+        "\\pagenumbering{arabic}\\newpage ",
+        "\\clearpage\\setcounter{page}{1}\\pagenumbering{arabic}",
+    ] {
+        let there = format!("= A\n\nOne.\n\n{}\n\n= B\n\nTwo.", again("", arabic, 1));
+        assert_eq!(article(between), (there, true), "{between}");
+    }
+    // Only the number, and one that LaTeX changes halfway down a page.
+    let there = format!("= A\n\nOne.\n\n{}\n\n= B\n\nTwo.", again("", "", 5));
+    assert_eq!(article("\\newpage\\setcounter{page}{5}"), (there, true));
+    let there = "= A\n\nOne.\n\n= B\n\nTwo.".to_string();
+    assert_eq!(article("\\pagenumbering{arabic}"), (there, false));
+
+    // A book has commands for it, and its preface has no number.
+    let book = |options: &str| {
+        counted(&format!(
+            "\\documentclass[{options}]{{book}}\\begin{{document}}\\frontmatter\\tableofcontents\\chapter{{Preface}}Thanks.\\mainmatter\\chapter{{Tides}}One.\\backmatter\\chapter{{After}}Last.\\end{{document}}"
+        ))
+    };
+    for (options, to) in [("a4paper", "to: \"odd\""), ("openany", "")] {
+        let (words, roman) = book(options);
+        assert!(roman);
+        let main = again(to, arabic, 1);
+        assert!(words.starts_with("= Preface <"), "{words}");
+        assert!(
+            words.contains(&format!("\n\n{main}\n\n= Tides\n\n")),
+            "{words}"
+        );
+    }
+}

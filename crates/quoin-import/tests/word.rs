@@ -1953,3 +1953,51 @@ fn tabs_between_words_line_them_up() {
     assert!(words.contains("Tea Milk"), "{words}");
     assert!(text.contains("#show \"\\t\": h(1.27cm)"), "{text}");
 }
+
+/// How the numbers of the pages look, and where they start again.
+#[test]
+fn sections_that_count_their_pages_from_the_start_again() {
+    let read = |sections: [&str; 3], foot: &str| {
+        let part = |name: &str, inside: &str| {
+            format!(r#"<w:{name} xmlns:w="w" xmlns:r="r">{inside}</w:{name}>"#)
+        };
+        let end = |more: &str| format!("<w:p><w:pPr><w:sectPr>{more}</w:sectPr></w:pPr></w:p>");
+        let foot = part("ftr", &p("", foot));
+        let refers = r#"<w:footerReference w:type="default" r:id="f"/>"#;
+        let body = [
+            p("", &t("One.")),
+            end(&format!("{refers}{}", sections[0])),
+            p("", &t("Two.")),
+            end(sections[1]),
+            p("", &t("Three.")),
+            format!("<w:sectPr>{}</w:sectPr>", sections[2]),
+        ];
+        let main = part("document", &format!("<w:body>{}</w:body>", body.concat()));
+        let parts: [(&str, &[u8]); 4] = [
+            (
+                "_rels/.rels",
+                br#"<Relationships><Relationship Id="d" Type="x/officeDocument" Target="word/document.xml"/></Relationships>"#,
+            ),
+            ("word/document.xml", main.as_bytes()),
+            (
+                "word/_rels/document.xml.rels",
+                br#"<Relationships><Relationship Id="f" Type="x/footer" Target="f.xml"/></Relationships>"#,
+            ),
+            ("word/f.xml", foot.as_bytes()),
+        ];
+        let imported = self::read(&package(&parts)).unwrap();
+        check(&imported);
+        imported.main
+    };
+    let number = r#"<w:fldSimple w:instr=" PAGE "/>"#;
+    let front = r#"<w:pgNumType w:fmt="lowerRoman"/>"#;
+    let start = r#"<w:pgNumType w:start="1"/>"#;
+    let main = read([front, start, r#"<w:type w:val="oddPage"/>"#], number);
+    assert!(main.contains("numbering: \"i\""), "{main}");
+    let words = "One.\n\n#pagebreak()\n#set page(numbering: \"1\")\n#counter(page).update(1)\n#pagebreak(weak: true)\n\nTwo.\n\n#pagebreak(to: \"odd\")\n\nThree.\n";
+    assert!(main.ends_with(words), "{main}");
+    // No page has a number.
+    let main = read([front, start, ""], "");
+    let words = "One.\n\n#pagebreak()\n\nTwo.\n\n#pagebreak()\n\nThree.\n";
+    assert!(main.ends_with(words), "{main}");
+}

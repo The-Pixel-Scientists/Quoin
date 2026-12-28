@@ -17,7 +17,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, Running, Side, TO_RIGHT};
+use quoin_source::{BLANK, NextPage, Restart, Running, Side, TO_RIGHT};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -83,6 +83,9 @@ pub fn read(
         scopes: vec![Scope::default()],
         depth: 0,
         flow: true,
+        look: "1",
+        count: None,
+        outside: false,
         hang: None,
         passes: false,
         before: 0,
@@ -198,6 +201,13 @@ struct Reader<'a> {
     passes: bool,
     /// How much further in those of this paragraph alone are.
     hang: Option<f64>,
+    /// How the pages are numbered here, as Typst has it.
+    look: &'static str,
+    /// How the pages count from the next one on, where it is not here yet.
+    count: Option<Restart>,
+    /// Whether this is before or after the main matter of a book, where
+    /// chapters have no numbers.
+    outside: bool,
     /// How many blocks came before those being read, in what they are in.
     before: usize,
     /// The number of the item being read in each numbered list, outermost first.
@@ -428,7 +438,52 @@ impl Reader<'_> {
     fn block(&mut self, block: Block) {
         if self.body {
             self.end_paragraph();
+            if let Some(count) = self.count.take() {
+                let chapter = matches!(block, Block::Heading { level: ..=1, .. });
+                match block {
+                    Block::PageBreak => {
+                        self.out.push(Block::NewPage(NextPage::Any, Some(count)));
+                        return;
+                    }
+                    _ if chapter => self.out.push(Block::NewPage(NextPage::Any, Some(count))),
+                    // LaTeX numbers the page it is on, which Typst cannot.
+                    _ => self.running.sign = Some(self.look),
+                }
+            }
             self.out.push(block);
+        }
+    }
+
+    /// Has the pages count from `from` again, and look like `look` where that
+    /// is given.
+    fn count_pages(&mut self, from: usize, look: Option<&'static str>) {
+        self.end_paragraph();
+        let new = look.filter(|l| *l != self.look);
+        self.look = look.unwrap_or(self.look);
+        if !self.body || self.before + self.out.len() == 0 {
+            // The first pages do.
+            self.running.sign = look.or(self.running.sign);
+            return;
+        }
+        if !self.flow {
+            return;
+        }
+        let look = new.map(|l| format!("\"{l}\""));
+        // What was said just before still holds.
+        let told = match self.out.last_mut() {
+            Some(Block::NewPage(_, count @ Some(_))) => count.as_mut(),
+            _ => self.count.as_mut(),
+        };
+        if let Some(told) = told {
+            told.from = from;
+            told.look = look.or(told.look.take());
+            return;
+        }
+        let count = Some(Restart { from, look });
+        match self.out.last_mut() {
+            Some(last @ Block::PageBreak) => *last = Block::NewPage(NextPage::Any, count),
+            Some(Block::NewPage(_, none)) => *none = count,
+            _ => self.count = count,
         }
     }
 
@@ -833,7 +888,11 @@ impl Reader<'_> {
             }
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
-                self.block(Block::PageBreak);
+                let right = name == "cleardoublepage" && self.doc.page.facing;
+                self.block(match right {
+                    true => Block::NewPage(NextPage::Odd, None),
+                    false => Block::PageBreak,
+                });
             }
             "setcounter" => {
                 let counter = self.input.group();
@@ -844,6 +903,11 @@ impl Reader<'_> {
                         self.numbers_headings = deepest >= i32::from(!self.chapters);
                     }
                     ("tocdepth", Ok(deepest)) => self.contents = Some(deepest),
+                    ("page", Ok(from)) if self.body => {
+                        if let Ok(from) = usize::try_from(from) {
+                            self.count_pages(from, None);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -886,6 +950,22 @@ impl Reader<'_> {
             }
             "ifx" | "ifnum" | "ifdim" | "iffalse" | "ifdefined" | "ifpdf" | "ifcsname" => {
                 self.skip_condition();
+            }
+            "ifodd" if self.input.starts_with("\\value{page}") => {
+                let inside = self.input.up_to("\\fi");
+                let inside = inside.trim_start_matches("\\value{page}");
+                let (odd, even) = inside.split_once("\\else").unwrap_or((inside, ""));
+                let ends = |t: &str| t.contains("\\clearpage") || t.contains("\\newpage");
+                // An empty page where the next is on the wrong side.
+                let next = match (ends(odd), ends(even)) {
+                    (false, true) => NextPage::Odd,
+                    (true, false) => NextPage::Even,
+                    _ => return self.input.push(odd),
+                };
+                match self.out.last_mut() {
+                    Some(last @ Block::PageBreak) => *last = Block::NewPage(next, None),
+                    _ => self.block(Block::NewPage(next, None)),
+                }
             }
             "iftrue" | "fi" => {}
             "else" => {
@@ -1372,11 +1452,27 @@ impl Reader<'_> {
                     "Alph" => "A",
                     _ => "1",
                 };
-                // The first pages may count in another way.
-                if self.running.sign.is_none() || sign == "1" {
-                    self.running.sign = Some(sign);
-                }
+                // Those before it have none.
+                let blocks = self.before + self.out.len();
+                self.running.bare_first |= self.running.bare && (1..6).contains(&blocks);
                 self.running.bare = false;
+                self.count_pages(1, Some(sign));
+            }
+            "frontmatter" | "mainmatter" | "backmatter" => {
+                self.outside = name != "mainmatter";
+                if self.before + self.out.len() > 0 {
+                    let next = if self.doc.right_hand {
+                        NextPage::Odd
+                    } else {
+                        NextPage::Any
+                    };
+                    self.block(Block::NewPage(next, None));
+                }
+                match name {
+                    "frontmatter" => self.count_pages(1, Some("i")),
+                    "mainmatter" => self.count_pages(1, Some("1")),
+                    _ => {}
+                }
             }
             "fancyhead" | "fancyfoot" | "fancyhf" => {
                 let places = self.input.option().unwrap_or_default();
@@ -1547,6 +1643,7 @@ impl Reader<'_> {
             "subsection" => 3,
             _ => 4,
         };
+        let starred = starred || self.outside && level <= 1;
         let label = self.target(Target::Heading {
             numbered: !starred,
             title: plain(&body),

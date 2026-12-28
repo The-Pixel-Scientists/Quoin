@@ -27,7 +27,7 @@ mod template;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
-use quoin_source::{Frame, Running, StyleLook};
+use quoin_source::{Frame, NextPage, Restart, Running, StyleLook};
 use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
@@ -279,6 +279,10 @@ struct Section {
     runs_on: bool,
     /// Whether it has one column where the document has more.
     single: bool,
+    /// The side its first page is on.
+    next: NextPage,
+    /// How its pages count, where they start again.
+    count: Option<Restart>,
 }
 
 /// How far in the first line of a paragraph starts, in ems, where most of
@@ -414,8 +418,8 @@ impl Word<'_> {
             // Typst breaks pages only between them, not in a cell or a note,
             // and the works cited go at the end instead.
             blocks.retain(|b| {
-                use Block::{Bibliography, PageBreak, Turn};
-                !matches!(b, PageBreak | Turn(_) | Bibliography { .. })
+                use Block::{Bibliography, NewPage, PageBreak, Turn};
+                !matches!(b, PageBreak | NewPage(..) | Turn(_) | Bibliography { .. })
             });
         }
         blocks
@@ -525,6 +529,32 @@ impl Word<'_> {
         name
     }
 
+    /// Reads where the numbers of the pages start again, and says whether
+    /// they do.
+    fn starts_again(&mut self, sections: &[Node]) -> bool {
+        let mut look = sections.first().map_or("1", |s| figures(*s));
+        let mut same = true;
+        let mut side = self.sections.first().is_some_and(|s| s.side);
+        for (section, node) in self.sections.iter_mut().zip(sections).skip(1) {
+            let from = child(*node, "pgNumType").and_then(|n| attr(n, "start"));
+            let turned = std::mem::replace(&mut side, section.side) != section.side;
+            let own = figures(*node);
+            match from.and_then(|from| from.parse().ok()) {
+                Some(from) if !section.runs_on && !turned => {
+                    let look = (std::mem::replace(&mut look, own) != own).then_some(own);
+                    let look = look.map(|l| format!("\"{l}\""));
+                    section.count = Some(Restart { from, look });
+                }
+                _ => same &= own == look,
+            }
+        }
+        let any = self.sections.iter().any(|s| s.count.is_some());
+        if any && !same {
+            self.notes.add(Kind::Sections, "");
+        }
+        any
+    }
+
     fn page(&mut self, body: Node) -> Page {
         let sections: Vec<Node> = body
             .descendants()
@@ -571,8 +601,15 @@ impl Word<'_> {
             side: on_side(s),
             runs_on: kind(s).as_deref() == Some("continuous"),
             single: single(s),
+            next: match kind(s).as_deref() {
+                Some("oddPage") => NextPage::Odd,
+                Some("evenPage") => NextPage::Even,
+                _ => NextPage::Any,
+            },
+            count: None,
         };
         self.sections = sections.iter().map(own).collect();
+        let starts = self.starts_again(&sections);
         let Some(at) = same else {
             return Page {
                 running: Running::default(),
@@ -580,7 +617,7 @@ impl Word<'_> {
             };
         };
         let last = &sections[at];
-        let running = self.running(&sections, at);
+        let running = self.running(&sections, at, starts);
         let size = child(*last, "pgSz");
         let get = |name: &str| size.and_then(|s| twips(s, name)).filter(|v| *v > 1.0);
         let size = match (get("w"), get("h")) {
@@ -615,7 +652,7 @@ impl Word<'_> {
 
     /// The header, the footer and the page number of section `at`, which
     /// all pages get, and notes on what the others have.
-    fn running(&mut self, sections: &[Node], at: usize) -> Running {
+    fn running(&mut self, sections: &[Node], at: usize, starts: bool) -> Running {
         let facing = self.has_setting("evenAndOddHeaders");
         // A section without one of its own goes on with that of the one
         // before.
@@ -666,14 +703,8 @@ impl Word<'_> {
         if first {
             self.notes.add(Kind::EveryPage, "");
         }
-        let format = child(sections[at], "pgNumType").and_then(|n| attr(n, "fmt"));
-        let sign = match format {
-            Some("lowerRoman") => "i",
-            Some("upperRoman") => "I",
-            Some("lowerLetter") => "a",
-            Some("upperLetter") => "A",
-            _ => "1",
-        };
+        // Those further on say so themselves where they start again.
+        let sign = figures(sections[if starts { 0 } else { at }]);
         // One on the pages of some sections, or on the first of each.
         let mut lines = sections.iter().map(|s| {
             let borders = child(*s, "pgBorders")?;
@@ -787,7 +818,7 @@ fn title_by_its_words(doc: &mut Doc) {
     for b in &mut doc.blocks {
         let mut centred = false;
         let first = match &mut *b {
-            Block::PageBreak | Block::Space(_) | Block::Picture(_) => continue,
+            Block::PageBreak | Block::NewPage(..) | Block::Space(_) | Block::Picture(_) => continue,
             Block::Aligned(side, inner) => match inner.as_mut_slice() {
                 [only] => {
                     centred = *side == Align::Centre;
@@ -910,11 +941,11 @@ fn drop_start(runs: &mut Vec<Inline>, length: &mut usize, begun: &mut bool) {
 /// One break where there are several in a row, and none at either end. One
 /// that turns the pages counts for more than one that does not.
 fn tidy_page_breaks(blocks: &mut Vec<Block>) {
-    let is = |b: &Block| matches!(b, Block::PageBreak | Block::Turn(_));
+    let is = |b: &Block| matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_));
     let mut tidy: Vec<Block> = Vec::with_capacity(blocks.len());
     for b in blocks.drain(..) {
         match tidy.last() {
-            None if b == Block::PageBreak => {}
+            None if matches!(b, Block::PageBreak | Block::NewPage(_, None)) => {}
             Some(last) if is(last) && b == Block::PageBreak => {}
             Some(last) if is(last) && is(&b) => {
                 tidy.pop();
@@ -927,6 +958,18 @@ fn tidy_page_breaks(blocks: &mut Vec<Block>) {
         tidy.pop();
     }
     *blocks = tidy;
+}
+
+/// How the pages of a section are numbered, as Typst has it.
+fn figures(section: Node) -> &'static str {
+    let format = child(section, "pgNumType").and_then(|n| attr(n, "fmt"));
+    match format {
+        Some("lowerRoman") => "i",
+        Some("upperRoman") => "I",
+        Some("lowerLetter") => "a",
+        Some("upperLetter") => "A",
+        _ => "1",
+    }
 }
 
 /// The line round the pages of a section, where it goes all the way round.

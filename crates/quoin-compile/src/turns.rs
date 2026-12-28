@@ -11,10 +11,12 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
-use quoin_source::{Config, Document};
-use typst::foundations::{NativeElement, Recipe, Selector, Smart, Transformation, Value};
+use quoin_source::{Config, Document, NextPage, Restart};
+use typst::foundations::{
+    IntoValue, NativeElement, Recipe, Selector, Smart, Transformation, Value,
+};
 use typst::introspection::MetadataElem;
-use typst::layout::{Abs, PagebreakElem, Paper as Known};
+use typst::layout::{Abs, PagebreakElem, Paper as Known, Parity};
 use typst::syntax::{FileId, Source, Span};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
@@ -55,20 +57,83 @@ fn mark(turn: Turn) -> String {
     format!("#metadata(\"{name}\")")
 }
 
-/// `text` with a mark for each rule that turns the pages.
+/// The class of what a page break leaves after which the pages count again
+/// (issue #447), and in a file of its own. The page it goes on to, the first
+/// number and how the numbers look come after it.
+const COUNTS: [&str; 2] = ["q-count", "q-count-in"];
+
+fn count_mark(next: NextPage, restart: &Restart, main: bool) -> String {
+    let to = match next {
+        NextPage::Any => "any",
+        NextPage::Odd => "odd",
+        NextPage::Even => "even",
+    };
+    let look = restart.look.as_deref().unwrap_or_default();
+    format!(
+        "#html.elem(\"div\",attrs:(class:\"{} {to} {} {}\"))",
+        COUNTS[usize::from(!main)],
+        restart.from,
+        look.trim_matches('"')
+    )
+}
+
+/// A page break after which the pages count again.
+pub(crate) struct Count {
+    pub(crate) next: NextPage,
+    pub(crate) from: usize,
+    /// How the numbers look from there on, where that changes.
+    pub(crate) look: Option<String>,
+    /// Whether it is in a file of its own, which changes the look of only
+    /// its own pages.
+    pub(crate) within: bool,
+}
+
+pub(crate) fn count(el: &HtmlElement) -> Option<Count> {
+    let mut said = attr(el, "class")?.splitn(4, ' ');
+    let name = said.next()?;
+    let within = COUNTS.iter().position(|c| *c == name)? == 1;
+    let next = match said.next()? {
+        "odd" => NextPage::Odd,
+        "even" => NextPage::Even,
+        _ => NextPage::Any,
+    };
+    let from = said.next()?.parse().ok()?;
+    let look = said.next().filter(|l| !l.is_empty());
+    Some(Count {
+        next,
+        from,
+        look: look.map(|l| format!("\"{l}\"")),
+        within,
+    })
+}
+
+/// Whether the pages of a file as it is read for a Word or LaTeX file count
+/// from the start again somewhere.
+pub(crate) fn counts_again(text: &str) -> bool {
+    text.contains(&format!("(class:\"{} ", COUNTS[0]))
+}
+
+/// `text` with a mark for each rule that turns the pages, and for each page
+/// break after which they count again.
 fn marked(text: &str, main: bool) -> Option<String> {
-    if !text.contains("flipped") {
+    if !text.contains("flipped") && !text.contains("#counter(page).update(") {
         return None;
     }
-    let turns = Document::open(text, Config::default()).turns(main);
-    if turns.is_empty() {
+    let doc = Document::open(text, Config::default());
+    let turns = doc.turns(main).into_iter();
+    let counts = doc.restarts().into_iter();
+    let mut marks: Vec<_> = turns
+        .map(|(range, side)| (range, mark(to(side, !main))))
+        .chain(counts.map(|(range, next, restart)| (range, count_mark(next, &restart, main))))
+        .collect();
+    marks.sort_by_key(|(range, _)| range.start);
+    if marks.is_empty() {
         return None;
     }
     let mut out = text.to_owned();
-    for (range, side) in turns.into_iter().rev() {
+    for (range, mut mark) in marks.into_iter().rev() {
         // Made as long inside its brackets, since a semicolon may follow
         // them. Lines stay lines, for what tells them by their number.
-        let mut mark = mark(to(side, !main));
         let more = range.len().checked_sub(mark.len())?;
         let lines = text[range.clone()].matches('\n').count().min(more);
         mark.insert_str(mark.len() - 1, &"\n".repeat(lines));
@@ -104,10 +169,17 @@ impl Marked {
 
 /// The class of what a page break leaves in the HTML that Word and LaTeX
 /// files are written from. Typst itself leaves nothing.
-const PAGE_BREAK: &str = "quoin-page-break";
+const PAGE_BREAKS: [(&str, NextPage); 3] = [
+    ("quoin-page-break", NextPage::Any),
+    ("quoin-page-break odd", NextPage::Odd),
+    ("quoin-page-break even", NextPage::Even),
+];
 
-pub(crate) fn is_page_break(el: &HtmlElement) -> bool {
-    attr(el, "class") == Some(PAGE_BREAK)
+/// Where a page break goes on to, for the element that one left.
+pub(crate) fn page_break(el: &HtmlElement) -> Option<NextPage> {
+    let class = attr(el, "class")?;
+    let known = PAGE_BREAKS.iter().find(|(name, _)| *name == class);
+    known.map(|(_, next)| *next)
 }
 
 /// Has what points to a heading that starts a page point to the heading, and
@@ -123,7 +195,7 @@ fn name_what_follows(el: &mut HtmlElement) {
         let HtmlNode::Element(child) = node else {
             continue;
         };
-        if is_page_break(child) {
+        if page_break(child).is_some() || count(child).is_some() {
             let id = attr(child, "id").map(str::to_owned);
             child.attrs.0.retain(|(k, _)| *k != typst_html::attr::id);
             name = id.or(name);
@@ -137,7 +209,7 @@ fn name_what_follows(el: &mut HtmlElement) {
         name_what_follows(child);
         // A list of contents whose title starts a page starts there itself.
         let first = child.children.iter().position(|c| match c {
-            HtmlNode::Element(e) => is_page_break(e),
+            HtmlNode::Element(e) => page_break(e).is_some(),
             _ => false,
         });
         if let Some(at) = first.filter(|_| tag(child) == "nav") {
@@ -156,11 +228,20 @@ pub(crate) fn keep(library: &mut Library) {
         let mark = mark.with_attr(typst_html::attr::class, name);
         Transformation::Content(mark.pack())
     };
-    library.styles.push(Recipe::new(
-        Some(Selector::Elem(PagebreakElem::ELEM, None)),
-        class(PAGE_BREAK),
-        Span::detached(),
-    ));
+    for (name, next) in PAGE_BREAKS {
+        let side = match next {
+            NextPage::Any => None,
+            NextPage::Odd => Some(Parity::Odd),
+            NextPage::Even => Some(Parity::Even),
+        };
+        let to = PagebreakElem::ELEM.field_id("to");
+        let fields = side.and_then(|s| Some([(to?, s.into_value())].into_iter().collect()));
+        library.styles.push(Recipe::new(
+            Some(Selector::Elem(PagebreakElem::ELEM, fields)),
+            class(name),
+            Span::detached(),
+        ));
+    }
     let Some(value) = MetadataElem::ELEM.field_id("value") else {
         return;
     };
@@ -180,6 +261,9 @@ pub(crate) fn turn(el: &HtmlElement) -> Option<Turn> {
     let known = TURNS.iter().find(|(name, _)| *name == class);
     known.map(|(_, turn)| *turn)
 }
+
+/// Has main headings start on a right-hand page in LaTeX.
+pub(crate) const RIGHT_HAND: &str = "% Main headings start on a right-hand page.\n\\AddToHook{cmd/section/before}{\\cleardoublepage}\n";
 
 /// Word's twentieths of a point.
 fn twips(length: Abs) -> u32 {
@@ -390,9 +474,7 @@ impl Paper {
             out.push_str(",twoside");
         }
         let chapters = match self.right_hand {
-            true => {
-                "% Main headings start on a right-hand page.\n\\AddToHook{cmd/section/before}{\\cleardoublepage}\n"
-            }
+            true => RIGHT_HAND,
             false => "",
         };
         format!("\\usepackage[{out}]{{geometry}}\n{chapters}")
@@ -430,7 +512,7 @@ impl Paper {
 
     /// The end of a section's settings, which may have a `single` column, with
     /// the `borders` of its pages.
-    pub(crate) fn section(&self, side: bool, single: bool, borders: &str) -> String {
+    pub(crate) fn section(&self, side: bool, single: bool, borders: &str, numbers: &str) -> String {
         let (w, h) = self.turned(side);
         let [top, right, bottom, left] = self.margins;
         let across = if w > h { " w:orient=\"landscape\"" } else { "" };
@@ -448,6 +530,7 @@ impl Paper {
                 "<w:lnNumType w:countBy=\"1\" w:distance=\"140\" w:restart=\"continuous\"/>",
             );
         }
+        out.push_str(numbers);
         if self.columns > 1 && !single {
             let [_, between] = self.column(side);
             let _ = write!(

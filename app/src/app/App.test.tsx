@@ -758,6 +758,8 @@ describe('the visual editor (issue #12)', () => {
       A4: 'Change the paper size or the margins…',
       margins: 'Change the paper size or the margins…',
       'page numbers': 'Number the pages…',
+      'restart page numbers': 'Start counting the pages again…',
+      'front matter': 'Start counting the pages again…',
       footer: 'Put a header or a footer on the pages…',
       'line spacing': 'Change the space between lines…',
       'font size': 'Change the font or the size of the text…',

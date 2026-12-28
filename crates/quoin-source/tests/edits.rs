@@ -1701,3 +1701,17 @@ fn words_up_to_a_full_stop_after_a_table_go_and_it_stays_a_table() {
     );
     assert!(doc.insert_text(from, "x").is_ok());
 }
+
+/// Typst reads `#super[1].a` as something that `#super[1]` has.
+#[test]
+fn paragraphs_pasted_after_a_call_and_a_full_stop_stay_words() {
+    for (text, now) in [
+        ("+ #super[1].\n", "+ #super[1];.a\n+ b\n"),
+        ("Two #super[1].\n", "Two #super[1];.a\n\nb\n"),
+    ] {
+        let mut doc = open(text);
+        let patch = doc.paste_text(text.len() - 1, "a\n\nb").unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), now);
+    }
+}

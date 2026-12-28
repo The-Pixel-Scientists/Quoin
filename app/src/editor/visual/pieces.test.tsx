@@ -9,12 +9,13 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { build, pieceIn, pieceOf } from './model.ts';
-import type { Arg, Edit, EditorView, Piece } from './model.ts';
+import type { Arg, Edit, EditorView, Piece, Running } from './model.ts';
 import { PieceDialog } from './PageTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import pieces from './pieces-view.json';
 import sample from './sample-view.json';
+import restarts from './restarts-view.json';
 import turns from './turns-view.json';
 
 const view = pieces as EditorView;
@@ -244,6 +245,68 @@ describe('a table of contents and page breaks (issue #199)', () => {
     await second.user.click(screen.getByRole('checkbox', { name: 'Turn the pages after it upright again' }));
     await second.user.click(screen.getByRole('button', { name: 'Save' }));
     expect(second.sent).toEqual([{ op: 'setPageBreak', block: there[1]!.piece.block, next: 'any', side: false }]);
+  });
+
+  it('starts the page numbers again (issue #447)', async () => {
+    const view = restarts as EditorView;
+    const { box } = open(view);
+    expect([...box.querySelectorAll('.q-piece')].map((n) => [...n.children].map((c) => c.textContent).join(': '))).toEqual([
+      'Page break: to a right-hand page, page numbers start again at 1',
+      'Page break: to pages on their side',
+      'Page break: page numbers start again at 20',
+    ]);
+    const there = view.blocks.flatMap((b) => pieceIn(view, b.index) ?? []);
+    // One that has pages count again leaves them on their side.
+    expect(there.map((t) => t.before)).toEqual([false, false, true]);
+
+    const { block } = there[0]!.piece;
+    const old = form(there[0]!.piece);
+    const first = screen.getByRole<HTMLInputElement>('textbox', { name: 'First number' });
+    const look = screen.getByRole<HTMLSelectElement>('combobox', { name: 'How they look from there' });
+    expect([first.value, look.value]).toEqual(['1', '"1"']);
+    // No figure at all is not sent.
+    await old.user.clear(first);
+    await old.user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/in figures, from 0 to 9999/)).toBeTruthy();
+    await old.user.type(first, '5');
+    await old.user.selectOptions(look, 'As before');
+    await old.user.click(screen.getByRole('button', { name: 'Save' }));
+    await old.user.click(screen.getByRole('checkbox', { name: 'Start the page numbers again after it' }));
+    await old.user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(old.sent).toEqual([
+      { op: 'setPageBreak', block, next: 'odd', restart: { from: 5 } },
+      { op: 'setPageBreak', block, next: 'odd' },
+    ]);
+  });
+
+  it('numbers the pages before them i, ii, iii in the same dialog', async () => {
+    const running = { top: false, side: 'center', header: 'Tides', footer: '', headerByHand: false, footerByHand: false, later: false } as const;
+    const sent: unknown[] = [];
+    const add = (r: Running) => {
+      cleanup();
+      sent.length = 0;
+      render(<PieceDialog piece={null} first="pages" at={7} running={r} refused={null} send={async (...all) => void sent.push(...all)} onClose={() => {}} />);
+      return userEvent.setup();
+    };
+    const all = { op: 'setRunning', top: false, side: 'center', header: 'Tides', footer: '', mark: '', frame: null, bareFirst: false, chapter: false };
+    let user = add({ ...running, numbers: '"1"' });
+    await user.click(screen.getByRole('checkbox', { name: /Number the pages before it/ }));
+    await user.click(screen.getByRole('radio', { name: 'The next right-hand page' }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(sent).toEqual([
+      { op: 'insertPageBreak', at: 7, next: 'odd', restart: { from: 1, look: '"1"' } },
+      { ...all, numbers: '"i"' },
+    ]);
+    // Pages with no numbers get them, or nobody would see it.
+    user = add(running);
+    expect(screen.getByText(/The pages have no numbers yet/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(sent).toEqual([{ op: 'insertPageBreak', at: 7, next: 'any', restart: { from: 1 } }, { ...all, numbers: '"1"' }]);
+    // A design has its own.
+    user = add({ ...running, look: 'report' });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(sent).toEqual([{ op: 'insertPageBreak', at: 7, next: 'any', restart: { from: 1 } }]);
   });
 
   it('leaves one with settings of its own to the Typst view', () => {

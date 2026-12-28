@@ -481,13 +481,13 @@ export type Edit =
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
   | { op: 'insertEntry'; at: number; entry: Entry }
   | { op: 'setEntry'; from: number; to: number; entry: Entry }
-  | { op: 'insertPageBreak'; at: number }
+  | { op: 'insertPageBreak'; at: number; /** Any when missing. */ next?: NextPage; restart?: Restart }
   /** A line from one side of the text to the other (issue #374). */
   | { op: 'insertLine'; at: number; /** Three stars, as between two scenes (issue #445). */ stars?: true }
   /** Empty space, such as `3em`, or `1fr` for what the page has left (issue #427). */
   | { op: 'insertSpace'; at: number; high: string }
   | { op: 'setSpace'; block: number; high: string }
-  | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean }
+  | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean; restart?: Restart }
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
   | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
@@ -2203,13 +2203,20 @@ const TARGETS: Record<string, Listed> = { image: 'figures', table: 'tables' };
 /** The lists of marked words (issue #307). */
 const MARKED: Record<string, Listed> = { 'index-list': 'index', 'glossary-list': 'glossary' };
 
+/** Where the pages start to count again (issue #447). */
+export interface Restart {
+  from: number;
+  /** How the numbers look from there on, as Typst has it: `"1"` or `"i"`. As before when missing. */
+  look?: string;
+}
+
 /** A table of contents, a page break (issue #199), a line (#374) or empty space (#427) that is a block of its own. */
 export type Piece = {
   /** Its index in the shell's view. */
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null } | { name: 'line' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null; restart?: Restart } | { name: 'line' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
 
 /** The table of contents, page break, line or space that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
@@ -2259,9 +2266,14 @@ function written(view: EditorView, b: BlockView, raw: Uint8Array = new TextEncod
 /** Settings, rules, names and what brings in the template (#31) or live data print nothing of their own. */
 const isSetting = (text: string) => /^#(set|show|import|let)(?![\w-])/.test(text);
 
-/** A page break that turns the pages after it (issue #277), or null. The same before the first words is a setting of the whole document. */
+/** A page break after which the pages count from the start again, as the shell writes it. */
+const COUNTS_AGAIN = /^#pagebreak\((?:to: "(odd|even)")?\)(?:\n#set page\(numbering: ("[^"\\\n]+")\))?\n#counter\(page\)\.update\((\d+)\)\n#pagebreak\(weak: true\)$/;
+
+/** A page break that turns the pages after it (issue #277) or has them count again (#447), or null. A turn before the first words is a setting of the whole document. */
 function turnOf(view: EditorView, b: BlockView, raw?: Uint8Array): Piece | null {
   if (b.kind.type !== 'locked') return null;
+  const again = COUNTS_AGAIN.exec(written(view, b, raw));
+  if (again) return { name: 'pagebreak', block: b.index, next: (again[1] as NextPage | undefined) ?? 'any', side: null, restart: { from: Number(again[3]), ...(again[2] ? { look: again[2] } : {}) }, plain: true };
   const side = /^#set page\(flipped: *(true|false),? *\);?$/.exec(written(view, b, raw));
   const words = (o: BlockView) => o.kind.type !== 'break' && o.kind.type !== 'comment' && !(o.kind.type === 'locked' && isSetting(written(view, o, raw)));
   if (!side || !view.blocks.slice(0, b.index).some(words)) return null;
@@ -2275,7 +2287,7 @@ export function pieceIn(view: EditorView, block: number, whole = view.settings?.
   const piece = at && (pieceOf(at) ?? turnOf(view, at, raw));
   if (!piece) return null;
   const turns = view.blocks.slice(0, block).map((b) => turnOf(view, b, raw));
-  const last = turns.findLast((t) => t !== null);
+  const last = turns.findLast((t) => t?.name === 'pagebreak' && t.side !== null);
   return { piece, before: last?.name === 'pagebreak' ? last.side === true : whole };
 }
 
@@ -2321,7 +2333,13 @@ function pieceDetail(p: Piece): string | null {
   if (p.name === 'line') return null;
   if (p.name === 'space') return spaceIn(p.high);
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
-  if (p.name === 'pagebreak') return p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
+  if (p.name === 'pagebreak') {
+    const to = p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
+    const { from, look } = p.restart ?? {};
+    // The first is one that people know by its look.
+    const again = from === undefined ? null : `page numbers start again at ${from === 1 && look ? look.slice(1, -1) : from}`;
+    return [to, again].filter((x) => x !== null).join(', ') || null;
+  }
   const depth = p.depth === null ? null : p.depth === 1 ? 'top headings only' : `down to heading ${p.depth}`;
   return [p.title === '' ? 'no title' : p.title, depth].filter((x) => x !== null).join(', ') || null;
 }

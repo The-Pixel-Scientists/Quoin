@@ -58,7 +58,7 @@ pub fn ignored(name: &str) -> Option<usize> {
     const NONE: &str = "noindent indent smallskip medskip bigskip hss vss \
         frenchspacing nonfrenchspacing sloppy fussy raggedbottom flushbottom singlespacing \
         onehalfspacing doublespacing leavevmode protect relax bgroup egroup begingroup endgroup \
-        phantomsection mainmatter frontmatter backmatter samepage null \
+        phantomsection samepage null \
         strut nolinebreak linebreak nopagebreak goodbreak filbreak break allowbreak unskip \
         ignorespaces ignorespacesafterend normalsize small footnotesize scriptsize tiny large \
         Large LARGE huge Huge selectfont rmfamily sffamily mdseries upshape \

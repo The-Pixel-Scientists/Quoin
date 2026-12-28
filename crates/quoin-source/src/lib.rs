@@ -74,6 +74,8 @@ pub use sections::{Place, Section};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
 mod prompts;
+mod restarts;
+pub use restarts::Restart;
 mod reviewed;
 pub use reviewed::{
     Act, Found, LineKind, NOT_HERE, Paragraph, Proposal, Reviewed, Spot, THING, Take, Why, Written,
@@ -556,6 +558,7 @@ impl Document {
             }
         }
         let mut blocks = map_blocks(root, &effective);
+        restarts::join(&mut blocks, src.text());
         give_trailing_spaces(&mut blocks, src.text());
         give_leading_spaces(&mut blocks, src.text());
         if blocks.is_empty() {
@@ -1119,10 +1122,10 @@ impl Document {
             let a = if i == last { after } else { Some('\n') };
             out.push_str(&escape_text(p, b, a));
         }
-        Ok(Patch {
+        Ok(self.apart_from_code(Patch {
             range: at..at,
             text: out,
-        })
+        }))
     }
 
     /// How many of the calls around `at` only dress words.
@@ -1606,7 +1609,8 @@ impl Document {
     /// is there already is used again.
     pub fn start_after(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        if !b.kind.is_owned() && !self.is_chapter(block) {
+        let known = || self.is_page_break(block) || self.turn(block).is_some();
+        if !b.kind.is_owned() && !self.is_chapter(block) && !known() {
             return Err(EditError::Locked);
         }
         if matches!(b.kind, BlockKind::Break | BlockKind::Comment) {
@@ -1847,8 +1851,10 @@ impl Document {
             i += 1;
         }
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
-        // A slot marker stays on a line of its own, and so does a figure.
-        let alone = |i: usize| self.slot_marker(i).is_some() || self.is_figure(i);
+        // A slot marker stays on a line of its own, and so does a figure or a
+        // page break.
+        let alone =
+            |i: usize| self.slot_marker(i).is_some() || self.is_figure(i) || self.is_page_break(i);
         // Neither do words after a quotation that is in the same paragraph.
         let more = self.after_quotation(i).is_some_and(|m| !m.is_empty());
         if alone(block) || alone(i) || more {

@@ -52,7 +52,7 @@ impl Document {
                 range: at..at,
                 text: format!("{markup}{end}"),
             };
-            last = self.tried(patch, markup);
+            last = self.tried(self.apart_from_code(patch), markup);
             if last.is_ok() {
                 break;
             }
@@ -80,7 +80,7 @@ impl Document {
             range: at..at,
             text: markup.clone(),
         };
-        self.tried(patch, &markup)
+        self.tried(self.apart_from_code(patch), &markup)
     }
 
     /// Patch to put `markup`, one or more blocks, at `at`: where the words
