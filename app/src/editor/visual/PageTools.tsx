@@ -41,7 +41,7 @@ interface Props<P extends Piece | null> {
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
 export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, running, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen, empty space, or pages that count again. */ first?: Listed | 'space' | 'pages'; /** Whether the pages before a page break lie on their side. */ onSide?: boolean; /** What is on every page of the document. */ running?: Running }) {
-  if (piece?.name === 'line') return null;
+  if (piece?.name === 'line' || piece?.name === 'column') return null;
   if (piece ? piece.name === 'space' : first === 'space') return <SpaceForm piece={piece as Extract<Piece, { name: 'space' }> | null} at={at} {...rest} />;
   if (first === 'space' || piece?.name === 'space') return null;
   if (piece ? piece.name === 'pagebreak' : first === 'pages') return <PageBreakForm piece={piece as Extract<Piece, { name: 'pagebreak' }> | null} at={at} onSide={onSide} running={running} {...rest} />;

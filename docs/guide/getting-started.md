@@ -108,7 +108,8 @@ they will in the finished document.
   as a grey box with its words in. Click it and choose **Write in this heading** to have
   one you can write in.
 - The foot of the window says which page the cursor is on and how many words there are,
-  or how many you have selected. Click the page, or press Ctrl+G, to go to another.
+  or how many you have selected. Rest the pointer on the number for how long they take to
+  read, and to read aloud. Click the page, or press Ctrl+G, to go to another.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
@@ -116,6 +117,12 @@ they will in the finished document.
   Ctrl+Shift+X. Both are under **More** too. For **Text colour**, press Ctrl+K and type
   `colour`: your template's colours come first, and it says when one is hard to read.
   All three go with the document to a PDF, Word, slides, the web and LaTeX.
+- To give some words the look of others, put the cursor in those that have it and press
+  Ctrl+Shift+C. Then select the words to give it to and press Ctrl+Alt+V, as often as you
+  like, in another document too. It takes bold, colours and the like, and a style for
+  words, and leaves the paragraph as it is.
+- To keep two words on one line, such as `Mr Smith` or `10 km`, press Ctrl+Shift+Space
+  between them in place of the space.
 - To put words in capitals or back in small letters, select them and press Shift+F3.
   Press it again for the next: small letters, a capital for each word, then all in
   capitals. With nothing selected it changes the word you are in. **All in capitals**,
@@ -132,6 +139,8 @@ they will in the finished document.
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
+- Where the writing is in columns, **Add a column break** in **Find anything** has what
+  comes next start in the next column. Click it and press Delete to take it out.
 - Type `---` or `***` on a line of its own and press Enter for a line across the page. It
   is in **Find anything** too. Backspace just after it takes it out.
 - For a wide table, put a page break before it, click the break and tick **Turn the
@@ -307,6 +316,15 @@ other people will see another in its place.
 The **Language** is what "Figure", "Contents", the dates and a template's own
 headings, such as "Summary", are written in, where words break at the end of a
 line, and what a screen reader reads the document in. In Arabic, Hebrew, Persian or Urdu, the pages and the writing run from the right.
+
+Long words are broken with a hyphen at the ends of lines when both edges line up. The
+box under that one breaks them without it, or never.
+
+**Colour of the page** makes it another than white, such as cream for people who find
+black on white hard to read. Pages, PDF, web pages and LaTeX files have it. Word shows it
+on the screen, and prints it only if you choose so in Word's own options, under Display.
+For an envelope, choose its size in the **Paper** list. The address then starts
+where the post looks for it, and **Margins** moves it.
 
 Find anything (Ctrl+K) knows each setting by name: type `margins`, `page numbers` or
 `font` to open Settings at that one.

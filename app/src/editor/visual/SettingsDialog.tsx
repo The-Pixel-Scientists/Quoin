@@ -31,6 +31,14 @@ const PAPERS = [
   ['uk-book-a', 'UK small paperback, 111 × 178 mm'],
 ] as const;
 
+/** Envelopes, as across and down (issue #458), and margins that put the address where it goes. */
+const ENVELOPES = [
+  ['(220mm, 110mm)', 'Envelope DL, 220 × 110 mm', '(left: 10cm, top: 5cm, rest: 1cm)'],
+  ['(162mm, 114mm)', 'Envelope C6, 162 × 114 mm', '(left: 7cm, top: 5cm, rest: 1cm)'],
+  ['(229mm, 162mm)', 'Envelope C5, 229 × 162 mm', '(left: 10cm, top: 7.5cm, rest: 1cm)'],
+  ['(9.5in, 4.125in)', 'Envelope US No. 10, 9½ × 4⅛ in', '(left: 4.25in, top: 2in, rest: 0.5in)'],
+] as const;
+
 /**
  * Labels and cards, as across and down (issue #450). Those with a number to a
  * sheet are the ones that labels are sold in.
@@ -114,6 +122,16 @@ const FRAMES = [
   ['double', 'Double'],
 ] as const;
 
+/** Colours for the whole page, light enough to read on and print (#458). */
+const PAGE_COLOURS = [
+  ['rgb("#fdf6e3")', 'Cream'],
+  ['rgb("#fffbe0")', 'Pale yellow'],
+  ['rgb("#eaf4fb")', 'Pale blue'],
+  ['rgb("#edf7ee")', 'Pale green'],
+  ['rgb("#fdeef0")', 'Pale pink'],
+  ['rgb("#f3f4f6")', 'Pale grey'],
+] as const;
+
 const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false };
 
 /** Whether a paper is a width and a height, and not one with a name. */
@@ -123,7 +141,11 @@ const isSize = (paper: string) => paper.startsWith('(');
  * The form with another paper. A label has no room for the margins of a page,
  * or for its number.
  */
-const onPaper = (f: Form, paper: string): Form => (isSize(paper) && !isSize(f.paper) ? { ...f, paper, margin: '', flipped: '', numbers: '' } : { ...f, paper });
+const onPaper = (f: Form, paper: string): Form => {
+  const [now, was] = [paper, f.paper].map((p) => ENVELOPES.find(([size]) => size === p)?.[2]);
+  const bare = isSize(paper) && !isSize(f.paper) ? { margin: '', flipped: '', numbers: '' } : {};
+  return { ...f, ...bare, paper, ...(now || (was && f.margin === was) ? { margin: now ?? '' } : {}) };
+};
 
 /** `text` as a Typst string. */
 export function typstString(text: string): string {
@@ -161,6 +183,10 @@ interface Form {
   leading: string;
   indent: string;
   justify: string;
+  /** Whether long words are broken at the ends of lines, where the document says: `true` or `false`. */
+  hyphenate: string;
+  /** The colour of the pages. */
+  fill: string;
   chapters: string;
   numbers: string;
   /** Where the number goes: an edge and a side, as in `bottom center`. */
@@ -180,7 +206,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -214,6 +240,8 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
     if (!own && wanted !== spacing) set('par', 'spacing', wanted ?? null);
   }
   if (was.justify !== now.justify) set('par', 'justify', now.justify || null);
+  if (was.hyphenate !== now.hyphenate) set('text', 'hyphenate', now.hyphenate || null);
+  if (was.fill !== now.fill) set('page', 'fill', now.fill || null);
   if (was.chapters !== now.chapters) set('chapters', 'start a page', now.chapters || null);
   if (was.columns !== now.columns) set('page', 'columns', now.columns || null);
   if (was.lines !== now.lines) set('par.line', 'numbering', now.lines || null);
@@ -310,6 +338,11 @@ function RoundPages({ form, put, running }: { form: Form; put: (k: keyof Form) =
   return <Choice label="Line round the page" value={form.frame} onChange={put('frame')} options={FRAMES} none="None" />;
 }
 
+const PageColour = ({ form, put }: { form: Form; put: (k: keyof Form) => (v: string) => void }) => <Choice label="Colour of the page" value={form.fill} onChange={put('fill')} options={PAGE_COLOURS} none="White" />;
+
+/** Whether long words are broken at the ends of lines. Typst does it where both edges line up, if nothing else is said. */
+const breaksWords = (f: Form) => (f.hyphenate === '' ? f.justify !== '' : f.hyphenate === 'true');
+
 /** The header, footer and page numbers. */
 function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean }) {
   /** What a thing nobody has chosen here comes to. */
@@ -351,6 +384,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
         <AcrossPages form={form} put={put} running={running} />
         <RoundPages form={form} put={put} running={running} />
+        <PageColour form={form} put={put} />
       </div>
       {!running.headerByHand && <Tick label="Put the main heading that each page is under in the header" on={form.chapter !== ''} onChange={(on) => put('chapter')(on ? 'true' : '')} />}
       {(anyRuns(form, running) || running.bareFirst) && (
@@ -459,7 +493,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
               Author
               <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
             </label>
-            {!templated && <Choice label="Paper" value={form.paper} onChange={(paper) => setForm((f) => onPaper(f, paper))} options={PAPERS} small={{ label: 'Labels and cards', options: SMALL }} none={usual('A4')} />}
+            {!templated && <Choice label="Paper" value={form.paper} onChange={(paper) => setForm((f) => onPaper(f, paper))} options={PAPERS} small={{ label: 'Envelopes, labels and cards', options: [...ENVELOPES.map(([size, name]) => [size, name] as const), ...SMALL] }} none={usual('A4')} />}
             {!templated && <Choice label="Which way up" value={form.flipped} onChange={put('flipped')} options={[['true', 'On its side']]} none="Upright" />}
             {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
             <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
@@ -474,6 +508,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             {!templated && (
               <div className="flex flex-col self-end">
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
+                <Tick label="Break long words at the ends of lines" on={breaksWords(form)} onChange={(on) => put('hyphenate')(on === (form.justify !== '') ? '' : String(on))} />
                 {counted}
               </div>
             )}
@@ -483,6 +518,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             <div className="mt-5 grid gap-4 border-t border-divider pt-4 sm:grid-cols-2">
               <AcrossPages form={form} put={put} running={running} />
               <RoundPages form={form} put={put} running={running} />
+              <PageColour form={form} put={put} />
               <div className="flex flex-col self-end">{counted}</div>
             </div>
           ) : (

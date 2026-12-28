@@ -565,3 +565,31 @@ fn what_is_kept_on_one_page_still_is() {
         assert!(imported.main.contains(quoin_source::TOGETHER_FITS));
     }
 }
+
+#[test]
+fn a_colour_for_the_pages_and_whole_words_come_back() {
+    // Issue #458.
+    let text = "#set page(paper: \"a4\", fill: rgb(\"#fdf6e3\"))\n#set text(lang: \"en\", region: \"gb\", hyphenate: false)\n#set par(justify: true)\n\n= Plan\n\nBring a map.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, text).main;
+        assert!(
+            made.contains(", fill: rgb(\"#fdf6e3\")"),
+            "{format:?} {made}"
+        );
+        assert!(made.contains(", hyphenate: false)"), "{format:?} {made}");
+    }
+}
+
+#[test]
+fn a_column_break_comes_back() {
+    // Issue #458.
+    let text = "#set page(paper: \"a4\", columns: 2)\n\n= Plan\n\nLeft.\n\n#colbreak()\n\nRight.\n\n#colbreak()\n\n#table(\n  columns: 2,\n  [Ada], [4],\n)\n\nUnder.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, text).main;
+        assert!(
+            made.contains("Left.\n\n#colbreak()\n\nRight."),
+            "{format:?} {made}"
+        );
+        assert_eq!(made.matches("#colbreak()").count(), 2, "{format:?} {made}");
+    }
+}

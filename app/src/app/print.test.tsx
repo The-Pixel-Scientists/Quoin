@@ -29,6 +29,8 @@ vi.mock('../shell/desktop.ts', async (original) => ({
 
 beforeEach(() => {
   localStorage.clear();
+  // As after the first time, when it asks how much to show.
+  localStorage.setItem('quoin.mode', 'expert');
   shell.printed = [];
   shell.pending = ['/docs/report'];
 });

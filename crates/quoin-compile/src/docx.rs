@@ -105,6 +105,7 @@ pub(crate) fn docx(
         bookmarks: bookmark_names(&found.targets),
         marked: HashSet::new(),
         new_page: false,
+        new_column: false,
         waiting: Vec::new(),
         notes: found.notes,
         marks: found.marks,
@@ -497,6 +498,8 @@ pub(crate) struct Writer<'a> {
     marked: HashSet<String>,
     /// The next paragraph starts a page.
     new_page: bool,
+    /// The next paragraph starts a column (#458).
+    new_column: bool,
     /// Bookmarks for the next paragraph.
     waiting: Vec<String>,
     notes: HashMap<&'a str, &'a HtmlElement>,
@@ -562,7 +565,7 @@ impl Writer<'_> {
             number,
             new_page: !self.in_note && std::mem::take(&mut self.new_page),
             side: self.side.filter(|_| !self.in_note),
-            marks: self.waiting.drain(..).collect(),
+            marks: self.column_break().to_string() + &self.waiting.drain(..).collect::<String>(),
             xml: String::new(),
             last: None,
             flush: false,
@@ -845,6 +848,25 @@ impl Writer<'_> {
         self.finish_paragraph();
         self.runs_on |= self.end_section();
         self.across = across;
+    }
+
+    /// What starts the next column, where the next paragraph is to.
+    fn column_break(&mut self) -> &'static str {
+        match !self.in_note && std::mem::take(&mut self.new_column) {
+            true => "<w:r><w:br w:type=\"column\"/></w:r>",
+            false => "",
+        }
+    }
+
+    /// The same before a table, which cannot have that itself.
+    fn column_break_before(&mut self) {
+        let new = self.column_break();
+        if !new.is_empty() {
+            let _ = write!(
+                self.body,
+                "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr>{new}</w:p>"
+            );
+        }
     }
 
     /// Ends the section, unless nothing is in it yet.
@@ -1248,6 +1270,10 @@ impl Writer<'_> {
                         self.starts.0 = side;
                     }
                 }
+            }
+            "div" if turns::is_column_break(el) => {
+                self.finish_paragraph();
+                self.new_column = !self.in_note;
             }
             "div" if turns::turn(el).is_some() => {
                 turns::turn(el).into_iter().for_each(|turn| self.turn(turn));
@@ -1803,6 +1829,7 @@ impl Writer<'_> {
     }
 
     fn table(&mut self, el: &HtmlElement) {
+        self.column_break_before();
         let mut rows: Vec<Vec<(bool, &HtmlElement)>> = Vec::new();
         collect_rows(el, &mut rows);
         let (columns, placed) = lay_cells(&rows);
@@ -2057,6 +2084,7 @@ impl Writer<'_> {
     /// What a style of the document's own is once round: a table of one cell,
     /// with its colour behind and its line down the side.
     fn boxed(&mut self, el: &HtmlElement, look: &StyleLook) {
+        self.column_break_before();
         let indent = look.indent.unwrap_or(0.0) / 2.54 * 1440.0;
         let width = self.text_width().saturating_sub(indent as usize);
         let _ = write!(
@@ -2314,6 +2342,7 @@ impl Writer<'_> {
             let after = "<w:defaultTabStop w:val=\"720\"/>";
             settings = settings.replacen(after, &format!("{after}<w:evenAndOddHeaders/>"), 1);
         }
+        let settings = self.look.in_settings(&settings);
         put("word/settings.xml", settings.as_bytes())?;
 
         let mut section = self.section();
@@ -2331,8 +2360,11 @@ impl Writer<'_> {
         }
         // Places with nothing after them to belong to.
         let waiting: String = self.waiting.concat();
+        let paper = self.look.paper.as_ref();
+        let paper = paper.map(|c| format!("<w:background w:color=\"{c}\"/>"));
+        let paper = paper.unwrap_or_default();
         let document = format!(
-            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}{}</w:body></w:document>",
+            "{XML_HEAD}<w:document {NAMESPACES}>{paper}<w:body>{}{waiting}{}</w:body></w:document>",
             self.body, section
         );
         put("word/document.xml", document.as_bytes())?;

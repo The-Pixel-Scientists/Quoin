@@ -83,6 +83,27 @@ describe('marks and quotations (issue #198)', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'makePlain', from: word, to: word + 5, word: word + 2 }]));
   });
 
+  it('gives the look of some words to others (issue #458)', async () => {
+    const { edits, onRefused, editor, box } = open();
+    const [give, copy] = [{ key: 'v', code: 'KeyV', ctrlKey: true, altKey: true }, { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true }];
+    const word = at('words here');
+    act(() => editor.reveal(word + 2));
+    fireEvent.keyDown(box, give);
+    expect(onRefused).toHaveBeenCalledWith('Copy the look of some words first, then select the words to give it to.');
+    act(() => editor.reveal(at('ined]')));
+    fireEvent.keyDown(box, copy);
+    act(() => editor.reveal(word + 2));
+    fireEvent.keyDown(box, give);
+    await waitFor(() => expect(edits).toEqual([{ op: 'makeAlike', marks: ['underline'], colour: null, style: null, from: word, to: word + 5, word: word + 2 }]));
+  });
+
+  it('types a space that keeps words on one line with Ctrl+Shift+Space (issue #458)', async () => {
+    const { edits, editor, box } = open();
+    act(() => editor.reveal(at('words here')));
+    fireEvent.keyDown(box, { key: ' ', code: 'Space', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: at('words here'), text: '\u00a0' }]));
+  });
+
   it('makes a paragraph a quotation, and a quotation a paragraph', async () => {
     const { edits, editor, box } = open();
     act(() => editor.reveal(at('words here')));

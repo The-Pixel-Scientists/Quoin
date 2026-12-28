@@ -2036,3 +2036,40 @@ fn a_cell_with_a_colour_behind_it_is_a_box() {
     assert!(styles.contains("#e2efda"), "{styles}");
     assert!(!styles.contains("#1a7f37"), "{styles}");
 }
+
+/// A page or column break can come before, among or after a paragraph's words,
+/// and Word goes on to a new page where there is one column (issue #458).
+#[test]
+fn breaks_stand_where_they_were_among_the_words() {
+    let br = |on: &str| format!("<w:r><w:br w:type=\"{on}\"/></w:r>");
+    let text = |columns: &str| {
+        body(
+            &[
+                p("", &[t("One."), br("page")].concat()),
+                p("", &[br("column"), t("Two.")].concat()),
+                p("", &[t("Three "), br("column"), t("and four.")].concat()),
+                p("H1", &[br("page"), t("Five")].concat()),
+                format!("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>{columns}</w:sectPr>"),
+            ]
+            .concat(),
+        )
+        .0
+    };
+    let on = |column: &str| {
+        [
+            "One.",
+            "#pagebreak()",
+            column,
+            "Two.",
+            "Three",
+            column,
+            "and four.",
+            "#pagebreak()",
+            "= Five",
+        ]
+        .join("\n\n")
+    };
+    assert_eq!(text("<w:cols w:num=\"2\"/>"), on("#colbreak()"));
+    let one = on("#pagebreak()").replacen("#pagebreak()\n\n", "", 1);
+    assert_eq!(text(""), one);
+}

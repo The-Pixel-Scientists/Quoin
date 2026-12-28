@@ -33,6 +33,21 @@ describe('The size of a label or a card (issue #450)', () => {
     expect(apply.mock.calls.map(([edit]) => edit)).toEqual([set('paper', '(99.1mm, 67.7mm)'), set('margin', '1.5cm')]);
   });
 
+  it('puts the address on an envelope where it goes (issue #458)', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);
+    render(<SettingsDialog open settings={{ paper: 'a4' }} onClose={() => {}} apply={apply} />);
+    const [paper, margins] = ['Paper', 'Margins'].map((name) => screen.getByRole<HTMLSelectElement>('combobox', { name }));
+    await user.selectOptions(paper!, 'Envelope DL, 220 × 110 mm');
+    expect(margins!.value).toBe('(left: 10cm, top: 5cm, rest: 1cm)');
+    await user.selectOptions(paper!, 'A5');
+    expect(margins!.value).toBe('');
+    await user.selectOptions(paper!, 'Envelope C6, 162 × 114 mm');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const set = (name: string, value: string) => ({ op: 'setDocSetting', rule: 'page', name, value });
+    expect(apply.mock.calls.map(([edit]) => edit)).toEqual([set('paper', '(162mm, 114mm)'), set('margin', '(left: 7cm, top: 5cm, rest: 1cm)')]);
+  });
+
   it('is known again, also when it is none of the list', () => {
     const { unmount } = render(<SettingsDialog open settings={{ paper: '(85mm, 55mm)' }} onClose={() => {}} apply={async () => null} />);
     const shown = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Paper' }).selectedOptions[0]!.textContent;

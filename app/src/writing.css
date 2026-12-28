@@ -46,6 +46,10 @@
   padding: 3.5em clamp(1.5em, 8%, 4em) 4em;
   margin-bottom: 2rem;
 }
+/* In the colour that the document gives its pages (#458). */
+:root:not([data-page='dark']) .quoin-writing[data-page-mode] .q-visual {
+  background: var(--q-paper, var(--color-surface));
+}
 @media (max-width: 52rem) {
   .quoin-writing[data-page-mode] .q-visual {
     padding: 2em 1.5em;

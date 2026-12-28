@@ -200,9 +200,9 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             (over(Edit::InsertText { at, text }), false)
         }
         4 if dice.upto(4) == 0 => (
-            over(Edit::InsertLine {
-                at,
-                stars: dice.upto(2) == 0,
+            over(match dice.upto(3) {
+                0 => Edit::InsertColumnBreak { at },
+                n => Edit::InsertLine { at, stars: n == 1 },
             }),
             !selected,
         ),
@@ -244,6 +244,19 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             }],
             true,
         ),
+        7 if selected && dice.upto(4) == 0 => {
+            let on = |dice: &mut Dice| dice.upto(2) == 0;
+            let marks = MARKS.into_iter().filter(|_| on(dice)).collect();
+            let alike = Edit::MakeAlike {
+                from: at,
+                to,
+                marks,
+                colour: on(dice).then_some([176, 0, 32]),
+                style: None,
+                word: None,
+            };
+            (vec![alike], true)
+        }
         7 if selected => (
             vec![Edit::MakeMarked {
                 from: at,

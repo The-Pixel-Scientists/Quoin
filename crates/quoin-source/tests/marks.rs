@@ -502,3 +502,56 @@ fn a_selection_from_the_edge_of_dressed_words_takes_none_of_them() {
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "An _it_#underline[ and ]*bold* end.\n");
 }
+
+#[test]
+fn words_are_made_to_look_like_others() {
+    use Dressing::*;
+    let config = || {
+        let mut config = Config::default();
+        let styles = "[tool.quoin]\ncharacter-styles = [\"term\", \"warm\"]\n";
+        config.add_declarations(styles).unwrap();
+        config
+    };
+    let alike = |source: &str, from: &str, to: &str, marks: &[Dressing], style: Option<&str>| {
+        let mut doc = Document::open(source, config());
+        let at = source.find(from).unwrap()..source.rfind(to).unwrap() + to.len();
+        let made = doc.make_alike(at, marks, style).expect(source);
+        made.map(|(patch, now)| {
+            doc.apply(&patch).unwrap();
+            assert!(doc.source()[now.clone()].contains(from), "{now:?}");
+            doc.source().to_string()
+        })
+    };
+    let red = Colour(Some([176, 0, 32]));
+    // What they had goes, and the rest of it stays.
+    assert_eq!(
+        alike("_One two_ three.\n", "two", "two", &[Strong], None).as_deref(),
+        Some("#emph[One ]*two* three.\n")
+    );
+    assert_eq!(
+        alike("One two.\n\n- Three.\n", "One", "Three", &[Emph, red], None).as_deref(),
+        Some(
+            "#text(fill: rgb(\"#b00020\"))[_One two._]\n\n- #text(fill: rgb(\"#b00020\"))[_Three_].\n"
+        )
+    );
+    // Out of one style and into another, or out of it for good.
+    assert_eq!(
+        alike(
+            "A #term[fender] here.\n",
+            "fender",
+            "fender",
+            &[Strong],
+            Some("warm")
+        )
+        .as_deref(),
+        Some("A #warm[*fender*] here.\n")
+    );
+    assert_eq!(
+        alike("A #term[fender] here.\n", "fender", "fender", &[], None).as_deref(),
+        Some("A fender here.\n")
+    );
+    assert_eq!(
+        alike("A *fender*.\n", "fender", "fender", &[Strong], None),
+        None
+    );
+}

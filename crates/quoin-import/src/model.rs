@@ -30,6 +30,9 @@ pub struct Doc {
     /// The size of body text, in points.
     pub text_size: Option<f64>,
     pub justified: bool,
+    /// Whether long words are broken at the ends of lines, where the file
+    /// says and it is not what Typst does.
+    pub hyphens: Option<bool>,
     /// How far in a paragraph that follows another starts, in ems. There is
     /// no space between them then.
     pub indent: Option<f64>,
@@ -194,6 +197,8 @@ pub struct Page {
     pub title_across: bool,
     /// The lines are numbered.
     pub lines: bool,
+    /// The colour of the paper, as six digits.
+    pub fill: Option<String>,
 }
 
 impl Default for Page {
@@ -209,6 +214,7 @@ impl Default for Page {
             columns: 1,
             title_across: false,
             lines: false,
+            fill: None,
         }
     }
 }
@@ -303,6 +309,8 @@ pub enum Block {
     /// Empty space down the page.
     Space(Space),
     PageBreak,
+    /// What comes next starts the next column.
+    ColumnBreak,
     /// A new page on a certain side, or one that the numbers of the pages
     /// start again on.
     NewPage(NextPage, Option<Restart>),
@@ -749,6 +757,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Rule
             | Block::Space(_)
             | Block::PageBreak
+            | Block::ColumnBreak
             | Block::NewPage(..)
             | Block::Turn(_)
             | Block::Outline(_)

@@ -1135,6 +1135,13 @@ impl<'a> Writer<'a> {
                     self.out.push('\n');
                 }
             }
+            // In a class with two columns this goes on to the next of them.
+            "div" if turns::is_column_break(el) => {
+                self.paragraph_break();
+                if !self.in_cell {
+                    self.out.push_str("\\newpage\n");
+                }
+            }
             "div" if turns::turn(el).is_some() => {
                 if let Some(turn) = turns::turn(el).filter(|_| !self.in_cell) {
                     let (side, main) = match turn {

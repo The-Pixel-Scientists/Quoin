@@ -20,7 +20,7 @@ import { isMac } from '../../ui/icons.tsx';
 
 const MOVES: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
 
-const COMMANDS: readonly ShortcutCommand[] = ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'spelling', 'footnote', 'reference', 'citation', 'link', 'math', 'comment'];
+const COMMANDS: readonly ShortcutCommand[] = ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'copy-look', 'give-look', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'spelling', 'footnote', 'reference', 'citation', 'link', 'math', 'comment'];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const isSelectAll = (e: KeyboardEvent) => isMod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a';
@@ -28,6 +28,8 @@ const isSelectAll = (e: KeyboardEvent) => isMod(e) && !e.altKey && !e.shiftKey &
 /** Whether a key does its work where the cursor is, other than writing or taking away letters. */
 export function actsOnCursor(e: KeyboardEvent, key: string, shortcuts: Record<ShortcutCommand, string>): boolean {
   if (key === 'Enter' || MOVES.includes(key) || isSelectAll(e)) return true;
+  // Ctrl+Space, and with Shift.
+  if (key === ' ') return e.ctrlKey;
   if (key === 'Tab') return !isMod(e) && !e.altKey;
   return moveOf(e) !== null || COMMANDS.some((c) => matches(e, shortcuts[c]));
 }

@@ -223,6 +223,12 @@ impl Document {
         self.insert_piece(at, &markup)
     }
 
+    /// Patch to put a break to the next column at byte `at` (#458), with where
+    /// the cursor goes.
+    pub fn insert_column_break(&self, at: usize) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, "#colbreak()")
+    }
+
     /// Patch to put a line across the page at byte `at`, or three stars in the
     /// middle of one of their own, with where the cursor goes.
     pub fn insert_line(&self, at: usize, stars: bool) -> Result<(Patch, usize), EditError> {
@@ -356,7 +362,7 @@ impl Document {
             .collect()
     }
 
-    /// Patch to take out the contents list, page break, line, space, chapter,
+    /// Patch to take out the contents list, page or column break, line, space, chapter,
     /// picture, table or chart in `block`, with where the cursor goes. A chapter's
     /// file stays.
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
@@ -365,7 +371,7 @@ impl Document {
             || self.restart(block).is_some()
             || callee.is_some_and(|c| {
                 let name = &c.leaf_text()[..];
-                ["pagebreak", "line", "v"].contains(&name)
+                ["pagebreak", "colbreak", "line", "v"].contains(&name)
                     || LISTS.contains(&name)
                     || FIGURES.contains(&name)
             });

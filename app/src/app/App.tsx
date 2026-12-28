@@ -132,6 +132,11 @@ function Window() {
     if (desktop) void setWindowUnsaved(isUnsaved || owed).catch(report(say));
   }, [desktop, isUnsaved, owed, say]);
   const [palette, setPalette] = useState(false);
+  /** Opens Find anything, or closes it. Not over another dialog: what it did would be done behind that. */
+  const find = useCallback(() => {
+    const over = document.querySelector('[role="dialog"]:not([data-palette]), [role="alertdialog"]');
+    setPalette((p) => !p && !over);
+  }, []);
   /** What the writing on screen can have done to it, for Find anything (#299). */
   const writingTools = useRef<Command[]>([]);
   const [shortcuts, setShortcuts] = useState(false);
@@ -339,13 +344,13 @@ function Window() {
     [doc, exportAs, failed],
   );
 
-  // Outside the shell the sample opens at once; inside, the recent list waits on the start page.
+  // Outside the shell the sample opens at once; inside, the recent list waits on the start page, and in Find anything.
   useEffect(() => {
     if (!desktop) void openPath('sample');
   }, [desktop, openPath]);
   useEffect(() => {
-    if (desktop && !doc) void recentDocuments().then(setRecent, () => setRecent([]));
-  }, [desktop, doc]);
+    if (desktop && (!doc || palette)) void recentDocuments().then(setRecent, () => setRecent([]));
+  }, [desktop, doc, palette]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -370,7 +375,7 @@ function Window() {
         else if (action === 'import') void importRef.current();
         else if (action === 'reviewed') bringBackRef.current();
         else if (action === 'send') sendRef.current();
-        else if (action === 'find') setPalette(true);
+        else if (action === 'find') find();
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'licences') setLicences(true);
         else if (action === 'updates') setUpdating(true);
@@ -511,7 +516,7 @@ function Window() {
         take('focus', () => setFocus((f) => !f)) ||
         take('next-part', () => goToPart(false)) ||
         take('previous-part', () => goToPart(true)) ||
-        take('find', () => setPalette((p) => !p)) ||
+        take('find', find) ||
         take('zoom-in', () => zoomBy(1)) ||
         take('zoom-out', () => zoomBy(-1)) ||
         take('zoom-reset', () => setZoom(null)) ||
@@ -648,9 +653,14 @@ function Window() {
         { id: 'licences', group: 'Actions', title: 'Licences', icon: 'chevron', words: 'about legal open source copyright agpl', run: () => setLicences(true) },
       );
     }
+    // As the start page lists them, but not the one that is open.
+    for (const p of recent) {
+      if (doc && p.startsWith(doc.root) && /[\\/]/.test(p[doc.root.length] ?? '/')) continue;
+      all.push({ id: `recent-${p}`, group: 'Actions', title: `Open ${p.split(/[\\/]/).pop()} again`, detail: p, icon: 'open', words: 'recent recently last document file', run: () => void openPath(p) });
+    }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
 
   return (
     <>

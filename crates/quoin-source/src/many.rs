@@ -129,6 +129,47 @@ impl Document {
         Ok(Some((patch, at)))
     }
 
+    /// Patch for the text in `range` to look as other text does, with `marks`
+    /// and in character style `style` and nothing else, and where the text
+    /// then is. `None` when it looks so.
+    pub fn make_alike(
+        &self,
+        range: Range<usize>,
+        marks: &[Dressing],
+        style: Option<&str>,
+    ) -> Result<Option<(Patch, Range<usize>)>, EditError> {
+        let mut doc = self.clone();
+        let mut at = range;
+        if let Some((patch, now)) = doc.make_plain(at.clone())? {
+            doc.apply(&patch)?;
+            at = now;
+        }
+        while let Some((_, call)) = doc.character_style_at(at.start)
+            && at.end <= call.end
+        {
+            let patch = doc.clear_character_style(at.start)?;
+            let ahead = doc.source()[call.start..at.start].find('[');
+            let ahead = ahead.ok_or(EditError::WrongKind)? + 1;
+            doc.apply(&patch)?;
+            at = at.start - ahead..at.end - ahead;
+        }
+        if let Some(style) = style {
+            let patch = doc.set_character_style(at, style)?;
+            let start = patch.range.start + style.len() + 2;
+            at = start..start + patch.range.len();
+            doc.apply(&patch)?;
+        }
+        for mark in marks {
+            let (patch, now) = doc.make_marked(at, *mark)?;
+            doc.apply(&patch)?;
+            at = now;
+        }
+        if doc.source() == self.source() {
+            return Ok(None);
+        }
+        Ok(Some((between(self.source(), doc.source()), at)))
+    }
+
     /// How many bytes of `range` are text, not the markup that dresses it.
     pub fn text_len(&self, range: Range<usize>) -> usize {
         let within = |at: usize| {

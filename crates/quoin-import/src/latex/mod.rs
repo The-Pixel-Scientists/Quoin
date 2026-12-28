@@ -887,6 +887,12 @@ impl Reader<'_> {
                 }
                 self.block(Block::Rule);
             }
+            // The first goes on to the next column where there are two.
+            "newpage" | "columnbreak" if self.doc.page.columns > 1 => {
+                self.input.option();
+                self.block(Block::ColumnBreak);
+            }
+            "columnbreak" => {}
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
                 let right = name == "cleardoublepage" && self.doc.page.facing;
@@ -1332,6 +1338,9 @@ impl Reader<'_> {
                         self.running.mark = "DRAFT".into();
                         self.running.watermark(options);
                     }
+                    "hyphenat" if options.iter().any(|(key, _)| key == "none") => {
+                        self.doc.hyphens = Some(false);
+                    }
                     "biblatex-chicago" => self.works.style = Some("chicago".into()),
                     _ => {}
                 }
@@ -1424,6 +1433,22 @@ impl Reader<'_> {
                 // What goes across both, such as the title and the abstract.
                 if let Some(across) = self.input.option() {
                     self.input.push(&format!("{across}\\par "));
+                }
+            }
+            "pagecolor" => {
+                let colour = self.colour();
+                self.doc.page.fill = colour.filter(|c| !c.eq_ignore_ascii_case("ffffff"));
+            }
+            // As many as this is never.
+            "hyphenpenalty" => {
+                self.input.take('=');
+                let mut much = String::new();
+                while let Some(c) = self.input.peek().filter(char::is_ascii_digit) {
+                    self.input.next();
+                    much.push(c);
+                }
+                if !self.body && much.parse::<u32>().is_ok_and(|n| n >= 10_000) {
+                    self.doc.hyphens = Some(false);
                 }
             }
             "linenumbers" => {

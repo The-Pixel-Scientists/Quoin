@@ -289,6 +289,10 @@ export interface DocSettings {
   /** How far in the first line of a paragraph starts (issue #374), as Typst. */
   indent?: string;
   justify?: string;
+  /** Whether long words are broken at the ends of lines, as Typst. Left out, they are where both edges line up (issue #458). */
+  hyphenate?: string;
+  /** The colour of the pages, as Typst. */
+  fill?: string;
   /** How many columns the text is in, as Typst. */
   columns?: string;
   /** How the lines are numbered, as Typst: `"1"`. */
@@ -432,6 +436,8 @@ export type Edit =
   /** Capitals or small letters; `word` is where the cursor is, when they are those of the word it is in (issue #385). */
   /** Takes every mark and colour off. `word` is as in `changeCase`. */
   | { op: 'makePlain'; from: number; to: number; word?: number }
+  /** Has the words look as others do: these marks, this colour and this character style, and nothing else (issue #458). `word` is as in `changeCase`. */
+  | { op: 'makeAlike'; from: number; to: number; marks: Dressing[]; colour: [number, number, number] | null; style: string | null; word?: number }
   | { op: 'changeCase'; from: number; to: number; case: Case; word?: number }
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */
@@ -485,6 +491,7 @@ export type Edit =
   | { op: 'setEntry'; from: number; to: number; entry: Entry }
   | { op: 'insertPageBreak'; at: number; /** Any when missing. */ next?: NextPage; restart?: Restart }
   /** A line from one side of the text to the other (issue #374). */
+  | { op: 'insertColumnBreak'; at: number }
   | { op: 'insertLine'; at: number; /** Three stars, as between two scenes (issue #445). */ stars?: true }
   /** Empty space, such as `3em`, or `1fr` for what the page has left (issue #427). */
   | { op: 'insertSpace'; at: number; high: string }
@@ -2134,7 +2141,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const piece = pieceOf(b);
     if (piece) {
-      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, ...(piece.name === 'space' ? { high: piece.high } : {}), label: piece.name === 'space' ? 'Empty space' : piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, ...(piece.name === 'space' ? { high: piece.high } : {}), ...(piece.name === 'column' ? { title: 'To take it out, click it and press Delete.' } : {}), label: piece.name === 'space' ? 'Empty space' : piece.name === 'column' ? 'Column break' : piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
       pos += 1;
       continue;
@@ -2255,7 +2262,7 @@ export type Piece = {
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null; restart?: Restart } | { name: 'line' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null; restart?: Restart } | { name: 'line' } | { name: 'column' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
 
 /** The table of contents, page break, line or space that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
@@ -2275,6 +2282,7 @@ export function pieceOf(b: BlockView): Piece | null {
   }
   // One of some other length, or at a slant, stays as it was written.
   if (only.name === 'line') return value('length') === '100%' && args.every((a) => a.name === 'length' || a.name === 'stroke') ? { name: 'line', block: b.index, plain: true } : null;
+  if (only.name === 'colbreak') return { name: 'column', block: b.index, plain: true };
   if (only.name === 'v') {
     const [much] = positional(args);
     const high = much?.type === 'value' ? much.source.trim() : '';
@@ -2369,7 +2377,7 @@ function spaceIn(high: string): string {
 
 /** What a table of contents or page break says of itself in the writing. */
 function pieceDetail(p: Piece): string | null {
-  if (p.name === 'line') return null;
+  if (p.name === 'line' || p.name === 'column') return null;
   if (p.name === 'space') return spaceIn(p.high);
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') {

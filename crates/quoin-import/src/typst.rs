@@ -71,6 +71,9 @@ pub fn write(doc: &Doc) -> String {
     if let Some(size) = doc.text_size {
         let _ = write!(out, ", size: {}pt", number(size));
     }
+    if let Some(broken) = doc.hyphens.filter(|h| *h != doc.justified) {
+        let _ = write!(out, ", hyphenate: {broken}");
+    }
     out.push_str(")\n");
     // Links and the heading rows of tables look like what they are, as in a
     // new document of Quoin's own.
@@ -215,6 +218,9 @@ fn page(page: &Page) -> String {
     }
     if page.columns > 1 {
         let _ = write!(out, ", columns: {}", page.columns);
+    }
+    if let Some(fill) = &page.fill {
+        let _ = write!(out, ", fill: rgb(\"#{}\")", fill.to_ascii_lowercase());
     }
     out = format!("#set page({out})\n");
     let rule = Document::open(&out, Config::default()).set_running(&page.running);
@@ -561,6 +567,7 @@ fn block(b: &Block) -> String {
             }
         }
         Block::PageBreak => "#pagebreak()".into(),
+        Block::ColumnBreak => "#colbreak()".into(),
         Block::NewPage(next, count) => {
             let count = count.as_ref().and_then(|c| c.write(*next).ok());
             count.unwrap_or_else(|| match next {
