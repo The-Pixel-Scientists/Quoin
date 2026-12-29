@@ -98,7 +98,8 @@ pub use across::Across;
 pub use cases::Case;
 pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
 pub use insert::{
-    MOST_CELLS, described_picture_markup, picture_markup, signing_markup, table_markup,
+    MOST_CELLS, described_picture_markup, month_markup, picture_markup, signing_markup,
+    table_markup,
 };
 pub use marks::{Dressing, Language};
 pub use pictures::{PictureLook, PictureUse, Stands};

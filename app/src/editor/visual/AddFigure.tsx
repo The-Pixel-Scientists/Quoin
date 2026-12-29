@@ -181,6 +181,101 @@ export function SigningDialog({ open, at, refused, send, onClose }: Bits) {
   );
 }
 
+/** The first of the week, as JavaScript counts its days. */
+const WEEK_STARTS = [
+  [1, 'Monday'],
+  [0, 'Sunday'],
+  [6, 'Saturday'],
+] as const;
+
+/** The month `month` (from 0) of `year` in words of `language`, for the table that has it. */
+export function monthOf(year: number, month: number, starts: number, language: string) {
+  const day = (n: number) => new Date(year, month, n);
+  const words = (options: Intl.DateTimeFormatOptions, d: Date) => new Intl.DateTimeFormat(language, options).format(d);
+  const before = (day(1).getDay() - starts + 7) % 7;
+  return {
+    title: words({ month: 'long', year: 'numeric' }, day(1)),
+    days: Array.from({ length: 7 }, (_, i) => words({ weekday: 'short' }, day(1 - before + i))),
+    before,
+    // The day before the first of the next month.
+    count: new Date(year, month + 1, 0).getDate(),
+  };
+}
+
+/** A month as a table, for a rota or a planner (issue #513). */
+export function MonthDialog({ open, at, language, refused, send, onClose }: Bits & { /** What the document is written in. */ language: string }) {
+  const [month, setMonth] = useState(0);
+  const [year, setYear] = useState('');
+  const [starts, setStarts] = useState<number>(1);
+  useEffect(() => {
+    if (!open) return;
+    const now = new Date();
+    setMonth(now.getMonth());
+    setYear(String(now.getFullYear()));
+    setStarts(language === 'en-US' ? 0 : 1);
+  }, [open, language]);
+  const n = Number(year);
+  const fits = /^\d{4}$/.test(year.trim()) && n >= 1900;
+  const ready = at !== null && fits;
+  const go = () => ready && void send({ op: 'insertMonth', at, ...monthOf(n, month, starts, language) });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title="A calendar of a month"
+      description="It is a table with room to write in each day, and goes where the cursor was."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={go} disabled={!ready}>
+            Add calendar
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-wrap gap-4">
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Month
+          <select data-autofocus value={month} onChange={(e) => setMonth(Number(e.target.value))} className={field}>
+            {Array.from({ length: 12 }, (_, m) => (
+              <option key={m} value={m}>
+                {new Intl.DateTimeFormat('en-GB', { month: 'long' }).format(new Date(2000, m, 1))}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Year
+          <input
+            inputMode="numeric"
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              go();
+            }}
+            className={`${field} w-24`}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Weeks start on a
+          <select value={starts} onChange={(e) => setStarts(Number(e.target.value))} className={field}>
+            {WEEK_STARTS.map(([day, name]) => (
+              <option key={day} value={day}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {!fits && <p className="text-sm text-muted">The year is four figures, such as {new Date().getFullYear()}.</p>}
+      <Refused why={refused} />
+    </Dialog>
+  );
+}
+
 /** The most lines that go in at once, as `blanks.rs` has it. */
 const MOST_LINES = 30;
 

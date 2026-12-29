@@ -757,6 +757,24 @@ describe('the visual editor (issue #12)', () => {
     expect(screen.getAllByRole('dialog')).toEqual([settings]);
   });
 
+  it('makes a clause of a paragraph, for someone who has no list yet', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    const source = 'In this agreement:\n';
+    const range = { start: 0, end: source.length - 1 };
+    const view: EditorView = { ...(fresh as EditorView), source, blocks: [{ index: 0, depth: 0, range, kind: { type: 'paragraph' }, inlines: [{ type: 'text', text: 'In this agreement:', marks: [], exact: true, range }] }] };
+    backend.editorView = async () => view;
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.keyboard('{Control>}k{/Control}');
+    await user.paste('clauses');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(edits[0]).toMatchObject({ op: 'setBlockKind', kind: { type: 'enumItem' } }));
+    // The clauses count under the headings, which so need numbers.
+    await waitFor(() => expect(edits).toContainEqual({ op: 'setDocSetting', rule: 'heading', name: 'numbering', value: '"1.1"' }));
+  });
+
   it('puts a column in place of the words that were selected, for a copy for each row (issue #474)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();

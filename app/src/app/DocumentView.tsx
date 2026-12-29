@@ -31,7 +31,7 @@ import { hold } from '../editor/visual/copied.ts';
 import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
-import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
+import { BlanksDialog, MonthDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
@@ -246,7 +246,7 @@ const SETTINGS = [
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
   ['Indent the first line of each paragraph…', 'first line indent manuscript novel story space between paragraphs', 'Between paragraphs'],
   ['Line up both edges of the text…', 'justify justified align left right margins straight', 'Line up both edges of the text'],
-  ['Number the headings…', 'heading numbers numbering sections', 'Heading numbers'],
+  ['Number the headings…', 'heading numbers numbering sections clauses legal', 'Heading numbers'],
 ] as const;
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onChangeTemplate, onPutTemplateBack, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; onChangeTemplate?: () => void; onPutTemplateBack?: (() => void) | undefined; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
@@ -539,6 +539,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const numbered = Object.values(printed.beside).some((b) => b.headings?.some(Boolean));
     if (form === CLAUSES && !numbered) void applySetting({ op: 'setDocSetting', rule: 'heading', name: 'numbering', value: '"1.1"' }).then((why) => say(why ?? 'The headings have numbers now, for the clauses to count under.'));
   };
+  /** The same for a paragraph, which is then the first of them. */
+  const countClauses = () => {
+    if (counting === null && (kind !== 'paragraph' || inCell)) return say('Put the cursor in the words of a clause first, under its heading.');
+    if (counting === null) pane.current?.setKind({ type: 'enumItem' });
+    countAs(CLAUSES);
+  };
   /** Takes the number off a heading, or gives it back (#387). A reference to it from another file needs its rule in the main one. */
   const setNumbered = async (h: Listed, on: boolean) => {
     const named = !on && shown?.view.targets?.some((t) => t.kind === 'heading' && t.nth === h.nth);
@@ -717,7 +723,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks' | 'box'; at: number; path: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space' | 'pages'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -841,7 +847,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
   const add = useCallback(
-    async (kind: 'picture' | 'table' | 'signing' | 'blanks' | 'box') => {
+    async (kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
@@ -1976,7 +1982,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Highlight', 'marker yellow colour color behind words background', mark('highlight'), 'highlight'],
       ['Strikethrough', 'cross out', mark('strike'), 'strike'],
       ['Superscript', 'raised power', mark('super'), 'superscript'],
-      ['Subscript', 'lowered', mark('sub'), 'subscript'],
+      ['Subscript', 'lowered chemical formula h2o co2', mark('sub'), 'subscript'],
       ['Change capitals', 'case upper lower small letters shift f3', () => pane.current?.changeCase('next'), 'capitals'],
       ['All in capitals', 'change upper case uppercase block letters', () => pane.current?.changeCase('upper')],
       ['All in small letters', 'change lower case lowercase', () => pane.current?.changeCase('lower')],
@@ -2022,7 +2028,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Select the whole table', 'table choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
       cell && !place?.cells && ['Average of the numbers above', 'table mean middle calculate formula column marks scores', () => void addUp(true)],
-      cell && backend.data && backend.addDropped && ['Make a chart of this table…', 'graph plot diagram draw numbers columns bars lines pie', () => chartOf(cell)],
+      cell && backend.data && backend.addDropped && ['Make a chart of this table…', 'graph plot diagram draw numbers bar chart columns histogram lines pie', () => chartOf(cell)],
       cell && !place?.cells && ['Fill the cells below with what comes next', 'table carry on continue series down column days week dates months times numbers 1 2 3 autofill fill down rota timetable names turns', () => void carryOn(false)],
       cell && !place?.cells && ['Fill the cells beside with what comes next', 'table carry on continue series along row across right days week dates months times numbers 1 2 3 autofill fill right timetable', () => void carryOn(true)],
       cell && !place?.cells && cell.column > 1 && [MULTIPLY, 'table times product quantity by price rate hours vat percentage percent tax calculate formula amount invoice', () => void multiply()],
@@ -2040,7 +2046,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim circle round square profile portrait headshot turn rotate replace another wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       cell && !place?.cells && [TURN, 'table transpose flip turn round the other way switch exchange rotate wide', () => rowEdit({ op: 'turnTable', from: cell.table.start, to: cell.table.end, row: cell.row, column: cell.column })],
       cell && !place?.cells && [TO_LINES, 'convert table to text remove the table keep its words tabs paragraphs', () => rowEdit({ op: 'tableToLines', from: cell.table.start, to: cell.table.end })],
-      ['Add a table…', 'grid rows columns insert', () => add('table')],
+      ['Add a table…', 'grid rows columns insert spreadsheet budget price list', () => add('table')],
       inLines ? ['Turn the lines into a table', 'convert text to table make tabs columns rows selected', () => pane.current?.arrange('table')] : !cell && ['Turn lines into a table', 'convert text to table make tabs columns rows', () => say('Select the lines first, with a Tab between the words that go in different columns.'), undefined, 'With the lines selected'],
       ...(inOrder ? (['up', 'down'] as const).map((how): Entry => [`Sort the ${inOrder}, ${how === 'up' ? 'A to Z' : 'Z to A'}`, `order alphabetical alphabetically arrange ${how === 'up' ? 'ascending' : 'descending reverse'} numbers dates`, () => pane.current?.arrange(how)]) : []),
       !cell && !inOrder && ['Sort a list or paragraphs', 'order alphabetical alphabetically arrange ascending descending', () => say('Put the cursor in the list first, or select the paragraphs.'), undefined, 'With the cursor in a list'],
@@ -2049,11 +2055,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv resume exam on align aligned right hand side', putAtRight],
       ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
+      ['Add a calendar of a month…', 'planner diary rota schedule month week days dates table events timetable insert', () => add('month')],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials sign off approval add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
+      !cell && backend.data && backend.addDropped && ['Make a chart of a table', 'graph plot diagram draw numbers bar chart column histogram line pie', () => say('Put the cursor in the table that has the numbers first.'), undefined, 'With the cursor in a table'],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove copy duplicate repeat merge split join row column cell above below before after sort order header repeat heading at the top of each page move height higher taller borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze fill down series carry on days dates', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
-      ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
+      ['Add an index or a glossary…', 'index and glossary list of marked words back matter acronyms abbreviations acronym abbreviation', () => addList('index')],
       ['Add a page break', 'insert page start new blank page', addPageBreak],
       ['Put this page in the middle, top to bottom', 'vertical align alignment vertically middle centre center of the page certificate title page half title dedication cover notice', putInMiddle],
       ['Add a column break', 'insert start go to the next column newsletter', pageColumns > 1 || place?.columns ? addColumnBreak : () => say('The writing is in one column, so there is no next one to go to.', 'neutral', false, { label: 'Put it in columns', run: () => openSettings('Columns') })],
@@ -2089,7 +2097,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       inItem && ['Put the item under the one above', 'increase indent sub bullet sublist nested multilevel list level demote tab in', () => pane.current?.shiftItems(true), ['Tab']],
       inItem && ['Bring the item back out', 'decrease indent outdent list level promote shift tab', () => pane.current?.shiftItems(false), ['Shift', 'Tab']],
       !inItem && ['Make a list with more than one level', 'increase decrease indent sub bullet sublist nested multilevel', () => say('Start a list, then press Tab in an item to put it under the one above, and Shift+Tab to bring it back out.')],
-      counting !== null && counting.form !== CLAUSES && ['Count the clauses under their heading', 'legal contract agreement policy rules multilevel 1.1 1.2 numbered paragraphs section', () => countAs(CLAUSES)],
+      counting?.form !== CLAUSES && ['Count the clauses under their heading', 'legal contract agreement policy rules multilevel 1.1 1.2 numbered numbering paragraphs section', countClauses],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
       ...(counting === null
         ? [['Count in letters or Roman numerals', 'list a b c i ii iii 1 2 3 brackets style of numbers alphabetical roman list', () => say('Start a numbered list first. How it counts is then chosen above the page, and here.'), undefined, 'With the cursor in the list'] as Entry]
@@ -2497,6 +2505,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <BlanksDialog open={adding?.kind === 'blanks' || adding?.kind === 'box'} box={adding?.kind === 'box'} few={asksOne} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <SigningDialog open={adding?.kind === 'signing'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <MonthDialog open={adding?.kind === 'month'} at={adding?.at ?? null} language={numbersIn} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       {shown?.view.counts && (
         <WordsDialog

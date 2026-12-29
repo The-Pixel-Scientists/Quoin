@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { BlanksDialog, SigningDialog } from './AddFigure.tsx';
+import { BlanksDialog, MonthDialog, monthOf, SigningDialog } from './AddFigure.tsx';
 import { ColourDialog } from './ColourDialog.tsx';
 import { TableLookDialog } from './TableLookDialog.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -106,6 +106,24 @@ it('asks who signs, and what each fills in', async () => {
   await user.click(screen.getByRole('checkbox', { name: 'Position' }));
   await user.click(screen.getByRole('button', { name: 'Add places to sign' }));
   expect(send).toHaveBeenCalledWith({ op: 'insertSigning', at: 12, people: ['For the supplier', 'For the customer'], words: ['Signed', 'Name', 'Date'] });
+});
+
+it('works out the days of a month, in the language of the document (#513)', async () => {
+  // Friday 1 January 2027, and a leap year's February.
+  expect(monthOf(2027, 0, 1, 'en-GB')).toEqual({ title: 'January 2027', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], before: 4, count: 31 });
+  expect(monthOf(2028, 1, 0, 'cy')).toMatchObject({ title: 'Chwefror 2028', before: 2, count: 29 });
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  render(<MonthDialog open at={12} language="en-US" refused={null} send={send} onClose={() => {}} />);
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Month' }), 'February');
+  const year = screen.getByRole('textbox', { name: 'Year' });
+  await user.clear(year);
+  await user.type(year, '27{Enter}');
+  expect(send).not.toHaveBeenCalled();
+  await user.clear(year);
+  await user.type(year, '2027{Enter}');
+  // America's weeks start on a Sunday, unless told otherwise.
+  expect(send).toHaveBeenCalledWith({ op: 'insertMonth', at: 12, title: 'February 2027', days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], before: 1, count: 28 });
 });
 
 it('asks how many lines to write on, and not for too many', async () => {
