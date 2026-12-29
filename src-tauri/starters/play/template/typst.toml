@@ -1,0 +1,47 @@
+[package]
+name = "quoin-play"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A script for the stage, with names, speeches and directions each in a style."
+
+[tool.quoin]
+title = "Play script"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+paragraph-styles = ["character", "speech", "direction"]
+next-styles = { character = "speech", speech = "character", direction = "character" }
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the play is called"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "author"
+label = "Writer"
+hint = "your name"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "Contact"
+hint = "how to reach you, and the date of this draft"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "people"
+label = "Characters"
+hint = "who is in it, and where and when it is"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Play"
+hint = "the acts and scenes"
+kind = "text"
+main = true

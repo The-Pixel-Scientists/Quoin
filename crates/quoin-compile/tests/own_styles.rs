@@ -121,7 +121,7 @@ fn a_box_round_several_blocks_is_one_box_in_word() {
         "{body}"
     );
     let styles = written(BOXED, &ExportFormat::Docx, Some("word/styles.xml"));
-    assert!(styles.contains("w:styleId=\"Own-key-finding-within\"><w:name w:val=\"Key finding (words in a box)\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"center\"/></w:pPr>"), "{styles}");
+    assert!(styles.contains("w:styleId=\"Own-key-finding-within\"><w:name w:val=\"Key finding (words in a box)\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"center\"/></w:pPr>"), "{styles}");
     assert!(!styles.contains("Own-plain-box-within"), "{styles}");
 }
 

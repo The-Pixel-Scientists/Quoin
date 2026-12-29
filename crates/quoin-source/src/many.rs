@@ -198,6 +198,17 @@ impl Document {
         block.is_some_and(|(_, b)| b.kind.is_owned())
     }
 
+    /// Whether `code` holds a paragraph in one of the styles for them, whose
+    /// words are no other paragraph's.
+    fn is_styled(&self, code: &LinkedNode) -> bool {
+        let callee = code
+            .children()
+            .next()
+            .filter(|_| code.kind() == SyntaxKind::FuncCall);
+        let name = callee.and_then(|c| callee_name(c.get()));
+        name.is_some_and(|name| self.config.paragraph_styles.contains(&name))
+    }
+
     fn gather(&self, node: &LinkedNode, range: &Range<usize>, out: &mut Vec<Words>) {
         let r = node.range();
         if r.end <= range.start || range.end <= r.start {
@@ -220,7 +231,7 @@ impl Document {
             let mut inside = !ends_words(kid.kind());
             if let Some(code) = &code {
                 of.end = code.range().end;
-                inside = !stands_apart(code);
+                inside = !stands_apart(code) && !self.is_styled(code);
             }
             if inside {
                 let bare = matches!(

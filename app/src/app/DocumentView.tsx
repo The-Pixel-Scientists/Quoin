@@ -2024,6 +2024,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph references', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named modify change', () => ask('style')],
+      ...(styleable ? (shown?.view.styles?.paragraph ?? []) : [])
+        .filter((s) => s.name !== place?.style && s.name !== BOXED.name && s.name !== HUNG.name)
+        .map((s): Entry => [`Style: ${s.label}`, 'give the paragraph this style use apply', () => putStyle(s.name)]),
       ...KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent pull quote epigraph', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],

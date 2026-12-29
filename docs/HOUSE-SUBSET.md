@@ -63,7 +63,12 @@ a function that takes one content block:
 [editor]
 paragraph-styles = ["note", "key-point"]
 character-styles = ["term"]
+next-styles = { note = "none", question = "answer", answer = "question" }
 ```
+
+`next-styles` says what Return starts at the end of a paragraph in a style
+(#520): another of the paragraph styles, or `"none"` for a plain paragraph. One
+that is not in it goes on with itself.
 
 A paragraph that is one call to a paragraph style, `#note[...]`, shows its
 text with the style's name beside it. A character style's call,
@@ -78,7 +83,8 @@ uses one imports it by name: `#import "/quoin-styles.typ": key-finding`. The
 editor offers them without any entry in `quoin.toml`, adds the import when a
 style is first used in a file, and writes the definition as nested calls to
 `block`, `align`, `pad`, `text` and the like. It changes only a definition it can
-read back in that form. One written another way can still be used.
+read back in that form. One written another way can still be used. A comment on
+the same line says what comes after it, `// next: answer` or `// next: none`.
 
 **Index and glossary.** A mark stands right after its words (#307):
 `harbour#index-mark("harbour")`, `#index-mark("north wall", under: "harbour")` or

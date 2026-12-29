@@ -1,6 +1,7 @@
 //! A template's prompts: `#prompt[Say why you are writing.]`, a paragraph
-//! that says what to write there, or `#prompt(level: 1)[First story]`, a
-//! heading that does. The template draws it in the preview and nowhere else.
+//! that says what to write there, `#prompt(level: 1)[First story]`, a
+//! heading that does, or `#prompt(style: speech)[What they say]`, a paragraph
+//! in one of the template's styles. The template draws it in the preview and nowhere else.
 //! Whatever is typed or pasted on it takes its place.
 
 use std::ops::Range;
@@ -69,22 +70,41 @@ impl Document {
         self.paragraph_call(block)?.level
     }
 
-    /// What starts the line that is written in place of prompt `block`: the
-    /// signs of a heading, or nothing.
-    pub fn prompt_sign(&self, block: usize) -> String {
-        match self.prompt_level(block) {
-            Some(level) => "=".repeat(level.into()) + " ",
-            None => String::new(),
+    /// What goes round the words that are written in place of prompt `block`:
+    /// the signs of a heading before them, the call to a style, or nothing.
+    pub fn prompt_signs(&self, block: usize) -> (String, &'static str) {
+        let call = self.prompt(block).and_then(|_| self.paragraph_call(block));
+        let Some(call) = call else {
+            return (String::new(), "");
+        };
+        match (call.level, call.like) {
+            (Some(level), _) => ("=".repeat(level.into()) + " ", ""),
+            (_, Some(style)) if self.config.paragraph_styles.contains(&style) => {
+                (format!("#{style}["), "]")
+            }
+            _ => (String::new(), ""),
         }
+    }
+
+    /// Patch for prompt `block` to ask for no style, where it asks for one.
+    pub(crate) fn prompt_plain(&self, block: usize) -> Option<Patch> {
+        self.prompt(block)?;
+        let call = self.paragraph_call(block)?;
+        call.like?;
+        Some(Patch {
+            range: call.callee.end..call.body.start - 1,
+            text: String::new(),
+        })
     }
 
     /// Patch to put an empty paragraph or heading in place of prompt
     /// `block`, for the writing to go in.
     pub fn start_prompt(&self, block: usize) -> Option<Patch> {
         let (range, _) = self.prompt(block)?;
+        let (open, close) = self.prompt_signs(block);
         Some(Patch {
             range,
-            text: self.prompt_sign(block),
+            text: open + close,
         })
     }
 
@@ -101,9 +121,10 @@ impl Document {
     /// Patch to make the words of prompt `block` the document's own.
     pub fn keep_prompt(&self, block: usize) -> Option<Patch> {
         let (range, words) = self.prompt(block)?;
+        let (open, close) = self.prompt_signs(block);
         Some(Patch {
             range,
-            text: self.prompt_sign(block) + &self.source()[words],
+            text: open + &self.source()[words] + close,
         })
     }
 }

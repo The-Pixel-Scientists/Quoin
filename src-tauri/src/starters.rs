@@ -169,6 +169,14 @@ pub const SHIPPED: &[Shipped] = &[
         template: package!("newsletter"),
     },
     Shipped {
+        id: "play",
+        name: "Play script",
+        description: "Names, speeches and directions for the stage, where Return goes on from one to the next.",
+        main: include_str!("../starters/play/main.typ"),
+        example: include_str!("../starters/play/example.typ"),
+        template: package!("play"),
+    },
+    Shipped {
         id: "poster",
         name: "Poster",
         description: "A large A1 sheet in columns, with a main message to read from across the room.",
@@ -1233,9 +1241,9 @@ mod tests {
                 .map(|p| (p.width, p.height))
                 .collect();
             // Compared without spaces and hyphens: a line may break inside a
-            // hint, and in a word of a prompt.
+            // hint, and in a word of a prompt. A play has names in capitals.
             let bare = |t: &str| {
-                t.replace(
+                t.to_lowercase().replace(
                     |c: char| c.is_whitespace() || "-\u{ad}\u{2010}".contains(c),
                     "",
                 )

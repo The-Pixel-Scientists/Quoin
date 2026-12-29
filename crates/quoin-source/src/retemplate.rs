@@ -168,14 +168,12 @@ impl Document {
             else {
                 return Ok(doc.source().to_string());
             };
-            let block = doc
-                .blocks
-                .iter()
-                .position(|b| b.range.contains(&at.start))
-                .filter(|b| doc.paragraph_style(*b).as_ref() == Some(&name));
-            let patch = match block {
-                Some(b) => doc.set_paragraph_style(b, None),
-                None => doc.clear_character_style(at.end + 1),
+            let block = (doc.blocks.iter()).position(|b| b.range.contains(&at.start));
+            let styled = block.filter(|b| doc.paragraph_style(*b).as_ref() == Some(&name));
+            let patch = match (styled, block.and_then(|b| doc.prompt_plain(b))) {
+                (Some(b), _) => doc.set_paragraph_style(b, None),
+                (_, Some(patch)) => Ok(patch),
+                _ => doc.clear_character_style(at.end + 1),
             };
             let was = doc.source().len();
             let off = patch.is_ok_and(|p| doc.apply(&p).is_ok());
@@ -644,7 +642,11 @@ pub fn styles_joined(mine: &str, theirs: &str) -> String {
             .flatten();
         if name.is_some_and(|n| !have.contains(&n)) {
             out.truncate(out.trim_end().len());
-            out.push_str(&format!("\n\n#{}\n", &theirs[range]));
+            // With what the same line says after it.
+            let line = theirs[range.end..].lines().next().unwrap_or_default();
+            let note = Some(line).filter(|l| l.trim_start().starts_with("//"));
+            let note = note.unwrap_or_default();
+            out.push_str(&format!("\n\n#{}{note}\n", &theirs[range]));
         }
     }
     out

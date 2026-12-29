@@ -13,7 +13,7 @@ mod faces;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use quoin_source::{STYLES_FILE, with_style};
+use quoin_source::{STYLES_FILE, with_next, with_style};
 use roxmltree::{Document, Node};
 
 use super::package::{Package, Relation};
@@ -161,7 +161,8 @@ pub fn template(bytes: Vec<u8>, from: &str, title: &str) -> Result<Template, Str
     file("main.typ", main_file(&language, region.as_deref(), &own));
     if !own.is_empty() {
         let source = own.iter().fold(String::new(), |source, s| {
-            with_style(&source, &s.0, s.1, &s.2)
+            let source = with_style(&source, &s.0, s.1, &s.2);
+            with_next(&source, &s.0, s.3.as_deref())
         });
         file(STYLES_FILE, source);
     }
@@ -278,7 +279,8 @@ fn pages(
     }
 }
 
-type Own = (String, bool, quoin_source::StyleLook);
+/// A style's name, whether it is for paragraphs, its look and what comes after.
+type Own = (String, bool, quoin_source::StyleLook, Option<String>);
 
 /// The styles the document made for itself, where they look like something.
 fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
@@ -286,6 +288,7 @@ fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
         return Vec::new();
     };
     let mut out: Vec<Own> = Vec::new();
+    let mut ids = Vec::new();
     for s in elements(tree.root_element()).filter(|n| n.tag_name().name() == "style") {
         let character = match attr(s, "type") {
             Some("character") => true,
@@ -317,10 +320,21 @@ fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
             name = format!("{base}-{n}");
             n += 1;
         }
-        out.push((name, !character, look));
+        out.push((name, !character, look, None));
+        ids.push(id);
         if out.len() == MOST_STYLES {
             break;
         }
+    }
+    let after = ids.iter().map(|id| {
+        styles.after(id, |next| {
+            let at = ids.iter().position(|i| *i == next)?;
+            out[at].1.then(|| out[at].0.clone())
+        })
+    });
+    let after: Vec<_> = after.collect();
+    for (style, next) in out.iter_mut().zip(after) {
+        style.3 = next.filter(|_| style.1);
     }
     out
 }

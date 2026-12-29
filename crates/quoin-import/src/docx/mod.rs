@@ -580,6 +580,7 @@ impl Word<'_> {
                 name: name.clone(),
                 character,
                 look,
+                next: None,
             },
         ));
         name
@@ -890,7 +891,16 @@ impl Word<'_> {
         self.works.settle(doc, self.pictures, self.notes);
         doc.heading_colour = self.styles.heading_colour();
         doc.bullet = own_bullet(&self.bullets);
-        doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
+        let named = |id: &str| {
+            let there = self.styled.iter().find(|(i, s)| i == id && !s.character);
+            Some(there?.1.name.clone())
+        };
+        doc.styles = (self.styled.iter())
+            .map(|(id, s)| DocStyle {
+                next: self.styles.after(id, named).filter(|_| !s.character),
+                ..s.clone()
+            })
+            .collect();
     }
 }
 

@@ -139,14 +139,22 @@ fn touched(doc: &Document, edit: &Edit, at: &[usize]) -> Vec<usize> {
     on
 }
 
-/// Where `at` is once the prompt `call` with `words` in it has become
-/// `sign`, and the words after it if they are kept.
-fn moved(at: usize, call: &Range<usize>, words: &Range<usize>, sign: usize, kept: bool) -> usize {
+/// Where `at` is once the prompt `call` with `words` in it has become what is
+/// `signs` long before and after what takes its place, with the words between
+/// if they are kept.
+fn moved(
+    at: usize,
+    call: &Range<usize>,
+    words: &Range<usize>,
+    signs: (usize, usize),
+    kept: bool,
+) -> usize {
+    let (sign, close) = signs;
     let left = if kept { words.len() } else { 0 };
     if at < call.start {
         at
-    } else if at >= call.end {
-        at - call.len() + sign + left
+    } else if at > call.end {
+        at - call.len() + sign + left + close
     } else {
         call.start + sign + (at.clamp(words.start, words.end) - words.start).min(left)
     }
@@ -165,7 +173,7 @@ fn beside_words(doc: &Document, mut edit: Edit, at: &[usize]) -> Option<Ready> {
     let mut patches = Vec::new();
     for (call, words) in on.into_iter().rev() {
         for place in places(&mut edit)?.1 {
-            *place = moved(*place, &call, &words, 0, true);
+            *place = moved(*place, &call, &words, (0, 0), true);
         }
         patches.push(Patch {
             // From its `#`.
@@ -203,16 +211,18 @@ pub(crate) fn ready(doc: &Document, edit: &Edit) -> Option<Ready> {
     // From the last, so that the ones before stay where they are.
     for block in on.into_iter().rev() {
         let (call, words) = doc.prompt(block)?;
-        let (patch, sign) = match to {
-            Becomes::Nothing => (doc.clear_prompt(block)?, 0),
-            Becomes::Start => (doc.start_prompt(block)?, doc.prompt_sign(block).len()),
-            Becomes::Words => (doc.keep_prompt(block)?, doc.prompt_sign(block).len()),
+        let (open, close) = doc.prompt_signs(block);
+        let signs = (open.len(), close.len());
+        let (patch, signs) = match to {
+            Becomes::Nothing => (doc.clear_prompt(block)?, (0, 0)),
+            Becomes::Start => (doc.start_prompt(block)?, signs),
+            Becomes::Words => (doc.keep_prompt(block)?, signs),
         };
         patches.push(patch);
         for place in self::places(&mut edit)?.1 {
-            *place = moved(*place, &call, &words, sign, to == Becomes::Words);
+            *place = moved(*place, &call, &words, signs, to == Becomes::Words);
         }
-        caret = call.start + sign;
+        caret = call.start + signs.0;
     }
     let done = match edit {
         Edit::DeleteRange { from, to, .. } => from >= to,
@@ -395,6 +405,54 @@ mod tests {
         let bold = json!({"op": "makeStrong", "from": at, "to": at + 5});
         let shown = after(&mut open(), &[bold]).replace('|', "");
         assert!(shown.contains("\n== *First* story\n"), "{shown}");
+    }
+
+    /// In a play what is typed for a name is one, and Return goes on with what
+    /// is said (#520).
+    #[test]
+    fn a_prompt_for_a_style_becomes_a_paragraph_in_it() {
+        const PLAY: &str = "One.\n\n#prompt(style: who)[Name]\n\nEnd.\n";
+        let open = |styles: &str| {
+            let mut config = Config::default();
+            let toml = format!("[tool.quoin]\nprompts = [\"prompt\"]\n{styles}");
+            config.add_declarations(&toml).unwrap();
+            EditorDoc::with(PLAY, config)
+        };
+        let known =
+            "paragraph-styles = [\"who\", \"speech\"]\nnext-styles = { who = \"speech\" }\n";
+        let made = |words: &str| PLAY.replacen("#prompt(style: who)[Name]", words, 1);
+        let at = PLAY.find("Name").unwrap();
+        let end = at + "Name]".len();
+        for place in [at, at + 2, end] {
+            let typed = json!({"op": "insertText", "at": place, "text": "R"});
+            let mut doc = open(known);
+            assert_eq!(
+                after(&mut doc, std::slice::from_ref(&typed)),
+                made("#who[R|]")
+            );
+            let undone = after(&mut doc, &[json!({"op": "undo"})]);
+            assert_eq!(undone.replace('|', ""), PLAY);
+            // A style that is not there is none.
+            assert_eq!(after(&mut open(""), &[typed]), made("R|"));
+        }
+        let view = open(known).view(None);
+        let block = view.blocks.iter().find(|b| b.prompt).unwrap();
+        assert!(block.style.is_none());
+        let typed = json!({"op": "insertText", "at": at, "text": "R"});
+        let split = json!({"op": "splitBlock", "at": made("#who[R").find("#who[R").unwrap() + 6});
+        assert_eq!(
+            after(&mut open(known), &[typed, split]),
+            made("#who[R]\n\n#speech[|]")
+        );
+        let bold = json!({"op": "makeStrong", "from": at, "to": at + 4});
+        let shown = after(&mut open(known), &[bold]).replace('|', "");
+        assert_eq!(shown, made("#who[*Name*]"));
+        // What comes after it moves with it.
+        let both = json!({"op": "makeMarked", "mark": "strong", "on": true, "from": at, "to": PLAY.find("End").unwrap() + 3});
+        let shown = after(&mut open(known), &[both]).replace('|', "");
+        assert_eq!(shown, made("#who[*Name*]").replace("End", "*End*"));
+        let gone = json!({"op": "deleteRange", "from": at, "to": at + 1});
+        assert_eq!(after(&mut open(known), &[gone]), made("|"));
     }
 
     #[test]

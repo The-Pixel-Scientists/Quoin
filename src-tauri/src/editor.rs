@@ -2907,6 +2907,7 @@ impl EditorDoc {
             | Edit::MakeAlike {
                 style: Some(name), ..
             } if quoin_source::round_blocks(name) == name => self.doc.import_style(name),
+            Edit::SplitBlock { .. } => set_caret.and_then(|at| self.doc.import_style_at(at)),
             // The first box to tick, or one the pages show beside a bullet.
             _ if self.doc.ticks() > ticks || matches!(edit, Edit::SetTick { .. }) => {
                 self.doc.ready_ticks()

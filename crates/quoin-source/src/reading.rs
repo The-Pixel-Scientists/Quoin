@@ -264,16 +264,15 @@ impl Document {
         })?;
         // A prompt is never printed, so what is written over it is not one.
         Ok(match self.prompt(index) {
-            Some((call, words)) => Patch {
-                text: [
-                    self.prompt_sign(index).as_str(),
-                    &s[words.start..patch.range.start],
-                    &patch.text,
-                    &s[patch.range.end..words.end],
-                ]
-                .concat(),
-                range: call,
-            },
+            Some((call, words)) => {
+                let (open, close) = self.prompt_signs(index);
+                let before = &s[words.start..patch.range.start];
+                let after = &s[patch.range.end..words.end];
+                Patch {
+                    text: [&open, before, &patch.text, after, close].concat(),
+                    range: call,
+                }
+            }
             None => patch,
         })
     }

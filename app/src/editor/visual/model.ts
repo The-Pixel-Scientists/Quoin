@@ -118,6 +118,8 @@ export interface Style {
   label: string;
   /** How it looks, for one the document made for itself (#305). */
   look?: StyleLook;
+  /** The one Return goes on with after a paragraph in this, or `none`, where that is not this one again (#520). */
+  next?: string;
 }
 
 /** A label and the thing it names, for the cross-reference picker. */
@@ -1750,8 +1752,8 @@ function paragraphBody(b: BlockView): (Arg & { type: 'content' }) | null {
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [only, ...rest] = parts;
   if (!only || rest.length > 0 || only.type !== 'call' || (only.name !== b.style && !b.prompt)) return null;
-  // One for a heading says of what level first (issue #365).
-  return styledBody(b.promptLevel ? { ...only, args: only.args?.slice(1) } : only);
+  // One for a heading says of what level first (issue #365), and one for a style which (#520).
+  return styledBody(b.prompt && only.args ? { ...only, args: only.args.slice(-1) } : only);
 }
 
 /** What the document calls Quoin's frames on the page (issue #34), or null when it has none. */

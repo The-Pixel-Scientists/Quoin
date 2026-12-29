@@ -150,6 +150,24 @@ describe('styles of one’s own (#305)', () => {
     expect(save).toHaveBeenCalledWith({ name: 'key-finding', label: '', paragraph: true, look: { ...look, bold: false } });
   });
 
+  it('says which one Return goes on with (#520)', async () => {
+    const paragraph = own.paragraph.map((s) => (s.look ? { ...s, next: 'note' } : s));
+    const { save, user } = open({ styles: { ...own, paragraph } });
+    const next = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Return at its end starts' });
+    expect([...next().options].map((o) => o.text)).toEqual(['Another like it', 'A plain paragraph', 'Note', 'Key finding']);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Style' }), 'Key finding');
+    expect(next().value).toBe('note');
+    expect([...next().options].map((o) => o.text)).toEqual(['Another like it', 'A plain paragraph', 'Note']);
+    await user.selectOptions(next(), 'A plain paragraph');
+    await user.click(screen.getByRole('button', { name: 'Change it everywhere' }));
+    expect(save).toHaveBeenLastCalledWith({ name: 'key-finding', label: '', paragraph: true, look, next: 'none' });
+    await user.selectOptions(next(), 'Another like it');
+    await user.click(screen.getByRole('button', { name: 'Change it everywhere' }));
+    expect(save).toHaveBeenLastCalledWith({ name: 'key-finding', label: '', paragraph: true, look });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Style' }), 'Term');
+    expect(screen.queryByRole('combobox', { name: 'Return at its end starts' })).toBeNull();
+  });
+
   it('shows them in the writing as they look on the page', () => {
     const css = styleSheet(own, 10);
     expect(css).toContain('.q-visual .q-styled[data-style="key-finding"]{font-weight:700;border-inline-start:0;background:#eef4fb;color:#1a1a1a;');

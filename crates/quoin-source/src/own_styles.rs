@@ -10,13 +10,17 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use typst_syntax::ast::{self, AstNode, Expr};
-use typst_syntax::{LinkedNode, is_ident, parse};
+use typst_syntax::{SyntaxNode, is_ident, parse};
 
 use crate::styles::label;
 use crate::{Config, string_literal};
 
 /// The file in the document's folder that holds its own styles.
 pub const STYLES_FILE: &str = "quoin-styles.typ";
+
+/// What a style says comes after it where that is a paragraph with no style
+/// (issue #520). Nothing can be called this.
+pub const PLAIN: &str = "none";
 
 const HEADER: &str = "// The styles this document made for itself. Change one here, or in\n\
     // Quoin with Styles, and it changes wherever it is used.\n";
@@ -26,6 +30,9 @@ const KEYWORDS: &[&str] = &[
     "and", "as", "auto", "break", "context", "continue", "else", "false", "for", "if", "import",
     "in", "include", "let", "none", "not", "or", "return", "set", "show", "true", "while",
 ];
+
+/// What a comment after a style starts with to say which comes after it.
+const NEXT: &str = "next:";
 
 /// The side a style's words go to, where that is not the left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +79,9 @@ pub struct OwnStyle {
     pub paragraph: bool,
     /// `None` when other Typst than Quoin writes says how it looks.
     pub look: Option<StyleLook>,
+    /// The style of the paragraph that Return starts at the end of one in
+    /// this, or [`PLAIN`]. `None` is this one again.
+    pub next: Option<String>,
 }
 
 /// `text` as `#rrggbb` in small letters, if it is a colour.
@@ -320,8 +330,8 @@ fn alike(a: &str, b: &str) -> bool {
 fn defined(source: &str) -> Vec<(OwnStyle, Range<usize>)> {
     let root = parse(source);
     let mut out: Vec<(OwnStyle, Range<usize>)> = Vec::new();
-    for node in LinkedNode::new(&root).children() {
-        let Some(binding) = node.get().cast::<ast::LetBinding>() else {
+    for (node, at) in lets(&root) {
+        let Some(binding) = node.cast::<ast::LetBinding>() else {
             continue;
         };
         let (ast::LetBindingKind::Closure(name), Some(Expr::Closure(function))) =
@@ -342,12 +352,36 @@ fn defined(source: &str) -> Vec<(OwnStyle, Range<usize>)> {
             name: name.as_str().to_string(),
             paragraph: read.as_ref().map_or(is_block(body), |r| r.0),
             look: read.map(|r| r.1),
+            next: note_after(source, at.end).and_then(|(_, next)| next),
         };
         // The last one of a name is the one Typst uses.
         out.retain(|(s, _)| s.name != style.name);
-        out.push((style, node.range()));
+        out.push((style, at));
     }
     out
+}
+
+/// What is at the top of a file, each with where it is.
+fn lets(root: &SyntaxNode) -> impl Iterator<Item = (&SyntaxNode, Range<usize>)> {
+    let mut at = 0;
+    root.children().map(move |node| {
+        let range = at..at + node.len();
+        at = range.end;
+        (node, range)
+    })
+}
+
+/// The comment on the same line after a style that ends at `end`, and which
+/// style it says is next: `// next: speech`.
+fn note_after(source: &str, end: usize) -> Option<(Range<usize>, Option<String>)> {
+    let line = source[end..].lines().next()?;
+    let start = end + line.find(|c: char| c != ' ')?;
+    let note = &source[start..end + line.len()];
+    let words = note.strip_prefix("//")?;
+    let next = words.trim_start().strip_prefix(NEXT);
+    let next = next.and_then(|n| n.split_whitespace().next());
+    let next = next.filter(|n| *n == PLAIN || is_ident(n));
+    Some((start..start + note.len(), next.map(str::to_owned)))
 }
 
 /// The styles `source`, the text of a [`STYLES_FILE`], defines.
@@ -375,6 +409,34 @@ pub fn with_style(source: &str, name: &str, paragraph: bool, look: &StyleLook) -
         "\n"
     };
     format!("{before}{gap}#{define}\n")
+}
+
+/// `source`, the text of a [`STYLES_FILE`], with `next` coming after the
+/// style `name`, or that style again without one.
+pub fn with_next(source: &str, name: &str, next: Option<&str>) -> String {
+    let found = defined(source).into_iter().find(|(s, _)| s.name == name);
+    let Some((style, at)) = found.filter(|(s, _)| s.next.as_deref() != next) else {
+        return source.to_string();
+    };
+    let mut rest = &source[at.end..];
+    // Anything else that the line says is kept.
+    let mut kept = "";
+    if let Some((note, was)) = note_after(source, at.end) {
+        rest = &source[note.end..];
+        kept = &source[note];
+        if was.is_some() {
+            kept = kept[2..].find("//").map_or("", |n| &kept[n + 2..]);
+        }
+    }
+    let mut line = source[..at.end].to_string();
+    if let Some(next) = next.filter(|n| *n != style.name) {
+        line.push_str(&format!(" // {NEXT} {next}"));
+    }
+    if !kept.is_empty() {
+        line.push(' ');
+        line.push_str(kept);
+    }
+    line + rest
 }
 
 /// The function's name for a style a person calls `words`: `Key finding` is
@@ -425,6 +487,18 @@ impl Config {
             self.own_styles.retain(|s| s.name != style.name);
             self.own_styles.push(style);
         }
+    }
+
+    /// The style that Return goes on with after a paragraph in `name`, or
+    /// [`PLAIN`], where that is not `name` again.
+    pub(crate) fn next_style(&self, name: &str) -> Option<&str> {
+        let own = self.own_styles.iter().find(|s| s.name == name);
+        let next = match own {
+            Some(own) => own.next.as_deref()?,
+            None => &self.next_styles.iter().find(|(s, _)| s == name)?.1,
+        };
+        let known = next == PLAIN || self.paragraph_styles.iter().any(|s| s == next);
+        (known && next != name).then_some(next)
     }
 }
 

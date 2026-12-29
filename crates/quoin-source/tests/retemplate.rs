@@ -206,6 +206,7 @@ fn no_words_are_lost_between_any_two_templates() {
         "thesis",
         "briefing",
         "newsletter",
+        "play",
         "poster",
     ];
     for from in ids {
@@ -307,5 +308,20 @@ fn a_look_with_words_in_it_is_left_alone() {
     assert_eq!(
         nowhere.in_template(&to, &Switch::default()),
         Err(Stays::NoSlots)
+    );
+}
+
+#[test]
+fn speeches_are_plain_words_in_another_template() {
+    // #520. Another template has no style for them, and none of the play's
+    // questions.
+    let play = template("play").1.source().to_string();
+    let said = "#character[Rosa]\n\n#speech[It was *here*.]\n\n#prompt(style: character)[Name]";
+    let play = play.replacen("#prompt(style: character)[Name]", said, 1);
+    let text = moved(&play, Some("play"), "report").unwrap();
+    assert!(text.contains("\nRosa\n\nIt was *here*.\n"), "{text}");
+    assert!(
+        !text.contains("style:") && !text.contains("speech"),
+        "{text}"
     );
 }

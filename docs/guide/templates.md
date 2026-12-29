@@ -1,7 +1,7 @@
 # Templates
 
 A template sets how a document looks and names the places its writing goes.
-Quoin comes with thirteen starters:
+Quoin comes with fourteen starters:
 
 - **Plain**: a title and a blank page.
 - **Report**: a title block, a summary, contents and numbered pages.
@@ -21,6 +21,9 @@ Quoin comes with thirteen starters:
 - **Thesis**: a title page, abstract, contents and numbered chapters.
 - **Briefing**: the key points and what is needed, then the detail.
 - **Newsletter**: a main story with a picture, columns of news and dates.
+- **Play script**: a title page, the characters, and the play. Type a name, press
+  Return, type what they say, and press Return for the next name. For a stage
+  direction, press Ctrl+K and type `direction`.
 - **Poster**: a large A1 sheet, with a message to read from across the room.
 
 ## Start from one

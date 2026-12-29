@@ -24,9 +24,19 @@ the list on the toolbar. If there is no room for the list, it is under **More**.
 some words, select the words first. **Plain paragraph** takes a paragraph's
 style away.
 
+You can also press Ctrl+K and type the style's name.
+
 Return at the end of a paragraph with a style starts another in the same one.
 Return again, with nothing written in it, goes back to a plain paragraph, as it
 does after a list.
+
+## One style after another
+
+Some styles come in turn: a question and its answer, or a name in a play and what
+that person says. Open **Styles of your own**, pick the first style, and under
+**Return at its end starts** choose the second. Do the same the other way round,
+and you can write a whole interview with nothing but Return between them. Choose
+**A plain paragraph** for one that stands alone, such as a key message.
 
 ## A list of references
 
@@ -46,7 +56,7 @@ and set it as it was.
 ## In other programs
 
 In a Word document each one is a real Word style with the same name, in Word's
-own list of styles. Web pages, EPUB books, slides and LaTeX keep the look. Styles
+own list of styles, and goes on with the same one after it. Web pages, EPUB books, slides and LaTeX keep the look. Styles
 from a Word document you import become styles of this kind too, so you can change
 them in the same way.
 
