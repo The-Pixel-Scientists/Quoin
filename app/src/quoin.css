@@ -337,6 +337,45 @@
   border-radius: 0.3em;
   background: var(--color-sunken);
 }
+/* The sources, which are a paragraph of their own. */
+.q-visual .q-chip.q-sources {
+  display: block;
+  margin-inline: 0;
+  padding: 0.5em 0.75em;
+  border: 0;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+}
+/* What it lists, in the document's own type, with the pages at the side. */
+.q-visual .q-contents {
+  flex-basis: 100%;
+  margin: 0.5em 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink);
+  font-family: var(--font-reading);
+  font-size: 0.95rem;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.q-visual .q-contents li {
+  display: flex;
+  gap: 0.6em;
+  margin: 0;
+}
+.q-visual .q-contents-number,
+.q-visual .q-contents-page {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.q-visual .q-contents-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* The room above and below is part of it, so there is something to click. */
 .q-visual .q-piece-line {
   align-items: center;

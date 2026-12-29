@@ -3028,13 +3028,16 @@ fn before_rest(text: &str) -> &str {
     }
 }
 
-/// Keeps where an edit says the cursor goes, and answers its patch.
-/// Typing after lines to write on, or an empty box, goes on under them, as if
-/// Enter were pressed first (issue #484), with where the writing goes on.
+/// Typing after lines to write on, an empty box or the list of sources goes on
+/// under them, as if Enter were pressed first (issues #484 and #524), with
+/// where the writing goes on.
 fn under_blanks(d: &Document, at: usize, text: &str) -> Option<(Patch, usize)> {
     let is_word = text.chars().next().is_some_and(|c| !c.is_whitespace());
     let rest = d.source().get(at..)?;
-    if !is_word || !(rest.is_empty() || rest.starts_with('\n')) || !d.ends_in_blanks(at) {
+    if !is_word || !(rest.is_empty() || rest.starts_with('\n')) {
+        return None;
+    }
+    if !d.ends_in_blanks(at) && !d.ends_in_sources(at) {
         return None;
     }
     let (split, start) = match d.split_styled(at) {
@@ -3057,6 +3060,7 @@ fn under_blanks(d: &Document, at: usize, text: &str) -> Option<(Patch, usize)> {
     Some((Patch { range, text }, caret))
 }
 
+/// Keeps where an edit says the cursor goes, and answers its patch.
 fn with_caret(
     made: Result<(Patch, usize), EditError>,
     caret: &mut Option<usize>,
@@ -3378,6 +3382,11 @@ mod tests {
             ),
             "{now}"
         );
+        // And after the list of sources.
+        let source = "As @a says.\n\n#bibliography(\"/a.bib\")\n";
+        let mut doc = EditorDoc::open(source, None);
+        let now = type_all(&mut doc, source.len() - 1, "Thanks.");
+        assert_eq!(now, format!("{source}\nThanks.\n"));
         // A line for one word is a gap in the sentence.
         let mut doc = EditorDoc::open("The \n", None);
         let v = edit(&mut doc, Edit::InsertBlanks { at: 4, lines: 1 });

@@ -10,7 +10,7 @@ import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, Heading, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { ContentsLine, DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, Heading, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
@@ -130,6 +130,10 @@ export interface PrintedNumbers {
   references: Record<string, string>;
   /** What stands beside the headings, captions and equations of each file, in the order of the view's `counted`. */
   beside: Record<string, { headings: string[]; figures: string[]; equations: string[] }>;
+  /** What each table of contents of a file lists, by how many times `#outline(` is written before it. Missing where there are none. */
+  contents?: Record<string, ContentsLine[][]>;
+  /** The same for the sources a file lists, by its `#bibliography(`. */
+  sources?: Record<string, ContentsLine[][]>;
 }
 
 export interface Compiled {

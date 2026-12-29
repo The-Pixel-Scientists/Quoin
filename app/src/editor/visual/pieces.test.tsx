@@ -7,9 +7,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { DOMSerializer } from 'prosemirror-model';
 
 import { build, pieceIn, pieceOf } from './model.ts';
-import type { Arg, Edit, EditorView, Piece, Running } from './model.ts';
+import type { Arg, Edit, EditorView, Piece, Printed, Running } from './model.ts';
 import { PieceDialog } from './PageTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -65,6 +66,36 @@ describe('a table of contents and page breaks (issue #199)', () => {
     ]);
     // One that lists figures is not for the form.
     expect(found.map((p) => p.plain)).toEqual([true, true, true, false, true]);
+  });
+
+  it('lists what the pages have in each table of contents', () => {
+    const line = (level: number, number: string, words: string, page: string) => ({ level, number, words, page });
+    const contents = [[line(2, '1.1', 'Boats', '3'), line(3, '', 'Sails', '4')], [], [line(1, '', 'Last', '')]];
+    const { doc } = build(view, [], undefined, undefined, undefined, undefined, { references: new Map(), contents });
+    const drawn: string[][] = [];
+    doc.descendants((n) => {
+      if (n.type.name !== 'piece' || n.attrs['name'] !== 'outline') return;
+      const { dom } = DOMSerializer.renderSpec(document, n.type.spec.toDOM!(n));
+      drawn.push([...(dom as Element).querySelectorAll('li')].map((li) => `${[...li.children].map((c) => c.textContent).join('|')} ${li.style.paddingInlineStart}`));
+    });
+    expect(drawn).toEqual([['1.1|Boats|3 0em', 'Sails|4 1.5em'], [], ['Last 0em']]);
+  });
+
+  it('lists the sources under the name of their list', () => {
+    const source = 'Told so @a.\n\n#bibliography("refs.bib")\n';
+    const at = source.indexOf('#bib');
+    const call = { type: 'call' as const, name: 'bibliography', args: [], marks: [], range: { start: at, end: at + 25 } };
+    const one: EditorView = { ...view, source, blocks: [{ ...view.blocks[0]!, index: 0, kind: { type: 'paragraph' }, range: { start: at, end: at + 26 }, inlines: [call] }] };
+    const chip = (printed: Printed) => {
+      let dom: Node | null = null;
+      build(one, [], undefined, undefined, undefined, undefined, printed).doc.descendants((n) => {
+        if (n.type.name === 'chip') dom = DOMSerializer.renderSpec(document, n.type.spec.toDOM!(n)).dom;
+      });
+      return (dom as unknown as Element).outerHTML.replace(/ (title|style|contenteditable)="[^"]*"/g, '');
+    };
+    const sources = [[{ level: 1, number: '[1]', words: 'A. Smith, Training at sea. 2024.', page: '' }]];
+    expect(chip({ references: new Map(), sources })).toBe('<span class="q-chip q-chip-call q-sources">Bibliography<ul class="q-contents"><li><span class="q-contents-number">[1]</span><span class="q-contents-words">A. Smith, Training at sea. 2024.</span></li></ul></span>');
+    expect(chip({ references: new Map() })).toBe('<span class="q-chip q-chip-call">Bibliography</span>');
   });
 
   it('leaves arguments worked out by code to the Typst view', () => {

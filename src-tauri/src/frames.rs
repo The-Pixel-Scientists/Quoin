@@ -13,7 +13,7 @@ use std::path::Path;
 use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::page_pictures::{PagePicture, lift};
-use quoin_compile::{Compiled, Compiler, Finished, Numbered};
+use quoin_compile::{Compiled, Compiler, Contents, ContentsLine, Finished, Numbered};
 use quoin_source::{BlockKind, Counted, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
@@ -90,6 +90,61 @@ pub struct Printed {
     pub references: BTreeMap<String, String>,
     /// What stands beside the headings, captions and equations of each file.
     pub beside: BTreeMap<String, Numbers>,
+    /// What each table of contents of a file lists, by how many times
+    /// `#outline(` is written before it there. Empty for one that is not
+    /// drawn, or has nothing to list.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub contents: Lists,
+    /// The same for the sources a file lists, by its `#bibliography(`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: Lists,
+}
+
+/// For each file, the lines of each list in it.
+type Lists = BTreeMap<String, Vec<Vec<Line>>>;
+
+/// A line of a table of contents, or a source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Line {
+    pub level: usize,
+    /// What stands before the words, such as `1.1` or `Figure 2`.
+    pub number: String,
+    pub words: String,
+    pub page: String,
+}
+
+/// The lines of each table of contents or, if `sources`, of each list of
+/// them, for [`Printed`].
+fn listed(compiler: &Compiler, drawn: &[Contents], sources: bool) -> Lists {
+    let call = if sources {
+        "#bibliography("
+    } else {
+        "#outline("
+    };
+    let mut all = Lists::new();
+    for one in drawn.iter().filter(|one| one.sources == sources) {
+        let text = compiler.source(&one.file).unwrap_or_default();
+        // One in the middle of some code is not a block of the writing.
+        let Some(before) = one.at.checked_sub(1).and_then(|at| text.get(..at)) else {
+            continue;
+        };
+        if !text[before.len()..].starts_with(call) {
+            continue;
+        }
+        let nth = before.matches(call).count();
+        let lists = all.entry(one.file.clone()).or_default();
+        lists.resize(lists.len().max(nth + 1), Vec::new());
+        if lists[nth].is_empty() {
+            let line = |l: &ContentsLine| Line {
+                level: l.level,
+                number: l.number.clone(),
+                words: l.words.clone(),
+                page: l.page.clone(),
+            };
+            lists[nth] = one.lines.iter().map(line).collect();
+        }
+    }
+    all
 }
 
 /// What stands before each heading and each caption of a file, and at the
@@ -138,6 +193,8 @@ fn printed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Printed
     Printed {
         references: drawn.references,
         beside,
+        contents: listed(compiler, &drawn.contents, false),
+        sources: listed(compiler, &drawn.contents, true),
     }
 }
 
@@ -612,6 +669,65 @@ mod tests {
         assert_eq!(of("two.typ").headings, ["2."]);
         assert_eq!(of("two.typ").figures, ["Figure 2:"]);
         assert_eq!(printed.references["c"], "Figure 2");
+    }
+
+    #[test]
+    fn a_table_of_contents_says_what_it_lists() {
+        let main = "#set page(numbering: \"1\")\n// #outline(\n#outline(depth: 1)\n\n\
+                    #outline(title: none, target: figure.where(kind: image))\n\n\
+                    #set heading(numbering: \"1.\")\n= Where the boats are kept\n== Deeper\n\
+                    #figure(rect(), caption: [A boat, *red*])\n#pagebreak()\n= Last\n";
+        let mut folder = Folder::new("contents", main);
+        folder.draw();
+        let printed = printed(&folder.open.compiler, &folder.open.editors);
+        let line = |number: &str, words: &str, page: &str| Line {
+            level: 1,
+            number: number.into(),
+            words: words.into(),
+            page: page.into(),
+        };
+        let lists = &printed.contents["main.typ"];
+        assert_eq!(lists.len(), 3);
+        assert_eq!(lists[0], []);
+        let headings = [
+            line("1.", "Where the boats are kept", "1"),
+            line("2.", "Last", "2"),
+        ];
+        assert_eq!(lists[1], headings);
+        assert_eq!(lists[2], [line("Figure 1", "A boat, red", "1")]);
+    }
+
+    #[test]
+    fn a_list_of_sources_says_what_is_in_it() {
+        for (style, number, words) in [
+            (
+                "ieee",
+                "[1]",
+                "A. Smith, _Training at sea_. 2024. [Online]. Available: https://example.org/sea",
+            ),
+            (
+                "apa",
+                "",
+                "Smith, A. (2024). _Training at sea_. https://example.org/sea",
+            ),
+        ] {
+            let main =
+                format!("Trained @smith2024.\n\n#bibliography(\"a.bib\", style: \"{style}\")\n");
+            let mut folder = Folder::new(&format!("sources-{style}"), &main);
+            let bib = "@book{smith2024,\n  title = {Training at sea},\n  author = {Smith, Ada},\n  year = {2024},\n  url = {https://example.org/sea},\n}\n";
+            std::fs::write(folder.root.join("a.bib"), bib).unwrap();
+            folder.open.compiler.refresh();
+            folder.draw();
+            let printed = printed(&folder.open.compiler, &folder.open.editors);
+            assert_eq!(printed.contents, Lists::new());
+            let one = Line {
+                level: 1,
+                number: number.into(),
+                words: words.replace('_', ""),
+                page: String::new(),
+            };
+            assert_eq!(printed.sources["main.typ"], [[one]]);
+        }
     }
 
     #[test]

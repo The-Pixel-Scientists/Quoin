@@ -104,6 +104,23 @@ describe('the insert dialogs (issue #19)', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'fig:dot' }]));
   });
 
+  it('starts at the table or figure just before the cursor (#524)', () => {
+    const all: RefTarget[] = [
+      { name: 'boats', kind: 'heading', text: 'Boats', range: { start: 1, end: 5 }, nth: 0 },
+      { name: 'tab:boats', kind: 'table', text: 'Boats by harbour', range: { start: 20, end: 30 }, nth: 0 },
+      { name: 'tab:far', kind: 'table', text: 'Far', range: { start: 90, end: 95 }, nth: 1 },
+      { name: 'tab:two', kind: 'table', text: 'Elsewhere', range: { start: 2, end: 9 }, nth: 0, file: 'two.typ' },
+    ];
+    const numbers = { 'main.typ': { headings: ['1'], figures: ['Table 1:', 'Table 2:'], equations: [] }, 'two.typ': { headings: [], figures: ['Table 3:'], equations: [] } };
+    const chosenAt = (at: number) => {
+      const { unmount } = render(<InsertDialogs asking="reference" at={{ from: at, to: at, block: 1 }} targets={all} beside={numbers} files={['main.typ', 'two.typ']} file="main.typ" apply={async () => null} onClose={() => {}} />);
+      const words = screen.getAllByRole('radio').find((r) => (r as HTMLInputElement).checked)!.closest('label')!.textContent!.trim();
+      unmount();
+      return words;
+    };
+    expect([10, 40, 99].map(chosenAt)).toEqual(['Heading 1 Boats', 'Table 1 Boats by harbour', 'Table 2 Far']);
+  });
+
   it('points at what has no name yet, and gives it one', async () => {
     const { edits, named, user } = setup('reference', { from: 40, to: 40, block: 2 });
     await user.click(screen.getAllByRole('radio', { name: 'Heading 2 Café notes' }).at(-1)!);
