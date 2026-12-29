@@ -108,6 +108,36 @@ fn references_point_elsewhere_and_keep_their_page_number() {
 }
 
 #[test]
+fn a_reference_says_the_page_or_what_is_there() {
+    for (was, page, now) in [
+        ("@old says", true, "#ref(<new>, form: \"page\") says"),
+        ("@old; so", true, "#ref(<new>, form: \"page\");; so"),
+        ("#ref(<old>);[a]", true, "#ref(<new>, form: \"page\");[a]"),
+        ("#ref(<old>, form: \"page\") says", false, "@new says"),
+        ("#ref(<old>, form: \"page\");; so", false, "@new; so"),
+        ("#ref(<old>, form: \"page\");[a]", false, "#ref(<new>);[a]"),
+    ] {
+        let mut doc = open(&format!("As {was}.\n"));
+        let end = was.find(')').map_or(4, |i| i + 1);
+        let patch = doc.turn_reference(3..3 + end, "new", page).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("As {now}.\n"));
+    }
+    let mut doc = open("As on.\n");
+    let patch = doc.insert_page_reference(5, "new").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "As on #ref(<new>, form: \"page\").\n");
+    let patch = doc.ready_references("page").unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(
+        doc.source().contains("numbering: \"1\""),
+        "{}",
+        doc.source()
+    );
+    assert!(doc.ready_references("page").is_none());
+}
+
+#[test]
 fn a_citation_takes_a_page_changes_it_and_loses_it() {
     for (was, words, now) in [
         ("@old", "p. 14", "@new[p. 14]"),

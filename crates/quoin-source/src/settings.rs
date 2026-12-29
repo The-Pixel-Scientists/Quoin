@@ -665,6 +665,7 @@ impl Document {
                 Some(_) => return None,
             },
             "item" => return self.ready_items(),
+            "page" => return self.ready_pages(),
             _ => return None,
         };
         Some(self.rule_patch(&rules, line.to_string()))

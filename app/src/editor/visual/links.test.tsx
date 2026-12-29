@@ -243,6 +243,22 @@ describe('the dialogs that change them', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'pointReference', from: 5, to: 13, label: 'intro' }]));
   });
 
+  it('turns one that says the page into one that says what is there, and back (#533)', async () => {
+    const change = { from: 5, to: 13, now: 'fig:dot', page: true };
+    const { edits, onClose, user } = setup('reference', change);
+    const says = screen.getByRole('combobox', { name: /What it says/ });
+    expect(says).toHaveProperty('value', 'page');
+    await user.click(screen.getByRole('button', { name: 'Save cross-reference' }));
+    expect(edits).toEqual([]);
+    expect(onClose).toHaveBeenCalled();
+    await user.click(screen.getByRole('radio', { name: /Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'Save cross-reference' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'pointReference', from: 5, to: 13, label: 'intro' }]));
+    await user.selectOptions(says, 'number');
+    await user.click(screen.getByRole('button', { name: 'Save cross-reference' }));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'pointReference', from: 5, to: 13, label: 'intro', page: false }));
+  });
+
   it('does not move a reference to another file on its own', () => {
     setup('reference', { from: 5, to: 13, now: 'elsewhere' });
     expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true);

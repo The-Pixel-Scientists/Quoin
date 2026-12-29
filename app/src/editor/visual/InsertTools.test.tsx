@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -119,6 +119,20 @@ describe('the insert dialogs (issue #19)', () => {
       return words;
     };
     expect([10, 40, 99].map(chosenAt)).toEqual(['Heading 1 Boats', 'Table 1 Boats by harbour', 'Table 2 Far']);
+  });
+
+  it('says the page instead when asked to, and warns that pages get numbers (#533)', async () => {
+    const { edits, user } = setup('reference', { from: 40, to: 40, block: 2 });
+    await user.type(screen.getByRole('searchbox', { name: 'Find' }), 'dot');
+    expect(screen.queryByText(/no numbers yet/)).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: /What it says/ }), 'page');
+    expect(screen.queryByText(/no numbers yet/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'fig:dot', page: true }]));
+    cleanup();
+    render(<InsertDialogs asking="reference" at={{ from: 1, to: 1, block: 1 }} targets={[{ name: 'a', kind: 'heading', text: 'A', range: { start: 1, end: 5 } }]} numbered={false} apply={async () => null} onClose={() => {}} />);
+    fireEvent.change(screen.getByRole('combobox', { name: /What it says/ }), { target: { value: 'page' } });
+    expect(screen.getByText(/no numbers yet/)).toBeTruthy();
   });
 
   it('points at what has no name yet, and gives it one', async () => {

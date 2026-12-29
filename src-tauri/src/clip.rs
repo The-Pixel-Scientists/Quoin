@@ -70,6 +70,8 @@ pub enum CiteForm {
     Year,
     /// The authors as part of the sentence.
     Prose,
+    /// The page that what a cross-reference points at is on (#533).
+    Page,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -437,17 +439,26 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             words,
             form,
             ..
-        } if form.is_some() || words.is_some() => Inline::Cite {
-            key: reference.clone(),
-            how: match form {
-                Some(CiteForm::Year) => Cited::Year,
-                Some(CiteForm::Prose) => Cited::Prose,
-                None => Cited::Plain,
-            },
-            detail: words.iter().cloned().map(Inline::Text).collect(),
-        },
-        Run::Reference { reference, .. } => {
-            Inline::Reference(reference.clone(), quoin_import::model::Reference::Full)
+        } if words.is_some() || matches!(form, Some(CiteForm::Year | CiteForm::Prose)) => {
+            Inline::Cite {
+                key: reference.clone(),
+                how: match form {
+                    Some(CiteForm::Year) => Cited::Year,
+                    Some(CiteForm::Prose) => Cited::Prose,
+                    Some(CiteForm::Page) | None => Cited::Plain,
+                },
+                detail: words.iter().cloned().map(Inline::Text).collect(),
+            }
+        }
+        Run::Reference {
+            reference, form, ..
+        } => {
+            use quoin_import::model::Reference;
+            let says = match form {
+                Some(CiteForm::Page) => Reference::Page,
+                _ => Reference::Full,
+            };
+            Inline::Reference(reference.clone(), says)
         }
         Run::Math { math } if !quoin_source::is_plain_equation(math) => Inline::Text(math.clone()),
         Run::Math { math } => {

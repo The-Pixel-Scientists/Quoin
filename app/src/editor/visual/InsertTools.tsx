@@ -37,6 +37,8 @@ export interface Changing {
   now: string | null;
   /** The page or other words after a citation. */
   words?: string;
+  /** A cross-reference that says the page (issue #533). */
+  page?: boolean;
   /** An address with no words of its own, which goes whole. */
   bare?: boolean;
 }
@@ -45,7 +47,7 @@ const KIND_WORD: Record<RefTarget['kind'], string> = { heading: 'Heading', figur
 const PREFIX: Record<RefTarget['kind'], string> = { heading: '', figure: 'fig:', table: 'tab:', equation: 'eq:', item: 'item:', other: '' };
 
 /** A name made from some words: `Getting started` becomes `getting-started`. */
-export function suggestName(kind: RefTarget['kind'], text: string, taken: string[]): string {
+export function suggestName(kind: RefTarget['kind'], text: string, taken: readonly string[]): string {
   const slug =
     text
       .normalize('NFKD')
@@ -84,13 +86,15 @@ interface Props {
   file?: string | null;
   /** What its equations look like. */
   equations?: Equations;
+  /** Whether the pages have numbers. */
+  numbered?: boolean;
   /** Sends the edit; answers why it was refused, or null. A reference may be to something that takes its label as its name first. */
   apply: (edit: Edit, names?: Unnamed) => Promise<string | null>;
   onClose: () => void;
 }
 
 /** The dialog for whatever is being asked for. */
-export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOTHING_BESIDE, expert = false, files = [], file = null, equations = NO_EQUATIONS, apply, onClose }: Props) {
+export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOTHING_BESIDE, expert = false, files = [], file = null, equations = NO_EQUATIONS, numbered = true, apply, onClose }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [asking, at]);
   const send = async (edit: Edit, names?: Unnamed) => {
@@ -102,7 +106,7 @@ export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOT
   return (
     <>
       <FootnoteDialog open={asking === 'footnote'} {...common} />
-      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} beside={beside} expert={expert} files={files} file={file} equations={equations} {...common} />
+      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} beside={beside} expert={expert} files={files} file={file} equations={equations} numbered={numbered} {...common} />
       <LinkDialog open={asking === 'link'} {...common} />
       <NameDialog open={asking === 'name'} taken={targets.map((t) => t.name)} {...common} />
     </>
@@ -206,13 +210,15 @@ function Equation({ drawn, source }: { drawn: EquationDrawing; source: string })
   return <span ref={place} role="img" aria-label={source} className="min-w-0 flex-1 overflow-hidden py-1 [&>svg]:inline-block [&>svg]:overflow-visible" />;
 }
 
-function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, file, equations, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; beside: Beside; expert: boolean; files: readonly string[]; file: string | null; equations: Equations }) {
+function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, file, equations, numbered, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; beside: Beside; expert: boolean; files: readonly string[]; file: string | null; equations: Equations; numbered: boolean }) {
   const change = at?.change ?? null;
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
+  const [page, setPage] = useState(false);
   useEffect(() => {
     setFilter('');
     setChosen((open && change?.now) || null);
+    setPage((open && change?.page) || false);
   }, [open, change]);
   const points = useMemo(() => {
     const said = (f: string | null | undefined, kind: RefTarget['kind'], nth: number | undefined): string => {
@@ -250,16 +256,17 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
     if (!pick || !at) return;
     const taken = targets.map((t) => t.name);
     const label = pick.name ?? suggestName(pick.kind, pick.text, taken);
-    if (!change) return void send({ op: 'insertReference', at: at.to, label }, pick.unnamed);
-    if (label === change.now) onClose();
-    else void send({ op: 'pointReference', from: change.from, to: change.to, label }, pick.unnamed);
+    if (!change) return void send({ op: 'insertReference', at: at.to, label, ...(page ? { page } : {}) }, pick.unnamed);
+    const turned = page !== (change.page ?? false);
+    if (label === change.now && !turned) onClose();
+    else void send({ op: 'pointReference', from: change.from, to: change.to, label, ...(turned ? { page } : {}) }, pick.unnamed);
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the cross-reference' : 'Add a cross-reference'}
-      description="Point at a heading, figure, table, equation or numbered item. The page shows its number, or a heading’s own words when it has none, and follows any change."
+      description="Point at a heading, figure, table, equation or numbered item. What it says follows any change."
       wide
       actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
@@ -300,6 +307,14 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
               </label>
             ))}
           </fieldset>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+            What it says
+            <select value={page ? 'page' : 'number'} onChange={(e) => setPage(e.target.value === 'page')} className={field}>
+              <option value="number">Its number, or a heading’s words when it has none</option>
+              <option value="page">Its page, such as “page 12”</option>
+            </select>
+            {page && !numbered && <span className="font-normal text-muted">The pages have no numbers yet, so they get them at the foot too.</span>}
+          </label>
         </>
       )}
       <Refused why={refused} />

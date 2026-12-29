@@ -50,7 +50,15 @@ same.
 - **Each on a page of its own** fills a page with each, edge to edge, and turns the page
   where the PDF's is on its side. Your page numbers go on counting, but do not show on
   them. In Word and LaTeX each has a page inside the margins, as there it is a picture.
-- **In the text, as pictures** puts one under another among the words.
+- **In the text, as pictures** puts one under another among the words. A heading above
+  them and your page numbers show as usual.
+- **List them in the table of contents** gives pages of their own a line there, with the
+  page they start on, though no heading shows on them. The PDF's bookmarks have it too.
+  It starts ticked where the document has a table of contents.
+
+For a set of board papers, write the agenda, add a table of contents, then add each paper
+with its name, such as `Paper 2: Budget`, in **What it is**. An item of the agenda can say
+the page of its paper with a [cross-reference](long-documents.md#cross-references).
 
 The writing shows them small, up to the first 12. Click them to choose other pages or to
 take them out.

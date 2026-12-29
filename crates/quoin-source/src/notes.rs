@@ -82,6 +82,12 @@ pub(crate) fn reference(label: &str, words: &str, before: &str, after: &str) -> 
     format!("#ref(<{label}>{words}){end}")
 }
 
+/// A reference to the page that `label` is on, written before `after`.
+pub(crate) fn page_reference(label: &str, after: &str) -> String {
+    let end = if joins_call(after) { ";" } else { "" };
+    format!("#ref(<{label}>, form: \"page\"){end}")
+}
+
 /// Calls that only dress the words they hold: an empty one is nothing.
 const DRESS: &[&str] = &[
     "link",
@@ -287,6 +293,30 @@ impl Document {
             Some(n) if crate::reading::same_reading(&n.words, words) => Ok(patch),
             _ => Err(EditError::BreaksSyntax.into()),
         }
+    }
+
+    /// Patch to have the reference at `reference` say the page that `label`
+    /// is on, or with `page` false what it is, whatever it says now.
+    pub fn turn_reference(
+        &self,
+        reference: Range<usize>,
+        label: &str,
+        page: bool,
+    ) -> Result<Patch, EditError> {
+        // It has to be one, and `label` a name.
+        self.point_reference(reference.clone(), label, None)?;
+        let s = self.source();
+        let mut range = reference;
+        // What ends the call would be a semicolon after a sign.
+        if s[range.clone()].starts_with('#') && s[range.end..].starts_with(';') {
+            range.end += 1;
+        }
+        let (before, after) = (&s[..range.start], &s[range.end..]);
+        let text = match page {
+            true => page_reference(label, after),
+            false => crate::notes::reference(label, "", before, after),
+        };
+        Ok(Patch { range, text })
     }
 
     /// Patch to send the link at `link`, a call or a bare address, to `url`.

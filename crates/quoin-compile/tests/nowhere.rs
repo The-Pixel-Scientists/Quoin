@@ -131,6 +131,18 @@ fn what_has_no_number_to_say_is_pointed_at_in_vain_too() {
     doc.set_source("main.typ", &twice).unwrap();
     assert!(pages(&mut doc).1[0].message.contains("more than one thing"));
 
+    // The page of something, until the pages have numbers.
+    let page = "= Head <h>\n\nSee #ref(<h>, form: \"page\").\n";
+    doc.set_source("main.typ", page).unwrap();
+    let (words, said) = pages(&mut doc);
+    assert!(words.contains("See ??."), "{words}");
+    assert!(said[0].message.contains("pages have no numbers"));
+    let numbered = format!("#set page(numbering: \"1\")\n\n{page}");
+    doc.set_source("main.typ", &numbered).unwrap();
+    let (words, said) = pages(&mut doc);
+    assert!(words.contains("page\u{a0}1"), "{words}");
+    assert_eq!(said, []);
+
     // One without a number, until a rule says what is said of it.
     let bare = "= Head <h>\n\nSee @h.\n";
     doc.set_source("main.typ", bare).unwrap();

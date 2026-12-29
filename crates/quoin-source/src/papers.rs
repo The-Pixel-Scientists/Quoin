@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-use crate::{BlockKind, Document, EditError, Patch, string_literal};
+use crate::notes::is_label;
+use crate::{BlockKind, Document, EditError, Patch, escape_text, string_literal};
 
 /// The most pages that go in at once.
 pub const MOST_PAPERS: usize = 300;
@@ -26,7 +27,17 @@ pub struct Papers {
     pub said: String,
     /// Each fills a page of its own, or else they stand in the text.
     pub own: bool,
+    /// The name of a heading over the first, where they are in the table of
+    /// contents (issue #533). Nothing shows of it on the page.
+    #[serde(default)]
+    pub name: Option<String>,
 }
+
+/// What is written before the words of that heading, and after its name.
+const LISTED: (&str, &str) = (
+    "{\n    if i == 0 [\n      #show heading: none\n      = ",
+    ">\n    ]\n    image(",
+);
 
 /// `pages` as Typst counts through them.
 fn list(pages: &[usize]) -> String {
@@ -53,15 +64,22 @@ pub fn papers_markup(papers: &Papers) -> Option<String> {
         wide,
         said,
         own,
+        name,
     } = papers;
     if !(1..=MOST_PAPERS).contains(&pages.len()) || pages.contains(&0) || path.is_empty() {
         return None;
     }
+    if name.as_deref().is_some_and(|name| !is_label(name)) {
+        return None;
+    }
     let path = string_literal(&format!("/{}", path.trim_start_matches('/')));
     let words = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    // What they are is said before the word for a page.
+    let title = words.rsplit_once(',').map_or(&*words, |(what, _)| what);
+    let title = escape_text(title, Some(' '), Some(' '));
     let said = string_literal(&match said.ends_with(' ') && !words.is_empty() {
-        true => words + " ",
-        false => words,
+        true => words.clone() + " ",
+        false => words.clone(),
     });
     let pages_in = list(pages);
     let mut wide: Vec<usize> = wide.iter().copied().filter(|p| pages.contains(p)).collect();
@@ -73,16 +91,35 @@ pub fn papers_markup(papers: &Papers) -> Option<String> {
         _ => format!("n in {}", list(&wide)),
     };
     let alt = format!("alt: {said} + str(n)");
-    Some(match own {
-        true => format!(
-            "#for n in {pages_in} {{\n  page(margin: 0pt, columns: 1, flipped: {flipped}, header: none, footer: none, image({path}, page: n, width: 100%, height: 100%, fit: \"contain\", {alt}))\n}}"
-        ),
-        false => format!("#for n in {pages_in} {{\n  image({path}, page: n, {alt})\n}}"),
+    let page =
+        format!("page(margin: 0pt, columns: 1, flipped: {flipped}, header: none, footer: none, ");
+    let filling = format!("{path}, page: n, width: 100%, height: 100%, fit: \"contain\", {alt})");
+    let listed = name.as_ref().filter(|_| *own && !title.is_empty());
+    Some(match (own, listed) {
+        (true, Some(name)) => {
+            let (before, after) = LISTED;
+            format!(
+                "#for (i, n) in {pages_in}.enumerate() {{\n  {page}{before}{title} <{name}{after}{filling}\n  }})\n}}"
+            )
+        }
+        (true, None) => format!("#for n in {pages_in} {{\n  {page}image({filling})\n}}"),
+        (false, _) => format!("#for n in {pages_in} {{\n  image({path}, page: n, {alt})\n}}"),
     })
 }
 
 /// Whether `source` is what [`papers_markup`] writes, for some pages.
 fn is_papers(source: &str) -> bool {
+    if let Some(rest) = source.strip_prefix("#for (i, n) in ") {
+        let (before, after) = LISTED;
+        return rest
+            .split_once(".enumerate() {\n  page(margin: 0pt, columns: 1, ")
+            .and_then(|(_, rest)| rest.split_once(before)?.1.split_once(after))
+            .is_some_and(|(heading, image)| {
+                heading.lines().count() == 1
+                    && image.ends_with("\" + str(n))\n  })\n}")
+                    && image.lines().count() == 3
+            });
+    }
     let Some((_, body)) = source
         .strip_prefix("#for n in ")
         .and_then(|rest| rest.split_once(" {\n  "))
@@ -145,6 +182,7 @@ mod tests {
             wide: Vec::new(),
             said: "The \"budget\",  page ".into(),
             own,
+            name: None,
         }
     }
 
@@ -189,6 +227,37 @@ mod tests {
         assert_eq!(side(&[1, 2], &[2, 1]), "true");
         assert_eq!(side(&[1, 2, 3], &[3, 7]), "n in (3,)");
         assert_eq!(side(&[5, 1, 2], &[5, 1]), "n in (1, 5)");
+    }
+
+    #[test]
+    fn they_can_be_in_the_table_of_contents() {
+        let named = |name: &str, own| Papers {
+            name: Some(name.into()),
+            ..papers(&[1, 2, 3], own)
+        };
+        let markup = papers_markup(&named("budget", true)).unwrap();
+        assert_eq!(
+            markup,
+            "#for (i, n) in range(1, 4).enumerate() {\n  page(margin: 0pt, columns: 1, flipped: false, header: none, footer: none, {\n    if i == 0 [\n      #show heading: none\n      = The \"budget\" <budget>\n    ]\n    image(\"/assets/budget.pdf\", page: n, width: 100%, height: 100%, fit: \"contain\", alt: \"The \\\"budget\\\", page \" + str(n))\n  })\n}"
+        );
+        assert!(is_papers(&markup));
+        assert!(!is_papers(
+            &markup.replace("none\n      =", "none\n\n      More.\n      =")
+        ));
+        let doc = Document::open(format!("= One\n\n{markup}\n"), Config::default());
+        let locked = |b: &crate::Block| b.kind == BlockKind::Locked;
+        let block = doc.blocks().iter().position(locked).unwrap();
+        assert!(doc.has_papers(block) && doc.papers_on_pages(block));
+        let names: Vec<_> = doc
+            .targets()
+            .into_iter()
+            .map(|t| (t.kind, t.text))
+            .collect();
+        assert_eq!(names, [("heading", "The \"budget\"".to_string())]);
+        // Those in the text go under a heading that shows.
+        let there = papers_markup(&named("budget", false));
+        assert_eq!(there, papers_markup(&papers(&[1, 2, 3], false)));
+        assert!(papers_markup(&named("a b", true)).is_none());
     }
 
     #[test]

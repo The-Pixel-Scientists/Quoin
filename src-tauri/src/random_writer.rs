@@ -42,10 +42,10 @@ const PROMPTS: &[&str] = &[
 
 /// Paragraphs with a style (#435).
 const STYLED: &[&str] = &[
-    "#let note(body) = block(body)\n\nOne *two*.\n\n#note[Three _four_ five.]\n\n#note[Six.]\n\nSeven.\n",
-    "#let note(body) = block(body)\n\nOne.\n\n#note[\n\n== Two *b*\n\nThree.\n\n- Four\n  - Five\n\n#note[Six.]\n\n]\n\nSeven.\n\n#note[\n\n+ Eight\n\n]\n",
-    "#let note(body) = block(body)\n\n#note[\n\nOne.\n\n#table(columns: 2, [a], [b])\n\n]\n\n= Two\n\n#note[\nThree.\n]\n",
-    "#let note(body) = block(body)\n\n#note[One.]\n\n= Head\n\n#note[Two *three*]\n\n- Four\n- Five\n\n#note[Six \\ seven.]\n",
+    "#let note(body) = block(body)\n#let said(body) = block(body)\n\nOne *two*.\n\n#note[Three _four_ five.]\n\n#note[Six.]\n\nSeven.\n",
+    "#let note(body) = block(body)\n#let said(body) = block(body)\n\nOne.\n\n#note[\n\n== Two *b*\n\nThree.\n\n- Four\n  - Five\n\n#note[Six.]\n\n]\n\nSeven.\n\n#note[\n\n+ Eight\n\n]\n",
+    "#let note(body) = block(body)\n#let said(body) = block(body)\n\n#note[\n\nOne.\n\n#table(columns: 2, [a], [b])\n\n]\n\n= Two\n\n#note[\nThree.\n]\n",
+    "#let note(body) = block(body)\n#let said(body) = block(body)\n\n#note[One.]\n\n= Head\n\n#note[Two *three*]\n\n- Four\n- Five\n\n#note[Six \\ seven.]\n",
 ];
 
 const TYPED: &[&str] = &[
@@ -669,6 +669,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
                     wide: vec![2],
                     said: "7 \"8\" ".into(),
                     own: dice.upto(2) == 0,
+                    name: (dice.upto(2) == 0).then(|| "p1".into()),
                 },
             }];
             keeps = true;

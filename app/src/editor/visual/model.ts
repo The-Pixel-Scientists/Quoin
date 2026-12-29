@@ -359,6 +359,9 @@ export interface Running {
   chapter?: boolean;
 }
 
+/** Whether the pages have numbers, or a template or Typst written by hand sees to that. */
+export const hasNumbers = (running: Running | undefined) => !running || running.numbers !== undefined || running.look !== undefined || running.footerByHand;
+
 /** The numbers that the pages print for one file (issue #325). */
 export interface Printed {
   /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. */
@@ -440,7 +443,7 @@ export type Edit =
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
-  | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
+  | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' | 'page' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
   /** Makes real headings, lists and so on of those chosen from the `of` that were made by hand (issue #528). */
@@ -524,8 +527,8 @@ export type Edit =
   /** Several pictures in rows of `across` (issue #514). */
   | { op: 'insertPictures'; at: number; pictures: { path: string; alt: string }[]; across: number }
   /** A month as a table: `count` days, after `before` empty cells (issue #513). */
-  | { op: 'insertPapers'; at: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean }
-  | { op: 'setPapers'; block: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean }
+  | { op: 'insertPapers'; at: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean; name: string | null }
+  | { op: 'setPapers'; block: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean; name: string | null }
   | { op: 'insertMonth'; at: number; title: string; days: string[]; before: number; count: number }
   | { op: 'insertBlanks'; at: number; lines: number }
   /** An empty box to draw or write in, `high` centimetres high (issue #483). */
@@ -565,10 +568,10 @@ export type Edit =
   | { op: 'changeCode'; from: number; to: number; text: string; language?: string | null; lines: boolean }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' | 'item'; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' | 'item' | 'page'; /** Says the page that is on, not what it is (issue #533). */ page?: boolean; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
   | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' | 'item'; names?: number; namesAt?: number }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' | 'item' | 'page'; /** Left out, it goes on saying the page, or what is there. */ page?: boolean; names?: number; namesAt?: number }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
   | { op: 'putBeside'; block: number }
@@ -786,7 +789,7 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
   if (kind === 'footnote') return { 'data-words': note ?? undefined };
   if (kind === 'entry') return { 'data-entry': note ?? undefined };
   if (kind === 'cite') return { 'data-target': target ?? undefined, 'data-words': words ?? undefined, 'data-form': note ?? undefined };
-  return kind === 'ref' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
+  return kind === 'ref' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined, 'data-form': note ?? undefined } : {};
 }
 
 /** The code a chip stands for, or null for another. The Typst that makes a cell has no language, not even an empty one. */
@@ -1318,13 +1321,15 @@ function isGap(i: Inline, dots: boolean): boolean {
 }
 
 /** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
-function referenceChip(target: string, written: string, words: string | undefined, ctx?: ChipContext) {
+function referenceChip(target: string, written: string, words: string | undefined, ctx?: ChipContext, page = false) {
   const t = ctx?.targets.get(target);
   const c = t ? undefined : ctx?.citations.get(target);
   if (c) return citationChip(target, c, words);
-  if (!t) return { label: `@${target}`, kind: 'ref', target, title: `A cross-reference to ${target}. Nothing in the document has that name. Click to change it.` };
+  if (!t) return { label: `@${target}`, kind: 'ref', target, ...(page ? { note: 'page' } : {}), title: `A cross-reference to ${target}. Nothing in the document has that name. Click to change it.` };
   const what = WHAT[t.kind];
-  return { label: ctx?.printed.references.get(written) || t.text || target, kind: 'ref', target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : target}. Its number follows the page. Click to change it.` };
+  const it = `${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : target}`;
+  if (page) return { label: ctx?.printed.references.get(written) || `page of ${t.text || target}`, kind: 'ref', target, note: 'page', title: `The page of ${it}. It follows any change. Click to change it.` };
+  return { label: ctx?.printed.references.get(written) || t.text || target, kind: 'ref', target, title: `A cross-reference to ${it}. Its number follows the page. Click to change it.` };
 }
 
 /** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it; `words` are those after a citation. */
@@ -1376,7 +1381,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       if (i.name === 'ref' && key) {
         const page = i.args?.some((a) => a.type === 'value' && a.name === 'form' && stringValue(a.source) === 'page');
         const own = after && !(after.type === 'value' && after.source.trim() === 'auto');
-        return referenceChip(key, page ? `${key}(page)` : own ? `${key}[${words}]` : key, words, ctx);
+        return referenceChip(key, page ? `${key}(page)` : own ? `${key}[${words}]` : key, words, ctx, page);
       }
       const form = i.args?.find((a) => a.name === 'form');
       if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words, form?.type === 'value' ? stringValue(form.source) : null);
@@ -2432,13 +2437,15 @@ export interface Papers {
   said: string;
   /** Each fills a page of its own, or else they stand in the text. */
   own: boolean;
+  /** What a cross-reference to them names, where they are in the table of contents (issue #533). */
+  listed: string | null;
 }
 
 /** How many of its pages are drawn small in the writing. */
 export const MOST_DRAWN = 12;
 
 /** Pages of a PDF, as the shell writes them. */
-const PAPERS = /^#for n in (?:range\((\d{1,5}), (\d{1,5})\)|\(([\d, ]+)\)) \{\n {2}(page\(margin: 0pt, columns: 1, flipped: [^"]*, header: none, footer: none, )?image\(("(?:[^"\\]|\\.)*"), page: n, (?:width: 100%, height: 100%, fit: "contain", )?alt: ("(?:[^"\\]|\\.)*") \+ str\(n\)\)\)?\n\}$/;
+const PAPERS = /^#for (?:n|\(i, n\)) in (?:range\((\d{1,5}), (\d{1,5})\)|\(([\d, ]+)\))(?:\.enumerate\(\))? \{\n {2}(page\(margin: 0pt, columns: 1, flipped: [^"]*, header: none, footer: none, )?(?:\{\n {4}if i == 0 \[\n {6}#show heading: none\n {6}= .+ <([^<>\s]+)>\n {4}\]\n {4})?image\(("(?:[^"\\]|\\.)*"), page: n, (?:width: 100%, height: 100%, fit: "contain", )?alt: ("(?:[^"\\]|\\.)*") \+ str\(n\)\)(?:\n {2}\}\)|\))?\n\}$/;
 
 /** The pages of a PDF that `source` puts in, or null when it is anything else. */
 export function papersOf(source: string): Papers | null {
@@ -2446,8 +2453,8 @@ export function papersOf(source: string): Papers | null {
   if (!m) return null;
   const [first, end] = [Number(m[1]), Number(m[2])];
   const pages = m[3] === undefined ? Array.from({ length: Math.max(0, Math.min(end - first, 1000)) }, (_, i) => first + i) : m[3].split(',').filter((n) => n.trim() !== '').map(Number);
-  const [path, said] = [stringValue(m[5]!), stringValue(m[6]!)];
-  return path === null || said === null || pages.length === 0 ? null : { path, pages, said, own: m[4] !== undefined };
+  const [path, said] = [stringValue(m[6]!), stringValue(m[7]!)];
+  return path === null || said === null || pages.length === 0 ? null : { path, pages, said, own: m[4] !== undefined, listed: m[5] ?? null };
 }
 
 /** All of those in a view. */
@@ -2615,7 +2622,7 @@ const pagesInWords = (pages: readonly number[]) => (pages.length === 1 ? `page $
 function pieceDetail(p: Piece): string | null {
   if (p.name === 'line' || p.name === 'column') return null;
   if (p.name === 'space') return spaceIn(p.high);
-  if (p.name === 'papers') return `${whatIs(p.said)}, ${pagesInWords(p.pages)}${p.own ? `, ${p.pages.length > 1 ? 'each ' : ''}on a page of its own` : ''}`;
+  if (p.name === 'papers') return `${whatIs(p.said)}, ${pagesInWords(p.pages)}${p.own ? `, ${p.pages.length > 1 ? 'each ' : ''}on a page of its own` : ''}${p.listed === null ? '' : ', in the table of contents'}`;
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') {
     const to = p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
