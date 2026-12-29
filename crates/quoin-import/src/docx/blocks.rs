@@ -879,7 +879,7 @@ impl Word<'_> {
         let align = self.side(align, from_right, words);
         let mut paragraph = paragraph;
         if self.next_line
-            && matches!(align, None | Some(Align::Right))
+            && matches!(align, None | Some(Align::Right | Align::Centre))
             && let Block::Paragraph(runs) = &mut paragraph
         {
             let (last, before) = match out.as_mut_slice() {
@@ -888,8 +888,11 @@ impl Word<'_> {
                 _ => (None, None),
             };
             let room = matches!(before, Some(Piece::Block(Block::Space(_))));
-            let at_side = matches!(last, Some(Block::Aligned(..)));
-            if at_side == align.is_some()
+            let side = match last {
+                Some(Block::Aligned(side, _)) => Some(*side),
+                _ => None,
+            };
+            if side == align
                 && let Some(words) = goes_on(last, runs, room || self.depth > 3)
             {
                 words.push(Inline::LineBreak);

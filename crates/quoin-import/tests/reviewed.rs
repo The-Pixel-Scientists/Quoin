@@ -540,3 +540,103 @@ fn a_change_in_a_clause_comes_home() {
     assert_eq!(changed, text.replace("ten days", "twenty days"));
     assert_eq!(round(&text, |xml| xml), text);
 }
+
+/// `xml` with the `tag` that has `words` in it once more under itself, as
+/// `change` makes it.
+fn again(xml: &str, tag: &str, words: &str, change: impl Fn(String) -> String) -> String {
+    let at = xml.find(words).unwrap();
+    let open = [format!("<w:{tag}>"), format!("<w:{tag} ")];
+    let start = open.iter().filter_map(|o| xml[..at].rfind(o.as_str()));
+    let start = start.max().unwrap();
+    let close = format!("</w:{tag}>");
+    let end = at + xml[at..].find(&close).unwrap() + close.len();
+    let new = change(xml[start..end].to_owned());
+    format!("{}{new}{}", &xml[..end], &xml[end..])
+}
+
+#[test]
+fn new_bullets_paragraphs_and_rows_come_without_tracking() {
+    let theirs = with(&sent(MAIN, &[]), "word/document.xml", |xml| {
+        let xml = again(&xml, "p", "Mind the gap", |p| {
+            p.replace("the gap", "the *dog*")
+        });
+        let xml = again(&xml, "p", "Mind the *dog*", |p| p.replace("*dog*", "cat"));
+        let xml = again(&xml, "p", "Nobody swims", |p| {
+            p.replace("Nobody swims there now.", "The harbour master has a list.")
+        });
+        // Two rows, of which one has a cell that reads like the one over it.
+        let xml = again(&xml, "tr", "Boats", |r| r.replace("Boats", "Buoys"));
+        again(&xml, "tr", "Buoys", |r| {
+            r.replace("Buoys", "Cranes").replace("Ten", "Two #1")
+        })
+    });
+    let found = back(MAIN, &theirs);
+    assert_eq!(
+        lines(&found),
+        [
+            ": -- +\nMind the *dog*\nMind the cat+",
+            ": -- +\nThe harbour master has a list.+",
+            ": -- +Buoys | Ten\nCranes | Two #1+",
+        ]
+    );
+    assert!(found.changes.iter().all(|c| c.why.is_none()), "{found:#?}");
+    assert!(found.changes[2].row && !found.changes[0].row);
+    let new = taken(MAIN, &found);
+    let want = MAIN
+        .replace(
+            "- Mind the gap\n",
+            "- Mind the gap\n- Mind the \\*dog\\*\n- Mind the cat\n",
+        )
+        .replace(
+            "there now.\n",
+            "there now.\n\nThe harbour master has a list.\n",
+        );
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let table =
+        "table(columns: 2, [Boats], [Ten], [Buoys], [Ten], [Cranes], [Two \\#1], [Nets], [Forty])";
+    assert_eq!(
+        words(&new),
+        words(&want).replace("table(columns: 2, [Boats], [Ten], [Nets], [Forty])", table)
+    );
+    // With them made there is nothing new.
+    assert_eq!(lines(&back(&new, &theirs)), Vec::<String>::new());
+}
+
+#[test]
+fn a_new_first_row_that_word_kept_track_of_can_be_taken() {
+    let theirs = with(&sent(MAIN, &[]), "word/document.xml", |xml| {
+        // Under the first, and that goes under it.
+        let row = |r: String| {
+            let r = r.replacen(
+                "<w:tr>",
+                &format!("<w:tr><w:trPr><w:ins {ADA}/></w:trPr>"),
+                1,
+            );
+            let r = swap(&r, "Boats", &added("Sails"));
+            swap(&r, "Ten", &added("Six"))
+        };
+        again(&xml, "tr", "Boats", row)
+    });
+    let found = back(MAIN, &theirs);
+    assert_eq!(lines(&found), ["Ada: -- +Sails | Six+"]);
+    let new = taken(MAIN, &found);
+    assert!(new.contains("[Ten], [Sails], [Six], [Nets]"), "{new}");
+    let again = back(&new, &theirs);
+    assert_eq!((lines(&again), again.had), (vec![], 1));
+}
+
+#[test]
+fn words_that_look_different_are_told_of() {
+    let bold = |xml: String| {
+        let run = "<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">";
+        swap(
+            &xml,
+            "swims there",
+            &format!("{run}swims there</w:t></w:r>"),
+        )
+    };
+    let found = home(MAIN, bold);
+    assert_eq!(found.looks, ["swims there"]);
+    assert_eq!(lines(&found), Vec::<String>::new());
+    assert!(home(MAIN, |xml| xml).looks.is_empty());
+}

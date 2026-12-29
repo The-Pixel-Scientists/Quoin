@@ -253,6 +253,8 @@ export interface EquationDrawing {
   height: number;
   /** How far it goes below the line it stands on. */
   below: number;
+  /** The same as MathML, for a copy of it. */
+  mathml?: string;
 }
 
 export interface DataDrawing {
@@ -357,6 +359,8 @@ export interface Running {
   markByHand?: boolean;
   /** A line round every page (issue #428). */
   frame?: 'thin' | 'thick' | 'double';
+  /** The colour of that line, such as #1f3a5f. Black without. */
+  frameColour?: string;
   /** The picture behind their words, such as a letterhead (issue #471). */
   behind?: Behind;
   /** Something else is behind the words of the pages. */
@@ -458,7 +462,7 @@ export type Edit =
   | { op: 'longTables' }
   /** Makes real headings, lists and so on of those chosen from the `of` that were made by hand (issue #528). */
   | { op: 'makeReal'; chosen: number[]; of: number }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; behind: Behind | null; bareFirst: boolean; chapter: boolean; beside: boolean }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; frameColour?: string; behind: Behind | null; bareFirst: boolean; chapter: boolean; beside: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
@@ -1409,7 +1413,12 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const said = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
         return { label: said || 'heading', kind: 'call', title: 'A heading written as Typst. Click to change it, or to write in it here.' };
       }
-      if (i.name === 'bibliography') return { label: CALL_NAMES[i.name]!, kind: 'call', title: 'The sources, as the pages list them. Choose Citation to cite one or to change the style. Click to edit this in Typst.' };
+      if (i.name === 'bibliography') {
+        const own = i.args?.find((a) => a.name === 'title');
+        const name = own?.type === 'content' ? wordsOf(own.inlines) : own?.type === 'value' ? stringValue(own.source) : null;
+        // One under a heading of the document's own has no name.
+        return { label: name || CALL_NAMES[i.name]!, ...(own?.type === 'value' && own.source.trim() === 'none' ? { note: 'none' } : {}), kind: 'call', title: 'The sources, as the pages list them. Choose Citation to cite one or to change the style. Click to edit this in Typst.' };
+      }
       return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call', title: BY_ITSELF };
     case 'item':
     case 'comment':

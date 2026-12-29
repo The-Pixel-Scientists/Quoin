@@ -1443,6 +1443,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       },
     };
   }, [shown, say, openSlot, backend, takeBack]);
+  /** The pictures in what was copied from Word or a web page (issue #555). */
+  const onPastedFiles = useCallback(
+    async (files: File[]) => {
+      const paths: (string | null)[] = [];
+      for (const f of files) paths.push((await backend.addDropped?.('picture', f).catch(() => null)) ?? null);
+      return { paths, done: () => new Set(paths).forEach(takeBack) };
+    },
+    [backend, takeBack],
+  );
   /** Files dropped on the window go in one after another, each after the dialog of the one before (#187). */
   const taking = useRef<Promise<void>>(Promise.resolve());
   const takeFiles = useCallback<TakeFiles>(
@@ -2712,7 +2721,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} indentedAll={allIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} ruled={(shown.view.settings?.ruled ?? rest?.main?.settings?.ruled) === true} captionsAbove={(shown.view.settings?.captionsAbove ?? rest?.main?.settings?.captionsAbove) === true} light={shown.view.settings?.light === true || rest?.main?.settings?.light === true} headingSides={headingSides} swaps={prefs.swaps} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} onCode={setCodeAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} indentedAll={allIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} ruled={(shown.view.settings?.ruled ?? rest?.main?.settings?.ruled) === true} captionsAbove={(shown.view.settings?.captionsAbove ?? rest?.main?.settings?.captionsAbove) === true} light={shown.view.settings?.light === true || rest?.main?.settings?.light === true} headingSides={headingSides} swaps={prefs.swaps} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} onCode={setCodeAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} onPastedFiles={onPastedFiles} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
@@ -2916,6 +2925,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   {sources !== null && (
                     <button type="button" onClick={() => void listSources(sources)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
                       Put the list back
+                    </button>
+                  )}
+                  {d.fix === 'aptos' && backend.openAptos && (
+                    <button type="button" onClick={() => void backend.openAptos!().catch((e: unknown) => say(`The page could not be opened: ${e instanceof Error ? e.message : String(e)}`, 'danger'))} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                      Get Aptos from Microsoft
                     </button>
                   )}
                   {d.fix === 'longTables' && (

@@ -12,7 +12,10 @@
 import { DOMSerializer } from 'prosemirror-model';
 import type { DOMOutputSpec, Fragment, Mark, Node as PMNode, Slice } from 'prosemirror-model';
 
+import { isDark } from '../../template/look.ts';
 import { chipText, schema } from './model.ts';
+import type { ContentsLine, EquationDrawing } from './model.ts';
+import type { Drawn } from './svgPictures.ts';
 
 /** The blocks that what was copied is in, as Typst, and which part of them it is. */
 export interface HeldCopy {
@@ -41,12 +44,37 @@ export const heldCopy = (id: string | null): HeldCopy | null => (last && last.id
 /** Dropped again before it goes on the clipboard. */
 const GONE: DOMOutputSpec = ['span', { class: 'q-gone' }];
 
+const MATHML = 'http://www.w3.org/1998/Math/MathML';
+
+/** An equation as MathML, which Word makes one of its own of (issue #560). Nothing but maths comes out of `written`. */
+function mathOf(written: string | undefined, ownLine: boolean): HTMLElement | null {
+  const math = written ? new DOMParser().parseFromString(written, 'text/html').querySelector('math') : null;
+  if (!math) return null;
+  for (const el of [math, ...math.querySelectorAll('*')]) {
+    if (el.namespaceURI !== MATHML) return null;
+    for (const { name } of [...el.attributes]) if (/^(on|href|src|style$)/i.test(name)) el.removeAttribute(name);
+  }
+  math.setAttribute('xmlns', MATHML);
+  math.setAttribute('display', ownLine ? 'block' : 'inline');
+  return document.importNode(math, true) as Element as HTMLElement;
+}
+
+/**
+ * The sources that a list of them has on the pages, under its name. A citation
+ * is copied as "(Lee 2020)", so a number beside each source says nothing.
+ */
+function sourcesOf(node: PMNode): DOMOutputSpec {
+  const lines = JSON.parse(node.attrs['lines'] as string) as ContentsLine[];
+  return ['div', { class: 'q-chip q-apart', contenteditable: 'false' }, ...(node.attrs['note'] === 'none' ? [] : [['h1', node.attrs['label'] as string]]), ...lines.map((l): DOMOutputSpec => ['p', l.words])];
+}
+
 const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
-  table: () => ['table', ['tbody', 0]],
+  table: (node) => ['table', { 'data-lines': node.attrs['lines'] as string }, ['tbody', 0]],
   row: () => ['tr', 0],
   cell: (node) => {
-    const { header, span, deep, side } = node.attrs as { header: boolean; span: number; deep: number; side: string | null };
-    const attrs = { ...(span > 1 ? { colspan: String(span) } : {}), ...(deep > 1 ? { rowspan: String(deep) } : {}), ...(side ? { style: `text-align: ${side}` } : {}) };
+    const { header, span, deep, side, behind, edges } = node.attrs as { header: boolean; span: number; deep: number; side: string | null; behind: string | null; edges: string };
+    const style = [side && `text-align: ${side}`, behind && `background-color: ${behind}${isDark(behind) ? '; color: white' : ''}`].filter(Boolean).join('; ');
+    const attrs = { ...(span > 1 ? { colspan: String(span) } : {}), ...(deep > 1 ? { rowspan: String(deep) } : {}), ...(style ? { style } : {}), ...(edges ? { 'data-edges': edges } : {}) };
     return [header ? 'th' : 'td', attrs, 0];
   },
   caption: (node) => {
@@ -57,7 +85,6 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
   piece: (node) => (node.attrs['name'] === 'pagebreak' ? ['div', { class: 'q-block q-piece', contenteditable: 'false', style: 'page-break-after: always' }] : node.attrs['name'] === 'line' ? ['hr'] : GONE),
   slot: () => GONE,
   edge: () => GONE,
-  data: (node) => ['p', { class: 'q-data', contenteditable: 'false' }, (node.attrs['alt'] ?? node.attrs['words']) as string],
   frame: (node) => {
     const { callee, side } = node.attrs as { callee: string; side: string | null };
     return [callee === 'quote' ? 'blockquote' : 'div', { class: `q-block q-frame q-frame-${callee}${side ? ` q-side q-side-${side}` : ''}`, ...(side ? { style: `text-align: ${side}` } : {}) }, 0];
@@ -70,6 +97,12 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
     if (kind === 'linebreak' || kind === 'parbreak') return ['br'];
     const [tag, attrs, label] = schema.nodes['chip']!.spec.toDOM!(node) as [string, Record<string, string | undefined>, string];
     const own = { ...attrs, title: undefined };
+    if (node.attrs['lines']) return sourcesOf(node);
+    if (kind === 'math') {
+      const ownLine = node.attrs['ownLine'] as boolean;
+      const math = mathOf((node.attrs['drawn'] as EquationDrawing | null)?.mathml, ownLine);
+      return [tag, { ...own, class: `${attrs['class'] ?? ''}${ownLine ? ' q-apart' : ''}`, ...(math ? { 'data-math': label } : {}) }, math ?? label];
+    }
     if (kind === 'entry' || kind === 'label') return [tag, own];
     if (kind === 'footnote') return ['sup', own, label];
     if (kind === 'link') return [isAddress(label) ? 'a' : tag, isAddress(label) ? { ...own, href: label } : own, label];
@@ -120,6 +153,46 @@ function intoLists(dom: ParentNode) {
   }
 }
 
+/** Which of the top, right, bottom and left of a cell have a line, by the lines of its table. */
+function linesOf(lines: string, row: number, column: number): string[] {
+  if (lines === 'all' || lines === 'document') return ['top', 'right', 'bottom', 'left'];
+  if (lines === 'across') return row === 0 ? ['top', 'bottom'] : ['bottom'];
+  if (lines === 'top') return row === 0 ? ['bottom'] : [];
+  return lines === 'signing' && column % 2 === 1 ? ['bottom'] : [];
+}
+
+/** Has a table look as it does in Quoin in a program that gives one no lines or space of its own (issue #560). */
+function dressTable(table: HTMLElement) {
+  const lines = table.dataset['lines'] ?? 'all';
+  delete table.dataset['lines'];
+  table.style.borderCollapse = 'collapse';
+  [...table.querySelectorAll('tr')].forEach((tr, row) =>
+    ([...tr.children] as HTMLElement[]).forEach((cell, column) => {
+      const own = (cell.dataset['edges'] ?? '').split(/\s+/).filter((e) => /^(top|right|bottom|left)$/.test(e));
+      delete cell.dataset['edges'];
+      cell.style.padding = '3pt 5pt';
+      cell.style.verticalAlign = 'top';
+      for (const edge of new Set([...linesOf(lines, row, column), ...own])) cell.style.setProperty(`border-${edge}`, '0.75pt solid #7f7f7f');
+    }),
+  );
+}
+
+/** Puts what stands on a line of its own, such as an equation, in a paragraph of its own. */
+function setApart(dom: ParentNode) {
+  const says = (el: Element) => Boolean(el.textContent?.trim()) || el.querySelector('img, math') !== null;
+  for (const el of dom.querySelectorAll<HTMLElement>('.q-apart')) {
+    el.classList.remove('q-apart');
+    const around = el.parentElement;
+    if (around?.tagName !== 'P') continue;
+    const after = around.cloneNode(false) as HTMLElement;
+    while (el.nextSibling) after.append(el.nextSibling);
+    const own = around.cloneNode(false) as HTMLElement;
+    own.append(el);
+    around.after(...(el.tagName === 'DIV' ? el.children : [own]), ...(says(after) ? [after] : []));
+    if (!says(around)) around.remove();
+  }
+}
+
 /** What the footnotes say, under the words that have them. Quoin reads that from their numbers. */
 function withNotes(dom: ParentNode) {
   const notes = [...dom.querySelectorAll<HTMLElement>('.q-chip-footnote[data-words]')];
@@ -137,15 +210,20 @@ function withNotes(dom: ParentNode) {
   dom.append(under);
 }
 
-/** Puts what is copied on the clipboard, with a picture as `drawn` has it. */
+/** Puts what is copied on the clipboard, with a picture as `drawn` has it and a chart, which is an SVG, as `chart` has it. */
 export class Copier extends DOMSerializer {
-  constructor(drawn: (picture: PMNode) => string | null = () => null) {
+  constructor(drawn: (picture: PMNode) => string | null = () => null, chart: (svg: string) => Drawn | null = () => null) {
     const picture = (node: PMNode): DOMOutputSpec => {
       const alt = (node.attrs['alt'] as string | null) ?? '';
       const src = drawn(node);
       return ['p', { class: 'q-picture', contenteditable: 'false' }, src ? ['img', { src, alt }] : alt || (node.attrs['path'] as string)];
     };
-    super({ ...DOMSerializer.nodesFromSchema(schema), ...NODES, picture, shot: picture }, MARKS);
+    const data = (node: PMNode): DOMOutputSpec => {
+      const made = node.attrs['svg'] ? chart(node.attrs['svg'] as string) : null;
+      const words = (node.attrs['alt'] ?? node.attrs['words']) as string;
+      return ['p', { class: 'q-data', contenteditable: 'false' }, made ? ['img', { src: made.src, width: String(made.width), alt: words }] : words];
+    };
+    super({ ...DOMSerializer.nodesFromSchema(schema), ...NODES, picture, shot: picture, data }, MARKS);
   }
 
   override serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment): HTMLElement | DocumentFragment {
@@ -155,6 +233,8 @@ export class Copier extends DOMSerializer {
     dom.querySelectorAll('.q-gone').forEach((el) => el.remove());
     intoLists(dom);
     dom.querySelectorAll('td, th').forEach(intoLists);
+    dom.querySelectorAll('table').forEach(dressTable);
+    setApart(dom);
     withNotes(dom);
     if (making && dom.firstElementChild) (dom.firstElementChild as HTMLElement).dataset['quoin'] = making;
     making = null;

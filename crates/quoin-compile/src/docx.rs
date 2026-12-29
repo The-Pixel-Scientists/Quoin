@@ -905,7 +905,7 @@ impl Writer<'_> {
             true => docx_edges::numbered(self.figures[0].as_deref(), self.starts.1),
             false => String::new(),
         };
-        let borders = docx_edges::borders(self.running.frame);
+        let borders = docx_edges::borders(self.running);
         out += &self
             .paper
             .section(self.sideways[0], self.across, &borders, &numbers);

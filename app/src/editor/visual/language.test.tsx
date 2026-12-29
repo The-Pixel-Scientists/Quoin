@@ -37,7 +37,7 @@ describe('the language of a document', () => {
   it('says which side a pasted paragraph is set to', () => {
     // Word says both of what it copies.
     const html = '<p dir="RTL" style="text-align: right">A</p><p style="text-align: left">B</p><p style="text-align: center">C</p>';
-    const sides = (fromRight: boolean) => readCopied(html, false, fromRight).blocks?.map((b) => (b.type === 'aligned' ? b.side : null));
+    const sides = (fromRight: boolean) => readCopied(html, { fromRight }).blocks?.map((b) => (b.type === 'aligned' ? b.side : null));
     expect(sides(true)).toEqual([null, 'left', 'center']);
     expect(sides(false)).toEqual(['right', null, 'center']);
   });

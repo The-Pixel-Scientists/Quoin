@@ -13,6 +13,8 @@ it('has the numbers of a table, with names for its columns and no totals (#492)'
   ];
   expect(chartData(rows, true)).toBe('Port,Ships,Column 3\n"Hull, east","1,200",3\n"The ""Quay""",80,\n');
   expect(chartData([['Hull', '£3'], ['Goole', '£4']], false)).toBe('Column 1,Column 2\nHull,£3\nGoole,£4\n');
+  // Cells from a spreadsheet have their names in the first row, whether or not it is a heading.
+  expect(chartData([['Port', 'Ships'], ['Hull', '3'], ['Goole', '4']], false)).toBe('Port,Ships\nHull,3\nGoole,4\n');
   expect(chartData([['a', 'a', 'a'], ['1', '2', '3']], true)).toBe('a,a 2,a 3\n1,2,3\n');
 });
 

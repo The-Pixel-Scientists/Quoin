@@ -620,11 +620,17 @@ fn a_line_round_the_page_is_still_there() {
         let mut document = Document::open("Awarded to Sam Lowe.\n", Config::default());
         let mut running = document.running();
         running.frame = Some(frame);
+        let colour = (frame != Frame::Thin).then(|| "#1f3a5f".to_string());
+        running.frame_colour.clone_from(&colour);
         let patch = document.set_running(&running).unwrap();
         document.apply_locked(&patch).unwrap();
         let word = by_way_of(&ExportFormat::Docx, document.source()).main;
         let back = Document::open(&word, Config::default()).running();
-        assert_eq!(back.frame, Some(frame), "{word}");
+        assert_eq!(
+            (back.frame, back.frame_colour),
+            (Some(frame), colour),
+            "{word}"
+        );
     }
 }
 

@@ -152,7 +152,7 @@ fn the_header_reaches_across_pages_on_their_side() {
     let document = part("word/document.xml");
     assert!(document.contains("r:id=\"rheader\""), "{document}");
     assert!(document.contains("r:id=\"rheader2\""), "{document}");
-    assert!(!part("word/header1.xml").contains("w:tabs"));
+    assert!(part("word/header1.xml").contains("w:val=\"right\" w:pos=\"9026\""));
     assert!(part("word/header2.xml").contains("w:pos=\"13958\""));
     assert!(part("[Content_Types].xml").contains("/word/header2.xml"));
 }

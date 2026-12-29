@@ -99,6 +99,21 @@ describe('the window for a reviewed copy', () => {
     ]);
   });
 
+  it('has new rows to tick, and tells of words that look different (issue #557)', async () => {
+    const s = setup({
+      ...nothing,
+      looks: 1,
+      lookedAt: ['speak up'],
+      changes: [change({ by: '', before: '', after: '', removed: '', added: 'Goole | 5\nHull | 7', row: true })],
+    });
+    expect((await screen.findByRole('checkbox')).closest('label')!.textContent).toBe('New rows in a table:  added: Goole | 5 ¶ Hull | 7, ');
+    expect(screen.getByText('2 changes to how words look, such as bold, are not brought back: “speak up”.')).toBeTruthy();
+    // There are no comments to add.
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Make the changes' }).disabled).toBe(true);
+    await s.user.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('button', { name: 'Make 1 change' })).toBeTruthy();
+  });
+
   it('says when there is nothing new', async () => {
     const s = setup({ ...nothing, had: 3 });
     expect(await screen.findByText('Everything in it is in the document already.')).toBeTruthy();

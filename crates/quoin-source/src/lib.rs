@@ -2810,10 +2810,24 @@ fn is_verse<'a>(groups: impl Iterator<Item = &'a [&'a str]>) -> bool {
 /// The most letters in a line of a verse that has no other beside it.
 const LONGEST_VERSE: usize = 60;
 
+/// Whether a line is wider than anything wraps words to. Each line is then a
+/// paragraph, which is how Word copies plain text (issue #555).
+fn is_wide(line: &str) -> bool {
+    line.trim().contains(' ') && line.chars().count() > 130
+}
+
+/// A line on its own as an item or a paragraph.
+fn pasted_line(line: &str) -> Pasted {
+    if let Some(t) = bulleted(line) {
+        return Pasted::Item(t);
+    }
+    numbered(line).unwrap_or_else(|| Pasted::Paragraph(line.trim().replace('\t', " ")))
+}
+
 /// The lines between two blank lines. A line that had room for the next
 /// one's first word was ended on purpose; wrapping would have filled it. So
-/// was each in `verse`.
-fn pasted_group(lines: &[&str], widest: usize, verse: bool, out: &mut Vec<Pasted>) {
+/// was each in `verse`, and every one in text that is not `wrapped`.
+fn pasted_group(lines: &[&str], widest: usize, verse: bool, wrapped: bool, out: &mut Vec<Pasted>) {
     if lines.len() > 1
         && let Some(table) = tabbed(lines)
     {
@@ -2829,6 +2843,10 @@ fn pasted_group(lines: &[&str], widest: usize, verse: bool, out: &mut Vec<Pasted
         verse || long(lines[i - 1]) + 1 + word.chars().count() <= width
     };
     let clean = |l: &str| l.trim().replace('\t', " ");
+    if !wrapped || lines.iter().any(|l| is_wide(l)) {
+        out.extend(lines.iter().map(|l| pasted_line(l)));
+        return;
+    }
     // The number of a verse goes in its first line.
     let ended = (1..lines.len()).filter(|&i| had_room(i)).count();
     if numbered(lines[0]).is_some()
@@ -2899,7 +2917,10 @@ fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
         let widest = lines.iter().map(|l| l.trim_end().chars().count()).max()?;
         let mut out = Vec::new();
         let verse = is_verse(groups.clone());
-        groups.for_each(|g| pasted_group(g, widest, verse, &mut out));
+        let wrapped = lines.iter().filter(|l| is_wide(l)).count() * 5 < lines.len();
+        for g in groups.clone() {
+            pasted_group(g, widest, verse, wrapped, &mut out);
+        }
         // One number on its own is no list: "1. Introduction" over words.
         let is_number = |p: Option<&Pasted>| matches!(p, Some(Pasted::Numbered(..)));
         let alone: Vec<usize> = (0..out.len())
@@ -2912,31 +2933,19 @@ fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
             }
         }
         let prose = out.iter().all(|p| matches!(p, Pasted::Paragraph(_)));
-        return (!prose).then_some(out);
+        let apart = out.len() > groups.count();
+        return (!prose || apart).then_some(out);
     }
     // One verse on its own. Longer lines are more likely paragraphs.
     let short = |l: &&str| l.trim().chars().count() <= LONGEST_VERSE;
     if lines.iter().all(short) && !lines.iter().skip(1).any(|l| starts_item(l)) {
         let mut out = Vec::new();
         if is_verse(std::iter::once(&lines[..])) {
-            pasted_group(&lines, 0, true, &mut out);
+            pasted_group(&lines, 0, true, true, &mut out);
             return Some(out);
         }
     }
-    Some(
-        lines
-            .iter()
-            .map(|l| {
-                if let Some(t) = bulleted(l) {
-                    Pasted::Item(t)
-                } else if let Some(item) = numbered(l) {
-                    item
-                } else {
-                    Pasted::Paragraph(l.trim().replace('\t', " "))
-                }
-            })
-            .collect(),
-    )
+    Some(lines.iter().map(|l| pasted_line(l)).collect())
 }
 
 const ALWAYS_ESCAPE: &[char] = &[

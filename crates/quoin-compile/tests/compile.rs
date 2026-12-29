@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Compiler, FontHome, Level, Location};
+use quoin_compile::{Compiler, Fix, FontHome, Level, Location};
 
 /// A throwaway document folder, removed when dropped.
 struct Folder(PathBuf);
@@ -797,7 +797,7 @@ mod export {
         );
         let footer = docx_part(&file, "word/footer1.xml");
         assert!(
-            footer.contains(">Draft</w:t></w:r><w:r><w:tab/></w:r><w:r><w:tab/></w:r>"),
+            footer.contains(">Draft</w:t></w:r><w:r><w:tab/></w:r><w:fldSimple"),
             "{footer}"
         );
         assert!(
@@ -2054,6 +2054,26 @@ fn a_missing_font_is_said_once() {
             "The font Elsewhere is not on this computer, so another stands in."
         ]
     );
+}
+
+/// Every new Word document asks for these two (#558).
+#[test]
+fn the_missing_fonts_of_a_family_are_said_together() {
+    let written = "#set text(font: \"Aptos\")\n#show heading: set text(font: \"Aptos Display\")\n= One\nTwo #text(font: \"Aptos Mono\")[Three]\n#text(font: \"Elsewhere\")[Four]\n";
+    let folder = Folder::new("missing-family", &[("main.typ", written)]);
+    let mut compiler = open(&folder);
+    let said = compiler.compile(&HashSet::new()).diagnostics;
+    let words: Vec<&str> = said.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        words,
+        [
+            "The fonts Aptos, Aptos Display and Aptos Mono are not on this computer, so another stands in.",
+            "The font Elsewhere is not on this computer, so another stands in."
+        ]
+    );
+    assert_eq!(said[0].fix, Some(Fix::Aptos));
+    assert!(said[0].hints[0].contains("Microsoft"), "{:?}", said[0]);
+    assert!(said[1].fix.is_none() && said[1].hints.is_empty());
 }
 
 /// A document from somebody else may hold a link. One to a private place

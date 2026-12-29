@@ -43,6 +43,12 @@ struct Reader {
     /// One never does that shows the number of a page, which Word works out
     /// for its own pages.
     fields: Vec<Field>,
+    /// The table, the row and the column that is being read, and how many
+    /// tables there were.
+    cell: Option<(usize, usize, usize)>,
+    tables: usize,
+    /// How the words that are being read look.
+    look: u32,
 }
 
 pub fn returned(bytes: Vec<u8>) -> Result<Returned, String> {
@@ -170,13 +176,26 @@ impl Reader {
                 "tbl" => {
                     let first = self.out.len();
                     self.close(first);
+                    let around = self.cell.replace((self.tables, 0, 0));
+                    self.tables += 1;
                     self.blocks(n, doing, depth + 1);
+                    self.cell = around;
                 }
                 "tr" => {
                     let changed = child(n, "trPr").and_then(|p| change(p, doing));
                     self.blocks(n, changed.as_ref().or(doing), depth + 1);
+                    if let Some((_, row, column)) = &mut self.cell {
+                        (*row, *column) = (*row + 1, 0);
+                    }
                 }
-                "tc" => self.story(n, doing, depth + 1),
+                "tc" => {
+                    self.story(n, doing, depth + 1);
+                    let wide = child(n, "tcPr").and_then(|p| child(p, "gridSpan"));
+                    let wide = wide.and_then(|s| attr(s, "val")?.parse().ok());
+                    if let Some((_, _, column)) = &mut self.cell {
+                        *column += wide.unwrap_or(1usize).clamp(1, 100);
+                    }
+                }
                 "sdt" => {
                     if let Some(inside) = child(n, "sdtContent") {
                         self.blocks(inside, doing, depth + 1);
@@ -281,7 +300,10 @@ impl Reader {
         }
         self.looks += usize::from(settings.is_some_and(|s| child(s, "pPrChange").is_some()));
         let (kind, caption) = self.kind(settings);
-        let mut p = self.open.take().unwrap_or_default();
+        let mut p = self.open.take().unwrap_or_else(|| Paragraph {
+            cell: self.cell,
+            ..Default::default()
+        });
         p.kinds.push(kind);
         p.caption |= caption;
         self.open = Some(p);
@@ -317,6 +339,9 @@ impl Reader {
         if text.is_empty() {
             return;
         }
+        if did != Did::Added {
+            p.looks.extend(text.chars().map(|_| self.look));
+        }
         match p.pieces.last_mut() {
             Some(last) if last.did == did && last.by == *by => last.text.push_str(text),
             _ => p.pieces.push(Written {
@@ -344,7 +369,12 @@ impl Reader {
                     let settings = child(n, "rPr");
                     let looks = settings.is_some_and(|s| child(s, "rPrChange").is_some());
                     self.looks += usize::from(looks);
+                    if let Some(p) = self.open.as_mut().filter(|_| looks) {
+                        p.looked = true;
+                    }
+                    let around = std::mem::replace(&mut self.look, settings.map_or(0, look));
                     self.runs(n, doing, depth + 1, boxes);
+                    self.look = around;
                 }
                 name @ ("ins" | "moveTo" | "del" | "moveFrom") => {
                     let doing = made(name, n, doing);
@@ -424,6 +454,34 @@ impl Reader {
             Some(Doing::Never) => {}
         }
     }
+}
+
+/// How words with `settings` look, as a number that differs where they do. What
+/// only Word sees, such as the language, is no part of it.
+fn look(settings: Node) -> u32 {
+    let mut out = 0;
+    let mut add = |bit: u32| out |= 1 << bit;
+    for n in elements(settings) {
+        let value = attr(n, "val").unwrap_or_default();
+        if matches!(value, "0" | "false" | "none" | "off" | "auto" | "baseline") {
+            continue;
+        }
+        match n.tag_name().name() {
+            "b" => add(0),
+            "i" => add(1),
+            "u" => add(2),
+            "strike" => add(3),
+            "highlight" => add(4),
+            "vertAlign" => add(if value == "subscript" { 5 } else { 6 }),
+            // Two colours differ, though which is which is lost.
+            "color" => {
+                let n = u32::from_str_radix(value, 16).unwrap_or(1);
+                add(8 + (n ^ (n >> 7) ^ (n >> 15)) % 24);
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The change that `name` makes to what is in `node`, inside another.

@@ -352,7 +352,7 @@ pub(super) fn designed(table: Node) -> bool {
 
 /// Has a column whose cells are all at one side say so once, for all of them.
 /// An empty cell has no say, such as those beside the word Total.
-pub(super) fn lift_alignment(table: &mut Table, columns: usize) {
+pub fn lift_alignment(table: &mut Table, columns: usize) {
     let [heads, places] = [&table.header, &table.rows].map(|rows| starts(rows, columns));
     let sides: Vec<Align> = (0..columns)
         .map(|i| {

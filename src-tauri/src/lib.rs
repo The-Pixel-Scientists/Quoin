@@ -228,6 +228,7 @@ pub fn run() {
             files::take_pending_opens,
             files::pick_save_path,
             made::open_made,
+            made::open_aptos,
             presets::load_presets,
             samples::samples,
             samples::open_sample,

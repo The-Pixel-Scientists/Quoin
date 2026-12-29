@@ -38,6 +38,15 @@ pub async fn open_made(files: State<'_, Files>, path: PathBuf) -> Result<(), Str
     start_in_background(path).await
 }
 
+/// Where Microsoft has the font Aptos for apps that are not its own.
+const APTOS: &str = "https://www.microsoft.com/download/details.aspx?id=106087";
+
+/// Opens Microsoft's page for the font Aptos in the browser (#558).
+#[tauri::command]
+pub async fn open_aptos() -> Result<(), String> {
+    start_in_background(APTOS.into()).await
+}
+
 /// Opens `path` in the program the computer has for it.
 pub(crate) async fn start_in_background(path: PathBuf) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || start(&path))

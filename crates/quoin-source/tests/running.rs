@@ -283,6 +283,16 @@ fn a_line_round_the_page_comes_and_goes() {
         now = set(&now, |r| r.frame = Some(frame));
         assert_eq!(open(&now).running().frame, Some(frame), "{now}");
     }
+    let blue = set(&now, |r| r.frame_colour = Some("#1f3a5f".into()));
+    let read = open(&blue).running();
+    assert_eq!(read.frame, Some(Frame::Double));
+    assert_eq!(read.frame_colour.as_deref(), Some("#1f3a5f"));
+    assert!(blue.contains("stroke: 0.75pt + rgb(\"#1f3a5f\")"), "{blue}");
+    assert_eq!(set(&blue, |r| r.frame_colour = None), now);
+    // Only a colour is written.
+    let mut want = open(&now).running();
+    want.frame_colour = Some("#\" + x".into());
+    assert_eq!(open(&now).set_running(&want).unwrap().text, "");
     let marked = set(&now, |r| r.mark = "DRAFT".into());
     assert_eq!(open(&marked).running().frame, Some(Frame::Double));
     let without = set(&marked, |r| {
@@ -320,6 +330,12 @@ fn a_picture_goes_behind_the_words_with_the_line_or_without() {
             // Each comes off without the other.
             let line = set(&now, |r| r.behind = None);
             assert_eq!(open(&line).running().frame, frame);
+            if frame.is_some() {
+                let red = set(&now, |r| r.frame_colour = Some("#a32020".into()));
+                let read = open(&red).running();
+                assert_eq!(read.frame_colour.as_deref(), Some("#a32020"));
+                assert_eq!((read.behind, read.frame), (Some(picture(first)), frame));
+            }
             let alone = set(&now, |r| r.frame = None);
             assert_eq!(open(&alone).running().behind, Some(picture(first)));
             assert_eq!(set(&alone, |r| r.behind = None), plain);

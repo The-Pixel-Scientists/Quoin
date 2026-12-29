@@ -147,16 +147,19 @@ To make one, use the menu beside **Pages** or press Ctrl+Alt+1, 2 or 3.
 ## Copy, paste and move
 
 - What you paste from Word, an email or a web page keeps its headings, bold and
-  italic words, links, lists and tables. Its fonts, colours and sizes stay behind.
+  italic words, links, lists and tables. Its fonts and sizes stay behind.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
   an address, a poem or a hymn.
+- From Word and LibreOffice the pictures come too, and from Word also the captions, the
+  colours given to words and the table of contents, which Quoin then keeps up to date.
+  For a whole Word file, **Import** brings in more, such as its page size and headers.
 - Text written in Markdown, such as an answer from a chat assistant or part of a
   README, arrives as what its signs mean: headings, bold words, links, tables, code,
   equations and footnotes. Ctrl+Shift+V keeps the stars and hashes.
 - A copied picture, such as a screenshot, goes in as a dropped one does.
-- A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
-  among the words are left out, and Quoin says how many: copy each one on its own, or
-  use **Picture**.
+- A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. The
+  pictures of a web page are left out, and Quoin says how many: copy each one on its own,
+  or use **Picture**.
 - What you cut or copy in Quoin can be pasted anywhere in the same document, chapters
   too, with its pictures, tables, live data and footnotes. After a cut,
   what refers to a picture still does once it is pasted. Pasted into Word or an email, lists,

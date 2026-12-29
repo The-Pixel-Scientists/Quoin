@@ -145,7 +145,7 @@ const BULLETS = [
 ] as const;
 
 /** Colours for headings, dark enough to read on every one of those. */
-const HEADING_COLOURS = [
+const INK_COLOURS = [
   ['rgb("#1f3a5f")', 'Dark blue'],
   ['rgb("#1d5fa8")', 'Blue'],
   ['rgb("#0f5c5c")', 'Teal'],
@@ -233,6 +233,7 @@ interface Form {
   mark: string;
   /** The line round every page. */
   frame: string;
+  frameColour: string;
   /** The path of the picture behind them, and whether only the first has it. */
   behind: string;
   behindFirst: string;
@@ -247,7 +248,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', captionsAbove: s.captionsAbove ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', beside: r.beside ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', captionsAbove: s.captionsAbove ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', frameColour: r.frameColour ? `rgb("${r.frameColour}")` : '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', beside: r.beside ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -306,10 +307,11 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   /** Nothing on the pages is nothing to leave off the first. */
   const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
   const beside = (f: Form) => f.beside !== '' && canBeBeside(f);
+  const lineColour = (f: Form) => (f.frame && f.frameColour ? { frameColour: f.frameColour.slice(5, -2) } : {});
   const behind = (f: Form) => (f.behind ? { path: f.behind, ...(f.behindFirst ? { first: true } : {}) } : null);
-  if (JSON.stringify(behind(was)) !== JSON.stringify(behind(now)) || bare(was) !== bare(now) || beside(was) !== beside(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
+  if (JSON.stringify(behind(was)) !== JSON.stringify(behind(now)) || bare(was) !== bare(now) || beside(was) !== beside(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame || lineColour(was).frameColour !== lineColour(now).frameColour) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, behind: behind(now), bareFirst: bare(now), chapter: now.chapter !== '', beside: beside(now) });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, ...lineColour(now), behind: behind(now), bareFirst: bare(now), chapter: now.chapter !== '', beside: beside(now) });
   }
   return out;
 }
@@ -366,15 +368,20 @@ function AcrossPages({ form, put, running }: { form: Form; put: (k: keyof Form) 
     );
   }
   return (
-    <label className="flex flex-col gap-1 text-sm font-semibold">
-      Words across the page
-      <input value={form.mark} onChange={(e) => put('mark')(e.target.value)} list="page-marks" maxLength={60} className={field} placeholder="None, or a word such as DRAFT" />
-      <datalist id="page-marks">
+    <div className="flex flex-col gap-1.5 text-sm">
+      <label className="flex flex-col gap-1 font-semibold">
+        Words across the page
+        <input value={form.mark} onChange={(e) => put('mark')(e.target.value)} maxLength={60} className={field} placeholder="None, or a word such as DRAFT" />
+      </label>
+      {/* Not a list that opens under the box: closing that takes the next click (#560). */}
+      <div role="group" aria-label="Words to choose from" className="flex flex-wrap gap-1.5">
         {MARKS.map((m) => (
-          <option key={m} value={m} />
+          <button key={m} type="button" aria-pressed={form.mark === m} onClick={() => put('mark')(form.mark === m ? '' : m)} className="min-h-7 rounded-sm border border-divider px-2 text-xs hover:border-edge aria-pressed:border-accent aria-pressed:bg-accent-soft">
+            {m}
+          </button>
         ))}
-      </datalist>
-    </label>
+      </div>
+    </div>
   );
 }
 
@@ -388,7 +395,12 @@ function RoundPages({ form, put, running }: { form: Form; put: (k: keyof Form) =
       </p>
     );
   }
-  return <Choice label="Line round the page" value={form.frame} onChange={put('frame')} options={FRAMES} none="None" />;
+  return (
+    <>
+      <Choice label="Line round the page" value={form.frame} onChange={put('frame')} options={FRAMES} none="None" />
+      {form.frame && <InkColour label="Colour of that line" what="that line" none="Black" value={form.frameColour} onChange={put('frameColour')} />}
+    </>
+  );
 }
 
 /** A picture that fills the page under the words, such as a letterhead (issue #471). */
@@ -418,9 +430,9 @@ function BehindPages({ form, put, running, pick }: { form: Form; put: (k: keyof 
   );
 }
 
-/** The colour of the headings, from a list or any other (issue #486). */
-function HeadingColour({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const listed = HEADING_COLOURS.some(([v]) => v === value);
+/** A colour that can be told from the page, from a list or any other (issue #486). */
+function InkColour({ label, what, none, value, onChange }: { label: string; what: string; none: string; value: string; onChange: (v: string) => void }) {
+  const listed = INK_COLOURS.some(([v]) => v === value);
   const own = /^rgb\("(#[\da-f]{6})"\)$/i.exec(value)?.[1];
   const [typed, setTyped] = useState(own ?? '');
   const say = (hex: string) => {
@@ -431,19 +443,19 @@ function HeadingColour({ value, onChange }: { value: string; onChange: (v: strin
   return (
     <div className="flex flex-col gap-1">
       <Choice
-        label="Colour of the headings"
+        label={label}
         value={value}
         onChange={(v) => {
           setTyped(v === OWN_COLOUR ? '#12263a' : '');
           onChange(v);
         }}
-        options={[...HEADING_COLOURS, [more, 'Another colour']]}
-        none="The same as the text"
+        options={[...INK_COLOURS, [more, 'Another colour']]}
+        none={none}
       />
       {own !== undefined && !listed && (
         <div className="flex items-center gap-2">
-          <input type="color" aria-label="Pick a colour for the headings" value={own.toLowerCase()} onChange={(e) => say(e.target.value)} className="size-9 cursor-pointer rounded-md border border-edge bg-surface p-0.5" />
-          <input aria-label="The colour of the headings, as in #12263a" value={typed} spellCheck={false} autoComplete="off" onChange={(e) => say(e.target.value)} className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm" />
+          <input type="color" aria-label={`Pick a colour for ${what}`} value={own.toLowerCase()} onChange={(e) => say(e.target.value)} className="size-9 cursor-pointer rounded-md border border-edge bg-surface p-0.5" />
+          <input aria-label={`The colour of ${what}, as in #12263a`} value={typed} spellCheck={false} autoComplete="off" onChange={(e) => say(e.target.value)} className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm" />
         </div>
       )}
     </div>
@@ -627,7 +639,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
             {!templated && <Font label="Text font" value={form.font} byHand={settings.fontByHand} fonts={fonts} none={usual('Libertinus Serif')} onChange={put('font')} />}
             {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
-            {!templated && <HeadingColour value={form.headingFill} onChange={put('headingFill')} />}
+            {!templated && <InkColour label="Colour of the headings" what="the headings" none="The same as the text" value={form.headingFill} onChange={put('headingFill')} />}
             {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
             {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
             {!templated && <Choice label="Bulleted lists" value={form.bullet} onChange={put('bullet')} options={BULLETS} none="• Round, and others further in" />}

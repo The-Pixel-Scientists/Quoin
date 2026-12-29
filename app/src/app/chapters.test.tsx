@@ -268,6 +268,18 @@ describe('from inside a chapter (issue #212)', () => {
     await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'longTables' }]]));
   });
 
+  it('opens the page that has Aptos, which Word keeps to itself (issue #558)', async () => {
+    const openAptos = vi.fn(async () => {});
+    const { user } = await inChapter((backend) => {
+      const lost = { severity: 'warning' as const, message: 'The font Aptos is not on this computer, so another stands in.', hints: ['Word keeps its own copy.'], fix: 'aptos' as const };
+      backend.compile = async () => ({ diagnostics: [lost], millis: 1, pages: [] });
+      backend.openAptos = openAptos;
+    });
+    expect(await screen.findByText('Word keeps its own copy.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Get Aptos from Microsoft' }));
+    expect(openAptos).toHaveBeenCalledOnce();
+  });
+
   it('puts back the list of sources that its citations need (issue #400)', async () => {
     const { edits, user } = await inChapter((backend) => {
       const lost = { severity: 'warning' as const, message: 'The document no longer has its list of sources, so the pages say ?? for each citation.', fix: { sources: 'sources.bib' } };

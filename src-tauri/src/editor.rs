@@ -94,6 +94,8 @@ pub enum Edit {
         /// The line round every page (#428).
         #[serde(default)]
         frame: Option<Frame>,
+        #[serde(default)]
+        frame_colour: Option<String>,
         /// The picture behind their words (#471).
         #[serde(default)]
         behind: Option<Behind>,
@@ -1888,6 +1890,7 @@ impl EditorDoc {
                 footer,
                 mark,
                 frame,
+                frame_colour,
                 behind,
                 bare_first,
                 chapter,
@@ -1900,6 +1903,7 @@ impl EditorDoc {
                 footer: footer.clone(),
                 mark: mark.clone(),
                 frame: *frame,
+                frame_colour: frame_colour.clone(),
                 behind: behind.clone(),
                 bare_first: *bare_first,
                 chapter: *chapter,

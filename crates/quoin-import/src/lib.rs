@@ -25,7 +25,7 @@ mod typst;
 mod works;
 mod xml;
 
-pub use docx::{Remark, Returned, Said, Template, returned};
+pub use docx::{Remark, Returned, Said, Template, lift_alignment, returned};
 pub use markdown::pasted as pasted_markdown;
 
 use std::path::Path;

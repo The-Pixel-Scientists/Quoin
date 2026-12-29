@@ -77,6 +77,7 @@ fn home(open: &mut Open, theirs: &Returned) -> Value {
         "comments": comments,
         "had": found.had,
         "looks": theirs.looks,
+        "lookedAt": found.looks,
         "compared": compared,
     })
 }

@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::Frame;
+use quoin_source::{Frame, Running};
 use typst::World;
 use typst::text::FontFlags;
 
@@ -160,20 +160,22 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
         out.push_str("p, li { hyphens: auto; }\n");
     }
     out.push_str(&lines(look));
-    out.push_str(&round(docx_edges::running(world, None).frame));
+    out.push_str(&round(&docx_edges::running(world, None)));
     out.push_str(PRINTED);
     out
 }
 
 /// The line round the pages of the document, round all of a web page.
-fn round(frame: Option<Frame>) -> String {
-    let line = match frame {
+fn round(running: &Running) -> String {
+    let line = match running.frame {
         None => return String::new(),
         Some(Frame::Thin) => "1px solid",
         Some(Frame::Thick) => "4px solid",
         Some(Frame::Double) => "5px double",
     };
-    format!("main {{ padding: clamp(1rem, 6vw, 2.5rem); border: {line}; }}\n")
+    let colour = running.frame_colour.as_deref();
+    let colour = colour.map_or(String::new(), |c| format!(" {c}"));
+    format!("main {{ padding: clamp(1rem, 6vw, 2.5rem); border: {line}{colour}; }}\n")
 }
 
 /// What a book adds to its own style sheet.

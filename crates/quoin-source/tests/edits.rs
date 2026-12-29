@@ -716,6 +716,14 @@ fn pasted_plain_text_keeps_its_lists_and_the_lines_that_were_meant() {
         pasted(mail),
         "Before\n\nDear Ann,\n\nPlease bring:\n\n- tea, and enough of it for everyone who said they would come\n- cake\n\nJo Smith \\ 12 High Street \\ Hull\n\nI look forward to seeing you there, and please say if you need a lift from the station, or if you would like to\n\n- well, stay.\n"
     );
+    // Word copies each paragraph as one line, however long (issue #555).
+    let long = "This is a paragraph that somebody wrote in Word, where nothing breaks its lines, so that it goes on for a good deal longer than anybody would wrap one by hand.";
+    assert_eq!(
+        pasted(&format!(
+            "The harbour\r\n{long}\r\n{long}\r\n\r\nA short one\r\nand another"
+        )),
+        format!("Before\n\nThe harbour\n\n{long}\n\n{long}\n\nA short one\n\nand another\n")
+    );
     // A web address too long for the lines it was wrapped with.
     assert_eq!(
         pasted(

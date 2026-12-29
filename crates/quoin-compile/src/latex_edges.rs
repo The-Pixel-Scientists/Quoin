@@ -27,8 +27,8 @@ pub(crate) struct Edges {
 
 /// The line round every page, which goes under the words. What starts each
 /// page is at its top left corner.
-pub(crate) fn frame(frame: Option<Frame>) -> String {
-    let Some(frame) = frame else {
+pub(crate) fn frame(running: &Running) -> String {
+    let Some(frame) = running.frame else {
         return String::new();
     };
     let boxed = |less: &str| {
@@ -49,8 +49,12 @@ pub(crate) fn frame(frame: Option<Frame>) -> String {
             line * 2.0 + 2.25,
         ),
     };
+    let colour = running.frame_colour.as_deref();
+    let colour = colour.map_or(String::new(), |c| {
+        format!("\\color[HTML]{{{}}}", c[1..].to_uppercase())
+    });
     format!(
-        "\\AddToHook{{shipout/background}}{{\\put(1cm,\\dimexpr 1cm+{under}pt-\\paperheight\\relax){{\\fboxsep=0pt\\fboxrule={line}pt{drawn}}}}}\n"
+        "\\AddToHook{{shipout/background}}{{\\put(1cm,\\dimexpr 1cm+{under}pt-\\paperheight\\relax){{{colour}\\fboxsep=0pt\\fboxrule={line}pt{drawn}}}}}\n"
     )
 }
 

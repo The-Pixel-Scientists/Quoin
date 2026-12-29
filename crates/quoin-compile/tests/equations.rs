@@ -42,6 +42,17 @@ fn each_is_drawn_on_its_line_and_a_broken_one_is_left() {
     assert!((0.3..0.7).contains(&x.width), "{x:?}");
     assert!(sum.below > 0.5 && sum.height > 2.0, "{sum:?}");
     assert!(x.svg.contains("currentColor") && !x.svg.contains("#000000"));
+    // Word takes a copy of it as MathML (#560).
+    assert!(
+        sum.mathml.starts_with("<math display=\"block\">"),
+        "{sum:?}"
+    );
+    assert!(sum.mathml.contains("∑") && sum.mathml.ends_with("</math>"));
+    assert!(
+        x.mathml.starts_with("<math ") && x.mathml.contains("𝑥"),
+        "{}",
+        x.mathml
+    );
 }
 
 #[test]

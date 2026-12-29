@@ -508,6 +508,9 @@ pub fn from_word(templates: &Path, source: &Path) -> Result<FromWord, String> {
         } else {
             ("are", "them")
         };
+        if missing.iter().any(|font| font.starts_with("Aptos")) {
+            notes.insert(0, format!("About Aptos: {}", quoin_compile::APTOS));
+        }
         notes.insert(
             0,
             format!(

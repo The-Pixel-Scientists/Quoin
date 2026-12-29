@@ -470,6 +470,26 @@ fn font_name(lower: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+/// What the fonts of one family start with, such as "aptos" of "aptos display".
+fn family(lower: &str) -> &str {
+    lower.split(' ').next().unwrap_or(lower)
+}
+
+/// Every new Word document asks for Aptos, which Word fetches for itself.
+pub const APTOS: &str = "Word keeps its own copy, which other apps cannot see. Microsoft has the same font to download free. Install that, then start Quoin again.";
+
+/// That the fonts `names` are missing.
+fn not_here(names: &[String]) -> String {
+    let (last, others) = names.split_last().expect("there is one at least");
+    if others.is_empty() {
+        return format!("The font {last} is not on this computer, so another stands in.");
+    }
+    format!(
+        "The fonts {} and {last} are not on this computer, so another stands in.",
+        others.join(", ")
+    )
+}
+
 /// The package of Typst Universe that `message` says is missing. Packages
 /// of any other namespace are only ever on the computer.
 fn missing_package(message: &str) -> Option<String> {
@@ -1033,7 +1053,7 @@ impl Compiler {
                     edges.preamble.push_str(&behind.in_latex(&file, size));
                     edges.pictures.push((file, behind.picture.bytes));
                 }
-                edges.preamble.push_str(&latex_edges::frame(running.frame));
+                edges.preamble.push_str(&latex_edges::frame(&running));
                 latex::latex(document, (&look, &running.mark, edges), world)
             }),
             ExportFormat::Pdf { .. }
@@ -1786,22 +1806,37 @@ impl QuoinWorld {
         self.lighter.make(&pictures);
     }
 
-    /// Typst's warnings, with each font that is missing said once. Typst says
-    /// so again at every place that asks for it.
+    /// Typst's warnings, with the fonts that are missing said once for each
+    /// family (#558). Typst says so again at every place that asks for one.
     fn warnings(&self, all: &[SourceDiagnostic]) -> Vec<Diagnostic> {
-        let mut missing = HashSet::new();
+        let missing: Vec<&str> = all
+            .iter()
+            .filter_map(|d| d.message.strip_prefix(NO_FONT))
+            .collect();
+        let mut said = HashSet::new();
         all.iter()
             .filter_map(|d| {
                 let Some(font) = d.message.strip_prefix(NO_FONT) else {
                     return Some(self.diagnostic(d));
                 };
-                missing.insert(font).then(|| Diagnostic {
-                    message: format!(
-                        "The font {} is not on this computer, so another stands in.",
-                        font_name(font)
-                    ),
+                let family = family(font);
+                if !said.insert(family) {
+                    return None;
+                }
+                let its: BTreeSet<_> = missing
+                    .iter()
+                    .filter(|f| self::family(f) == family)
+                    .map(|f| font_name(f))
+                    .collect();
+                let mut told = Diagnostic {
+                    message: not_here(&its.into_iter().collect::<Vec<_>>()),
                     ..self.diagnostic(d)
-                })
+                };
+                if family == "aptos" {
+                    told.hints = vec![APTOS.into()];
+                    told.fix = Some(Fix::Aptos);
+                }
+                Some(told)
             })
             .collect()
     }

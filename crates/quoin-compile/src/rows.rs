@@ -88,7 +88,10 @@ pub(crate) fn of(el: &HtmlElement) -> Option<Row<'_>> {
     let shares: Vec<f64> = shares.filter_map(|s| s.parse().ok()).collect();
     let all: f64 = shares.iter().sum();
     let parts = parts(el);
-    if parts.is_empty() || shares.len() != parts.len() || shares.iter().any(|s| *s <= 0.0) {
+    if parts.is_empty()
+        || shares.len() != parts.len()
+        || !shares.iter().all(|s| s.is_finite() && *s > 0.0)
+    {
         return None;
     }
     let cell = |(inside, share): (_, f64)| {
@@ -110,7 +113,7 @@ pub(crate) fn of(el: &HtmlElement) -> Option<Row<'_>> {
         cells: parts.into_iter().zip(shares).map(cell).collect(),
         gutter: attr(el, "data-gutter")
             .and_then(|g| g.parse().ok())
-            .unwrap_or(0.0),
+            .map_or(0.0, |g: f64| g.clamp(0.0, 1000.0)),
         whole_page: attr(el, "data-high") == Some("page"),
     })
 }

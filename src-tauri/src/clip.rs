@@ -6,8 +6,10 @@
 
 use std::collections::HashSet;
 
-use quoin_import::model::{Align, Block, Cell, Cited, Form, Inline, Mark, Table};
-use quoin_import::{markup, words};
+use quoin_import::model::{
+    Align, Block, Captioned, Cell, Cited, Form, Inline, Mark, Picture, Table, Width,
+};
+use quoin_import::{lift_alignment, markup, words};
 use quoin_source::{Document, EditError, Entry, Language, Patch};
 use serde::Deserialize;
 
@@ -16,6 +18,9 @@ use crate::editor::SideName;
 /// The most pieces of text and blocks taken with their formatting. A larger
 /// paste, such as a whole spreadsheet, is pasted as plain words.
 const MOST: usize = 5_000;
+
+/// The most letters in what is taken for a title.
+const LONGEST_TITLE: usize = 150;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(
@@ -51,8 +56,34 @@ pub enum Rich {
         /// How many of the first rows are headings.
         header: usize,
         rows: Vec<Vec<RichCell>>,
+        #[serde(default)]
+        caption: Vec<Run>,
+    },
+    /// A picture whose file is in the document's folder already (#555).
+    Picture {
+        path: String,
+        #[serde(default)]
+        alt: String,
+        /// In centimetres.
+        width: Option<f64>,
+        side: Option<SideName>,
+        #[serde(default)]
+        caption: Vec<Run>,
+    },
+    /// The table of contents, or the list of the pictures or tables.
+    Contents {
+        of: ContentsOf,
+        title: Option<String>,
     },
     Rule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentsOf {
+    Headings,
+    Pictures,
+    Tables,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -60,6 +91,8 @@ pub struct RichCell {
     blocks: Vec<Rich>,
     columns: usize,
     rows: usize,
+    #[serde(default)]
+    side: Option<SideName>,
 }
 
 /// A citation that reads otherwise than its style has it.
@@ -182,11 +215,13 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
             Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
             Rich::List { items, .. } => items.iter_mut().for_each(|i| settle(i, known)),
             Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => settle(blocks, known),
-            Rich::Table { rows, .. } => {
+            Rich::Table { rows, caption, .. } => {
                 let cells = rows.iter_mut().flatten();
                 cells.for_each(|c| settle(&mut c.blocks, known));
+                runs(caption);
             }
-            Rich::Code { .. } | Rich::Rule => {}
+            Rich::Picture { caption, .. } => runs(caption),
+            Rich::Code { .. } | Rich::Contents { .. } | Rich::Rule => {}
         }
     }
 }
@@ -207,8 +242,11 @@ fn any(blocks: &[Rich], is: &dyn Fn(&Run) -> bool) -> bool {
         Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
         Rich::List { items, .. } => items.iter().any(|i| any(i, is)),
         Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => any(blocks, is),
-        Rich::Table { rows, .. } => rows.iter().flatten().any(|c| any(&c.blocks, is)),
-        Rich::Code { .. } | Rich::Rule => false,
+        Rich::Table { rows, caption, .. } => {
+            runs(caption) || rows.iter().flatten().any(|c| any(&c.blocks, is))
+        }
+        Rich::Picture { caption, .. } => runs(caption),
+        Rich::Code { .. } | Rich::Contents { .. } | Rich::Rule => false,
     })
 }
 
@@ -238,7 +276,40 @@ fn formatted(doc: &Document, at: usize, rich: &[Rich], text: &str) -> Option<(Pa
     {
         return doc.paste_words(at, &spaced(&inlines(runs), text)).ok();
     }
-    put(doc, at, &written(rich))
+    // One table of contents is enough for a document.
+    let source = doc.source();
+    let listed = source
+        .match_indices("#outline(")
+        .any(|(i, _)| !source[i..].starts_with("#outline(target"));
+    let again = |b: &Rich| {
+        matches!(
+            b,
+            Rich::Contents {
+                of: ContentsOf::Headings,
+                ..
+            }
+        )
+    };
+    let kept: Vec<Rich> = rich
+        .iter()
+        .filter(|b| !listed || !again(b))
+        .cloned()
+        .collect();
+    // A whole document starts with its title, which goes in the empty one.
+    if doc.in_empty_title(at)
+        && let [Rich::Paragraph { runs }, rest @ ..] = &kept[..]
+        && !rest.is_empty()
+        && !runs.iter().any(|r| matches!(r, Run::Break { .. }))
+    {
+        let title = words(&inlines(runs));
+        if title.chars().count() <= LONGEST_TITLE {
+            let all = format!("#title[{title}]\n\n{}", markup(&written(rest)));
+            if let Ok(made) = doc.paste_written(at, &all) {
+                return Some(made);
+            }
+        }
+    }
+    put(doc, at, &written(&kept))
 }
 
 /// The markup of `runs`, with the space at either end of what was copied,
@@ -361,7 +432,7 @@ fn size(blocks: &[Rich]) -> usize {
         Rich::List { items, .. } => items.iter().map(|i| size(i)).sum(),
         Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => size(blocks),
         Rich::Table { rows, .. } => rows.iter().flatten().map(|c| 1 + size(&c.blocks)).sum(),
-        Rich::Code { .. } | Rich::Rule => 0,
+        Rich::Code { .. } | Rich::Picture { .. } | Rich::Contents { .. } | Rich::Rule => 0,
     };
     blocks.iter().map(|b| 1 + one(b)).sum()
 }
@@ -382,38 +453,119 @@ fn written(blocks: &[Rich]) -> Vec<Block> {
             items: items.iter().map(|i| written(i)).collect(),
         },
         Rich::Quote { blocks } => Block::Quote(written(blocks)),
-        Rich::Aligned { side, blocks } => {
-            let side = match side {
-                SideName::Left => Align::Left,
-                SideName::Center => Align::Centre,
-                SideName::Right => Align::Right,
-            };
-            Block::Aligned(side, written(blocks))
-        }
+        Rich::Aligned { side, blocks } => Block::Aligned(align(*side), written(blocks)),
         Rich::Code { text } => Block::Code {
             language: None,
             text: text.clone(),
         },
-        Rich::Table { header, rows } => {
-            let row = |cells: &Vec<RichCell>| -> Vec<Cell> {
-                let cell = |c: &RichCell| Cell {
-                    columns: c.columns.clamp(1, 100),
-                    rows: c.rows.clamp(1, 1000),
-                    ..Cell::new(written(&c.blocks))
+        Rich::Table {
+            header,
+            rows,
+            caption,
+        } => {
+            let row = |(at, cells): (usize, &Vec<RichCell>)| -> Vec<Cell> {
+                let cell = |c: &RichCell| {
+                    let mut blocks = written(&c.blocks);
+                    if at < *header {
+                        blocks.iter_mut().for_each(less_bold);
+                    }
+                    Cell {
+                        columns: c.columns.clamp(1, 100),
+                        rows: c.rows.clamp(1, 1000),
+                        align: c.side.map_or(Align::Auto, align),
+                        ..Cell::new(blocks)
+                    }
                 };
                 cells.iter().map(cell).collect()
             };
-            let mut rows: Vec<_> = rows.iter().map(row).collect();
+            let mut rows: Vec<_> = rows.iter().enumerate().map(row).collect();
             let below = rows.split_off((*header).min(rows.len()));
-            Block::Table(Table {
+            let mut table = Table {
                 header: rows,
                 rows: below,
                 ..Table::default()
-            })
+            };
+            let wide = |row: &Vec<Cell>| row.iter().map(|c| c.columns).sum::<usize>();
+            let columns = table.header.iter().chain(&table.rows).map(wide).max();
+            lift_alignment(&mut table, columns.unwrap_or(0));
+            with_caption(Block::Table(table), caption)
+        }
+        Rich::Picture {
+            path,
+            alt,
+            width,
+            side,
+            caption,
+        } => {
+            // Each picture's own size, unless it fills the page.
+            let width = width.filter(|w| (0.2..=60.0).contains(w)).map(|w| match w {
+                w if w > 15.5 => Width::Percent(100.0),
+                w => Width::Cm((w * 10.0).round() / 10.0),
+            });
+            let picture = Picture {
+                path: path.clone(),
+                alt: alt.clone(),
+                width,
+                side: side
+                    .filter(|_| caption.is_empty())
+                    .map_or(Align::Auto, align),
+                chart: None,
+            };
+            with_caption(Block::Picture(picture), caption)
+        }
+        Rich::Contents { of, title } => {
+            let title = title.clone();
+            match of {
+                ContentsOf::Headings => Block::Outline { depth: None, title },
+                ContentsOf::Pictures => Block::Captions {
+                    of: Captioned::Pictures,
+                    title,
+                },
+                ContentsOf::Tables => Block::Captions {
+                    of: Captioned::Tables,
+                    title,
+                },
+            }
         }
         Rich::Rule => Block::Rule,
     };
     blocks.iter().map(one).collect()
+}
+
+fn align(side: SideName) -> Align {
+    match side {
+        SideName::Left => Align::Left,
+        SideName::Center => Align::Centre,
+        SideName::Right => Align::Right,
+    }
+}
+
+/// Takes the bold off the words of a heading cell, which have it as they are.
+fn less_bold(block: &mut Block) {
+    let Block::Paragraph(runs) = block else {
+        return;
+    };
+    let mut kept = Vec::with_capacity(runs.len());
+    for run in runs.drain(..) {
+        match run {
+            Inline::Marked(Mark::Strong, inner) => kept.extend(inner),
+            other => kept.push(other),
+        }
+    }
+    *runs = kept;
+}
+
+fn with_caption(content: Block, caption: &[Run]) -> Block {
+    if caption.is_empty() {
+        return content;
+    }
+    Block::Figure {
+        content: Box::new(content),
+        caption: Some(inlines(caption)),
+        label: None,
+        kind: None,
+        across: false,
+    }
 }
 
 /// Whether this can be written as a label. The clipboard is anybody's, so
@@ -605,6 +757,41 @@ mod tests {
         let text = pasted("One.\n\n|\n", both, "Two\n\nThree\n\nFour");
         assert!(text.starts_with("One.\n\n#align(right)["), "{text}");
         assert!(text.ends_with("]\n\nFour\n"), "{text}");
+    }
+
+    #[test]
+    fn a_paste_from_word_has_its_pictures_captions_and_contents() {
+        let words = |text: &str| serde_json::json!([{"text": text}]);
+        let cell = |text: &str, side: Option<&str>| serde_json::json!({"columns": 1, "rows": 1, "side": side, "blocks": [{"type": "paragraph", "runs": [{"text": text, "marks": ["strong"]}]}]});
+        let copied = serde_json::json!([
+            {"type": "contents", "of": "headings", "title": "Contents"},
+            {"type": "picture", "path": "assets/picture.png", "alt": "A \"quay\"", "width": 7.01, "caption": words("The quay")},
+            {"type": "picture", "path": "assets/b.png", "width": 30, "side": "right"},
+            {"type": "table", "header": 1, "caption": words("Heights"), "rows": [
+                [cell("Port", None), cell("Metres", None)],
+                [cell("Hull", None), cell("7", Some("right"))],
+                [cell("Whitby", None), cell("5", Some("right"))],
+            ]},
+        ]);
+        let made = pasted("One.\n\n|\n", copied.clone(), "x");
+        let expected = "One.\n\n#outline(title: [Contents])\n\n#figure(\n  image(\"assets/picture.png\", alt: \"A \\\"quay\\\"\", width: 7cm),\n  caption: [The quay],\n)\n\n#align(right, image(\"assets/b.png\", width: 100%))\n\n#figure(\n  table(\n    columns: 2,\n    align: (auto, right),\n    table.header[Port][Metres],\n    [*Hull*], [*7*],\n    [*Whitby*], [*5*],\n  ),\n  caption: [Heights],\n)\n";
+        assert_eq!(made, expected);
+        // In a new document its first line is the title, and the rest goes under that.
+        let mut all = copied.as_array().unwrap().clone();
+        all.insert(
+            0,
+            serde_json::json!({"type": "paragraph", "runs": words("Tides")}),
+        );
+        let new = pasted("#title[|]\n", serde_json::json!(all), "x");
+        assert_eq!(
+            new,
+            format!("#title[Tides]\n\n{}", &expected["One.\n\n".len()..])
+        );
+        let under = pasted("#title[|]\n", copied.clone(), "x");
+        assert!(under.starts_with("#title[]\n\n#outline("), "{under}");
+        // A document that has its contents keeps the one.
+        let again = pasted("#outline()\n\n|\n", copied, "x");
+        assert_eq!(again.matches("#outline(").count(), 1, "{again}");
     }
 
     #[test]

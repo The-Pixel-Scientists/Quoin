@@ -215,14 +215,14 @@ When someone has been through the Word file, open the document and choose
 **File > Bring Back a Reviewed Word File**. Quoin shows what they did:
 
 - new comments and answers, which go in the Comments panel
-- each tracked change, to tick or leave
+- each tracked change, to tick or leave, new bullets and table rows among them
 - differences that Word did not track. Some of these may be your own changes,
   made since you sent the copy
-- changes to make by hand, such as a new table row, or a figure that comes
-  from your data. These go in the Comments panel too, unless you say not to
+- changes to make by hand, such as one to a figure that comes from your data. These go in the Comments panel too, unless you say not to
 
 Nothing changes until you press the button, and then Undo takes it back. New
-words come in plain, so any bold or italic has to be put on again. You can bring
+words come in plain, so any bold or italic has to be put on again. Where somebody made
+words bold or changed their colour, Quoin says which words. You can bring
 the same file back twice: what the document has already is not offered again.
 
 ## PowerPoint slides

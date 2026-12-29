@@ -24,6 +24,7 @@ import { SendDialog } from '../shell/SendDialog.tsx';
 import { SaveTemplateDialog, STARTER_WORDS, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
+import type { PreferencesPart } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { MENU_KEYS, keysFor, matches, setActiveShortcuts, shortcutGroups } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
@@ -156,7 +157,7 @@ function Window() {
   const [renaming, setRenaming] = useState(false);
   const [updating, setUpdating] = useState(false);
   useUpdateNotice(() => setUpdating(true));
-  const [preferences, setPreferences] = useState<boolean | 'swaps'>(false);
+  const [preferences, setPreferences] = useState<boolean | PreferencesPart>(false);
   const [focus, setFocus] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(null);
   const fitted = useRef(1);
@@ -712,6 +713,8 @@ function Window() {
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free focus mode typewriter quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language turn off stop switch spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
+      ...(backend.spelling ? [{ id: 'spelling', group: 'Actions', title: 'Choose how spelling is checked…', icon: 'chevron' as const, words: 'spell check checker dictionary british american english turn on off stop red lines underline preferences', run: () => setPreferences('spelling') }] : []),
+      ...(backend.grammar ? [{ id: 'grammar', group: 'Actions', title: 'Choose how grammar is checked…', icon: 'chevron' as const, words: 'grammar check checker languagetool proofread turn on off stop two lines underline preferences', run: () => setPreferences('grammar') }] : []),
       { id: 'swaps', group: 'Actions', title: 'Put words right as you type…', icon: 'chevron', words: 'replace autocorrect turn off stop auto correct autotext text expander abbreviation abbreviations shorthand typo typos mistype expand short for replacement', run: () => setPreferences('swaps') },
       { id: 'guide', group: 'Actions', title: 'Open the guide', icon: 'info', words: 'help tutorial getting started learn how to manual instructions handbook documentation docs support faq question introduction beginner first steps explain what is new user', run: () => openGuide() },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help keyboard hotkeys how do i', run: () => setShortcuts(true) },
@@ -747,7 +750,7 @@ function Window() {
       <LicencesDialog open={licences} onClose={() => setLicences(false)} />
       <RenameDialog open={renaming && doc !== null} name={doc?.name ?? ''} rename={rename} onClose={() => setRenaming(false)} />
       <UpdateDialog open={updating} onClose={() => setUpdating(false)} />
-      <PreferencesDialog open={preferences !== false} at={preferences === 'swaps' ? 'swaps' : undefined} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
+      <PreferencesDialog open={preferences !== false} at={typeof preferences === 'string' ? preferences : undefined} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
       <StarterDialog
         open={choosingStarter}
         picture={backend.starterPicture}

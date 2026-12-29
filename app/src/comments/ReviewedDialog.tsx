@@ -22,6 +22,10 @@ const day = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 };
 
+/** How many of the words that look different are shown. */
+const MOST_LOOKS = 6;
+const quotedList = (words: string[]) => new Intl.ListFormat('en-GB').format(words.map((w) => `“${plain(w)}”`));
+
 /** The words beside a change, without a sign for each picture among them. */
 const aside = (s: string) => s.replace(/\ufffc/g, '…');
 
@@ -30,6 +34,7 @@ function Words({ change: c }: { change: ReviewedChange }) {
   const lines = (s: string) => s.replace(/\n/g, ' ¶ ');
   return (
     <>
+      {c.row && <>{c.added.includes('\n') ? 'New rows' : 'A new row'} in a table: </>}
       {c.before && <>{c.before.length >= 40 && '…'}{aside(c.before)}</>}
       {c.removed && (
         <del className="text-danger line-through">
@@ -135,6 +140,8 @@ export function ReviewedDialog({ path, read, editIn, threads, change, onClose, o
   const hand = came ? byHand(came) : [];
   const news = [joined.comments > 0 && some(joined.comments, 'new comment', 'new comments'), joined.answers > 0 && some(joined.answers, 'new answer', 'new answers'), joined.settled > 0 && some(joined.settled, 'comment settled', 'comments settled')].filter((n) => n !== false);
   const something = news.length > 0 || taken.size > 0 || (keep && hand.length > 0);
+  const at = came?.lookedAt ?? [];
+  const looks = (came?.looks ?? 0) + at.length;
   const nothing = came !== null && list.length === 0 && news.length === 0;
 
   const take = (which: number[], on: boolean) =>
@@ -181,7 +188,7 @@ export function ReviewedDialog({ path, read, editIn, threads, change, onClose, o
           </Button>
           {!nothing && wrong === null && (
             <Button variant="primary" disabled={!something || busy} onClick={() => void bringIn()}>
-              {taken.size > 0 ? `Make ${some(taken.size, 'change', 'changes')}` : 'Add the comments'}
+              {taken.size > 0 ? `Make ${some(taken.size, 'change', 'changes')}` : news.length > 0 || hand.length > 0 ? 'Add the comments' : 'Make the changes'}
             </Button>
           )}
         </>
@@ -225,7 +232,11 @@ export function ReviewedDialog({ path, read, editIn, threads, change, onClose, o
               </details>
             )}
             {(came.had > 0 && !nothing) && <p className="text-sm text-muted">{some(came.had, 'more change is', 'more changes are')} in the document already.</p>}
-            {came.looks > 0 && <p className="text-sm text-muted">{some(came.looks, 'change', 'changes')} to how words look {came.looks === 1 ? 'is' : 'are'} not brought back.</p>}
+            {looks > 0 && (
+              <p className="text-sm text-muted">
+                {some(looks, 'change', 'changes')} to how words look, such as bold, {looks === 1 ? 'is' : 'are'} not brought back{at.length > 0 && <>: {quotedList(at.slice(0, MOST_LOOKS))}{at.length > MOST_LOOKS && ' and others'}</>}.
+              </p>
+            )}
             {!came.compared && <p className="text-sm text-muted">The document has an error in it, so changes made without tracking could not be looked for.</p>}
           </div>
         </DialogBody>
