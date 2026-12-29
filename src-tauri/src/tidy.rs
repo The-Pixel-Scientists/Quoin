@@ -73,6 +73,12 @@ pub async fn made_by_hand<R: Runtime>(
         .map_err(|e| e.to_string())
 }
 
+/// An equation, with its dollar signs, in words (issue #570).
+#[tauri::command]
+pub fn equation_in_words(math: String) -> Option<String> {
+    quoin_source::spoken(&math)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

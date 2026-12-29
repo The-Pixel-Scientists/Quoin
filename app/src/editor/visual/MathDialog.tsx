@@ -36,6 +36,8 @@ interface Props {
   /** Sends the edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
   onClose: () => void;
+  /** An equation in words, for a document in English (issue #570). */
+  inWords?: ((math: string) => Promise<string | null>) | undefined;
   /** Without it the drawn field comes first, and the Typst is a click away (#299). */
   expert?: boolean;
   /** Loads the drawn field; tests pass their own. */
@@ -44,10 +46,11 @@ interface Props {
 
 const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-mono text-sm font-normal';
 
-export function MathDialog({ target, apply, onClose, expert = true, load = loadMathLive }: Props) {
+export function MathDialog({ target, apply, onClose, inWords, expert = true, load = loadMathLive }: Props) {
   const [typst, setTypst] = useState('');
   const [block, setBlock] = useState(false);
   const [alt, setAlt] = useState('');
+  const [noWords, setNoWords] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [drawn, setDrawn] = useState<'loading' | 'ready' | 'failed'>('loading');
   /** The drawn field holds something that has no Typst, so what would be saved is not what is drawn. */
@@ -67,6 +70,7 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
     setTypst(body);
     setBlock(b);
     setAlt('range' in target ? (target.alt ?? '') : '');
+    setNoWords(false);
     setRefused(null);
     setUnread(false);
     setTypstAsked(!drawable(body));
@@ -137,6 +141,12 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
     else onClose();
   };
 
+  const words = async () => {
+    const said = await inWords!(wrapMath(typst, block)).catch(() => null);
+    setNoWords(said === null);
+    if (said !== null) setAlt(said);
+  };
+
   const saving = useRef(() => {});
   saving.current = () => void save();
 
@@ -198,6 +208,16 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
           What a screen reader says, such as “x squared plus one”. An accessible PDF export asks for it.
         </span>
       </label>
+      {inWords && (
+        <div className="flex flex-wrap items-center gap-x-3">
+          <Button variant="quiet" className="self-start" onClick={() => void words()} disabled={!typst.trim() || unread}>
+            Put it in words
+          </Button>
+          <p role="status" className="text-sm text-muted">
+            {noWords ? 'Quoin has no words for this one. Type them above.' : ''}
+          </p>
+        </div>
+      )}
       {refused && (
         <p role="alert" className="text-sm text-danger">
           {refused}

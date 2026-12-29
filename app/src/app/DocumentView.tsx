@@ -428,9 +428,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // Drawn as the pages are where it is a plain colour, as Settings writes it (#458).
   const paper = /^rgb\("(#[\da-f]{6})"\)$/i.exec(shown?.view.settings?.fill ?? rest?.main?.settings?.fill ?? '')?.[1];
   const written = languageOf(shown?.view.settings) ?? languageOf(rest?.main?.settings);
+  /** Quoin says equations in English, so only a document in English gets the words. */
+  const inEnglish = isEnglish(written);
   /** The side that lines do not start on. */
   const far = isFromRight(written) ? 'left' : 'right';
-  const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined && isEnglish(written);
+  const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined && inEnglish;
   useEffect(() => {
     if (!spellingOn || !shown || !backend.spelling) {
       setMisspelt(NO_WORDS);
@@ -582,6 +584,20 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     focusWriting();
     const still = ((await backend.madeByHand!(target).catch(() => [])).length ?? 0) - (all.length - chosen.length);
     say(still > 0 ? `Tidied up, but for ${still === 1 ? 'one that stays' : `${still} that stay`} as before. Undo takes it back.` : 'Tidied up. Undo takes it back.', 'success');
+  };
+  /** Puts the equations in words that have none, in every file that has some (issue #570). */
+  const sayEquations = async () => {
+    const files = new Set(findings?.flatMap((f) => (f.kind === 'equationAlt' && f.file ? [f.file] : [])));
+    let done = 0;
+    let why: string | null = null;
+    for (const f of files) {
+      const asked: Edit = { op: 'sayEquations' };
+      const refused = await (visual && f === file ? applyHere(asked) : editIn(f, asked));
+      if (refused === null) done++;
+      else why = refused;
+    }
+    if (done === 0) return say(why ?? 'Every equation has its words already.', why ? 'danger' : 'neutral');
+    say('The equations are in words now. Click one to read or change them.', 'success');
   };
   const tidyNow = useRef(tidyUp);
   tidyNow.current = tidyUp;
@@ -2398,7 +2414,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       {writing && shown?.file === file && (
         <ToolRow label="Writing tools" tools={writingTools.filter((t) => t !== false && t !== undefined)} />
       )}
-      <MathDialog expert={expert} target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
+      <MathDialog expert={expert} inWords={inEnglish ? backend.equationInWords : undefined} target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
       <SpellingDialog
         word={spellingAt}
         known={spellingAt !== null && !misspelt.has(spellingAt.word)}
@@ -2766,7 +2782,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           if (c === 'check')
             return (
               <div key={c} data-panel="check" className={cx(edge, 'bg-canvas/40')}>
-                <CheckPanel findings={findings} onFix={fix} onClose={onToggleCheck} />
+                <CheckPanel findings={findings} onFix={fix} onSayEquations={inEnglish ? () => void sayEquations() : undefined} onClose={onToggleCheck} />
               </div>
             );
           if (c === 'outline')

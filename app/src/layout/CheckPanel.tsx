@@ -12,10 +12,13 @@ interface Props {
   /** Null while there are no pages to look at. */
   findings: Finding[] | null;
   onFix: (finding: Finding) => void;
+  /** Puts every equation in words that has none, where Quoin can (issue #570). */
+  onSayEquations?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
 }
 
-export function CheckPanel({ findings, onFix, onClose }: Props) {
+export function CheckPanel({ findings, onFix, onSayEquations, onClose }: Props) {
+  const equations = findings?.filter((f) => f.kind === 'equationAlt' && f.file).length ?? 0;
   return (
     <section aria-labelledby="check-heading" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
@@ -35,6 +38,12 @@ export function CheckPanel({ findings, onFix, onClose }: Props) {
             ? 'Nothing to put right. This looks for what can be told by rule, so read the alt text and link words through yourself too.'
             : `${countFindings(findings.length)} to put right for people who use a screen reader or move by headings.`}
       </p>
+      {onSayEquations && equations > 1 && (
+        <div className="flex flex-col items-start gap-1 px-4 pb-3 text-sm">
+          <Button onClick={onSayEquations}>Put all {equations} equations in words</Button>
+          <p className="text-muted">Quoin works them out from the symbols. Read them through: you know what yours mean.</p>
+        </div>
+      )}
       {findings !== null && findings.length > 0 && (
         <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto px-4 pb-4">
           {findings.map((f, i) => {

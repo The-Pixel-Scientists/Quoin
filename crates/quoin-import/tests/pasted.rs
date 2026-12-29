@@ -45,6 +45,20 @@ print("hi")  # not a heading
 }
 
 #[test]
+fn equations_alone_say_that_it_is_markdown() {
+    // #568: what the Copy button of a chat assistant gives.
+    let made = "So $E = m c^2$ holds:";
+    for text in ["So \\(E = mc^2\\) holds:", "So $E = mc^2$ holds:"] {
+        assert_eq!(typst(text), made);
+    }
+    assert_eq!(
+        typst("1. So\n\n   \\[\n   x = \\frac{a}{b}\n   \\]\n\n   holds.\n2. And"),
+        "+ So\n\n  $ x = frac(a, b) $\n\n  holds.\n\n+ And"
+    );
+    assert_eq!(typst("$$\nx^2\n$$"), "$ x^2 $");
+}
+
+#[test]
 fn pictures_and_names_of_the_text_do_not_come_with_it() {
     let text = "# Notes {#top}\n\nSee ![a quay](quay.png) and [up](#top).\n\n![](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)\n\n[local](/etc/passwd) {{< include /etc/passwd >}}\n";
     assert_eq!(
@@ -70,6 +84,9 @@ fn words_with_signs_of_their_own_stay_words() {
         "** not ** this **",
         "-----\nA line above\n-----",
         "array[0](https) is no link",
+        "echo $HOME_DIR and $PATH",
+        "$x = $y; $z = \"a^b\"",
+        "Tides\\[1\\] were high \\(see below\\)",
     ] {
         assert!(pasted_markdown(text).is_none(), "{text}");
     }

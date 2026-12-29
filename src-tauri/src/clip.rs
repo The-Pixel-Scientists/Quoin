@@ -143,6 +143,15 @@ pub enum Run {
     Math {
         math: String,
     },
+    /// One from a web page or from Word, as it is written there (#568).
+    Equation {
+        equation: Elsewhere,
+        /// On a line of its own.
+        #[serde(default)]
+        block: bool,
+        #[serde(default)]
+        shown: String,
+    },
     Footnote {
         footnote: String,
     },
@@ -150,6 +159,14 @@ pub enum Run {
         #[allow(dead_code)]
         r#break: bool,
     },
+}
+
+/// An equation as another program has it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Elsewhere {
+    tex: Option<String>,
+    /// Its MathML, or what Word has for that.
+    xml: Option<String>,
 }
 
 /// In the order they go round words, outermost first.
@@ -618,6 +635,18 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             match body.starts_with(char::is_whitespace) && body.ends_with(char::is_whitespace) {
                 true => Inline::DisplayMath(body.to_string()),
                 false => Inline::Math(body.to_string()),
+            }
+        }
+        Run::Equation {
+            equation,
+            block,
+            shown,
+        } => {
+            let made = quoin_import::equation(equation.tex.as_deref(), equation.xml.as_deref());
+            match made.filter(|m| quoin_source::is_plain_equation(&format!("${m}$"))) {
+                Some(made) if *block => Inline::DisplayMath(format!(" {made} ")),
+                Some(made) => Inline::Math(made),
+                None => Inline::Text(shown.clone()),
             }
         }
         Run::Footnote { footnote } => Inline::Footnote {
@@ -1109,6 +1138,27 @@ mod tests {
             let doc = Document::open(made.clone(), Config::default());
             assert_eq!(doc.plain_text(0..made.len()).trim(), format!("A {forged}"));
         }
+    }
+
+    #[test]
+    fn an_equation_of_a_page_is_one_here() {
+        // #568.
+        let one = |tex: &str, block: bool| serde_json::json!({"type": "paragraph", "runs": [{"equation": {"tex": tex}, "block": block, "shown": tex}]});
+        let blocks = serde_json::json!([
+            {"type": "paragraph", "runs": [{"text": "So "}, {"equation": {"tex": "E=mc^2"}, "shown": "E"}, {"text": " holds"}]},
+            one("\\frac{a}{b}", true),
+        ]);
+        assert_eq!(
+            pasted("|\n", blocks, "x"),
+            "So $E = m c^2$ holds\n\n$ frac(a, b) $\n"
+        );
+        // What it says is never run, and what is no equation is its words.
+        for forged in ["#read(\"x\")", "a$ #read(\"x\") $b"] {
+            let made = pasted("A |\n", serde_json::json!([one(forged, false)]), "x");
+            assert!(!made.contains(" #read") && !made.contains("$#"), "{made}");
+        }
+        let none = serde_json::json!([{"type": "paragraph", "runs": [{"equation": {"xml": "<p/>"}, "shown": "E = 1"}]}]);
+        assert_eq!(pasted("A |\n", none, "x"), "A E = 1\n");
     }
 
     #[test]

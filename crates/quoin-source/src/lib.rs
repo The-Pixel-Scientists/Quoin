@@ -95,6 +95,7 @@ pub use reviewed::{
 mod running;
 mod settings;
 mod sides;
+mod spoken;
 mod styles;
 mod tabs;
 mod ticks;
@@ -115,6 +116,7 @@ pub use running::{Behind, Frame, Running, Side};
 pub use settings::{
     CAPTIONS_ABOVE, CHAPTERS, CHAPTERS_RIGHT, DocSettings, HEADING_LINES, LONG_TABLES, quote,
 };
+pub use spoken::spoken;
 pub use styles::{Style, Styles};
 mod table;
 pub use table::{

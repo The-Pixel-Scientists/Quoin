@@ -530,6 +530,8 @@ export interface Backend {
   chapters?(): Promise<Chapter[]>;
   /** What a file has that was made by hand to look like a heading, a list and so on (issue #528). */
   madeByHand?(file: string): Promise<ByHand[]>;
+  /** An equation, with its dollar signs, in English words, or null where Quoin has none for it (issue #570). */
+  equationInWords?(math: string): Promise<string | null>;
   /** What the document's other files say, for the file at `path` (issue #212). */
   restOfDocument?(path: string): Promise<Rest>;
   /** Copies a file dropped on the window into the document; answers its path there. */
@@ -688,6 +690,7 @@ export const desktopBackend: Backend = {
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   chapters: () => call('chapters'),
   madeByHand: (file) => call('made_by_hand', { path: file }),
+  equationInWords: (math) => call('equation_in_words', { math }),
   restOfDocument: (path) => call('rest_of_document', { path }),
   findInFiles: (query, matchCase) => call('find_in_files', { query, matchCase }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),

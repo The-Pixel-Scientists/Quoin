@@ -12,6 +12,8 @@ mod inline;
 mod lists;
 mod look;
 mod maths;
+
+pub(crate) use maths::formula;
 mod pages;
 mod table;
 mod write;
