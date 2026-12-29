@@ -125,6 +125,17 @@ Some of it goes by other names in LibreOffice:
 
 A file with a password has to be saved without it first.
 
+## From WordPad, TextEdit and other rich text
+
+Quoin opens rich text files, `.rtf`. TextEdit on a Mac saves these unless told otherwise,
+WordPad did for thirty years, and many older programs still do. Styles, headings, lists,
+tables, pictures, footnotes, links, comments, equations, headers and footers come across, as
+far as the program wrote them down.
+
+A file that ends in `.doc` comes in where it is rich text, a web page or a newer Word document
+inside, as many of those that other programs make are. One from Word 2003 or older does not:
+open it in Word or LibreOffice, save it as `.docx`, and import that.
+
 ## From a web page
 
 Quoin opens `.html` files: a page that you saved in a browser, and what Notion, Google Docs,

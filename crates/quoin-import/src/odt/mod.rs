@@ -16,7 +16,7 @@ mod maths;
 pub(crate) use maths::formula;
 mod pages;
 mod table;
-mod write;
+pub(crate) mod write;
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};

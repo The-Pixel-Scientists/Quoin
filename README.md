@@ -39,7 +39,7 @@ a release, [Installing Fairfold Quoin](docs/INSTALL.md) has the steps for each s
   figures straight from a [Tally](https://github.com/The-Pixel-Scientists/Tally)
   project, and Quoin shows you what changed when they are newer.
 - **Export.** PDF (including PDF/A and tagged PDF/UA-1), Word, PowerPoint,
-  EPUB, web page, LaTeX, PNG and SVG. Import from Word, LibreOffice,
+  EPUB, web page, LaTeX, PNG and SVG. Import from Word, LibreOffice, rich text,
   Markdown, LaTeX and web pages.
 - **Keep the source.** One click shows the Typst source, and any Typst file
   opens. Anything the editor does not understand is kept exactly as written.

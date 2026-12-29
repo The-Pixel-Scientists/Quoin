@@ -231,8 +231,6 @@ fn is_drawing(bytes: &[u8]) -> bool {
     read.is_ok_and(|d| d.root_element().has_tag_name(name))
 }
 
-/// A file name of lower case letters, digits and dashes from the last part
-/// of `name`.
 /// What an address such as `image/png;base64,iVBO...` holds. Drawings are
 /// often written out in one as they are.
 fn in_address(data: &str) -> Option<Vec<u8>> {
@@ -289,6 +287,8 @@ pub(crate) fn percent_decode(url: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A file name of lower case letters, digits and dashes from the last part
+/// of `name`.
 fn slug(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let stem = base.rsplit_once('.').map_or(base, |(s, _)| s);
