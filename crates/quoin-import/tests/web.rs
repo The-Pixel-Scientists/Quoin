@@ -110,6 +110,19 @@ fn a_note_marked_twice() {
     );
 }
 
+/// Word names places in a page for itself (issue #584).
+#[test]
+fn a_link_to_a_place_that_word_named_is_not_told_of() {
+    let folder = Folder::new();
+    let html = r##"<p><a href="#_Toc249436395">Tides</a> and <a href="#piers">piers</a></p>"##;
+    folder.write("page.htm", html.as_bytes());
+    let notes = import(&folder.path("page.htm")).unwrap().notes.join(" ");
+    assert!(
+        notes.contains("#piers") && !notes.to_lowercase().contains("_toc"),
+        "{notes}"
+    );
+}
+
 #[test]
 fn pages_in_older_letters_and_damaged_ones() {
     let folder = Folder::new();

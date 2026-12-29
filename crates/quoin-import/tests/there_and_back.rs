@@ -1006,3 +1006,12 @@ fn clauses_that_hang_keep_their_numbers_apart_and_their_place() {
         );
     }
 }
+
+#[test]
+fn a_footnote_marked_twice_is_still_one() {
+    let text = "The quay#footnote[Built in 1820.]<built> and the pier#footnote[Later.].\n\nThe quay#footnote(<built>) is older.\n";
+    assert_eq!(
+        words(&there_and_back(text)),
+        "The quay#footnote[Built in 1820.]<note> and the pier#footnote[Later.].\n\nThe quay#footnote(<note>) is older."
+    );
+}

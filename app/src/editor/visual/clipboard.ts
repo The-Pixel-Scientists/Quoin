@@ -240,10 +240,17 @@ function placeEquations(body: HTMLElement) {
     const equation = document.createElement('span');
     equation.dataset['equation'] = xml;
     equation.dataset['block'] = String(comment.data.includes('<m:oMathPara'));
-    // The picture stands between the next two, which may be out of the words that hold this one.
-    const [from, to] = [comments[i + 1], comments[i + 2]];
-    if (from && to && /^\[if !msEquation/i.test(from.data) && /^\[endif/i.test(to.data) && from.parentNode === to.parentNode) {
-      while (from.nextSibling && from.nextSibling !== to) from.nextSibling.remove();
+    // The picture stands from the next one, which may be out of the words that hold this one, to its
+    // own end. Word has more of the kind between them, some whole in one comment (issue #581).
+    const from = comments[i + 1];
+    if (from && /^\[if !msEquation/i.test(from.data)) {
+      let open = 0;
+      const to = comments.slice(i + 1).find((c) => {
+        if (/^\[if/i.test(c.data) && !/\[endif\]$/i.test(c.data)) open++;
+        else if (/^\[endif/i.test(c.data)) open--;
+        return open === 0;
+      });
+      if (to && from.parentNode === to.parentNode) while (from.nextSibling && from.nextSibling !== to) from.nextSibling.remove();
     }
     comment.replaceWith(equation);
   });

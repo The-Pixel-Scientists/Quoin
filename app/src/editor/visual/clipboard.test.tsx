@@ -53,6 +53,12 @@ describe('an equation that was copied (issue #568)', () => {
       ' holds',
     ]);
     expect(readCopied(html).pictures).toBe(0);
+    // Word puts a drawing for old programs in there too (issue #581).
+    const drawn = `<span style='position:relative'><!--[if gte vml 1]><v:shapetype id="_x0000_t75"><v:f eqn="x"/></v:shapetype><v:shape id="_x0000_i1025" style='width:31.5pt'><v:imagedata src="a.png" o:title="" chromakey="white"/></v:shape><![endif]--><![if !vml]><img width=42 height=30 src="data:image/png;base64,iVBORw0KGgo=" v:shapes="_x0000_i1025"><![endif]></span>`;
+    const real = readCopied(html.replace('<span><img width=9 src="file:///C:/x.png"></span>', drawn).replace('</p></body>', '</p><p class=MsoNormal><img width=42 src="data:image/png;base64,iVBORw0KGgo="></p></body>'));
+    expect(real.blocks?.map((b) => b.type)).toEqual(['paragraph', 'picture']);
+    expect(real.blocks?.[0]).toEqual(block);
+    expect([real.pictures, real.files.length]).toEqual([0, 1]);
   });
 });
 

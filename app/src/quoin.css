@@ -743,6 +743,14 @@
 .q-plain .q-visual .q-chip-label::before {
   font-size: 0.6rem;
 }
+/* That of a footnote would stand between its number and the next word. It
+   shows only while it is chosen with the arrow keys. */
+.q-plain .q-visual .q-chip-note-name:not(.ProseMirror-selectednode) {
+  width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
 .q-visual .q-fixed {
   display: block;
 }

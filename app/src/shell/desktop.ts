@@ -24,6 +24,9 @@ export const pickFolder = () => invoke<string | null>('pick_folder_command');
 /** A document written elsewhere, to import, or null when the person cancels. */
 export const pickImportFile = () => invoke<string | null>('pick_import_file');
 
+/** Refuses, with a sentence for the person, a document that cannot be imported. */
+export const checkImport = (source: string) => invoke<void>('check_import', { source });
+
 /** A Word copy of the document that someone reviewed, or null when the person cancels. */
 export const pickReviewedFile = () => invoke<string | null>('pick_reviewed_file');
 

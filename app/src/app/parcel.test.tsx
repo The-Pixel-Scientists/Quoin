@@ -15,7 +15,7 @@ import type { Backend, DocumentInfo } from './backend.ts';
 
 type ShellEvents = Parameters<typeof Desktop.listenToShell>[0];
 
-const shell = vi.hoisted(() => ({ on: null as ShellEvents | null, pending: ['/docs/report'] }));
+const shell = vi.hoisted(() => ({ on: null as ShellEvents | null, pending: ['/docs/report'], asked: vi.fn(async () => '/docs/theirs') }));
 
 vi.mock('../shell/desktop.ts', async (original) => ({
   ...(await original<typeof Desktop>()),
@@ -23,7 +23,10 @@ vi.mock('../shell/desktop.ts', async (original) => ({
   takePendingOpens: async () => shell.pending.splice(0),
   recentDocuments: async () => [],
   setWindowUnsaved: async () => {},
-  pickNewFolder: async () => '/docs/theirs',
+  pickNewFolder: shell.asked,
+  checkImport: async (source: string) => {
+    if (source.endsWith('.doc')) throw 'That file is from Word 2003 or older (.doc).';
+  },
   pickSavePath: async (_title: string, name: string) => `/out/${name}`,
 }));
 
@@ -31,6 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('quoin.mode', 'basic');
   shell.pending = ['/docs/report'];
+  shell.asked.mockClear();
 });
 
 function setup() {
@@ -94,6 +98,16 @@ describe('a document sent as one file (issue #279)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Choose a folder' }));
     await waitFor(() => expect(imported).toHaveBeenCalledWith('/docs/theirs', 'C:\\docs\\Plan.docx'));
     expect(opened).not.toHaveBeenCalledWith('C:\\docs\\Plan.docx');
+  });
+
+  it('says that it cannot read an old Word file before it asks for a folder (issue #584)', async () => {
+    const { imported } = setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => shell.on!.open('C:\\docs\\Plan.doc'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }));
+    expect(await screen.findByText('That file is from Word 2003 or older (.doc).')).toBeTruthy();
+    expect(shell.asked).not.toHaveBeenCalled();
+    expect(imported).not.toHaveBeenCalled();
   });
 
   it('asks before opening one that is dropped', async () => {

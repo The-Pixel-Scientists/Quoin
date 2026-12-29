@@ -10,7 +10,7 @@ import { UpdateDialog, useUpdateNotice } from '../shell/updates.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickReviewedFile, pickWordTemplate, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, checkImport, pickReviewedFile, pickWordTemplate, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { KeptDifference } from '../shell/KeptVersion.tsx';
@@ -289,6 +289,8 @@ function Window() {
       const source = given ?? (await pickImportFile());
       if (!source) return;
       const from = typeof source === 'string' ? (source.split(/[\\/]/).pop() ?? source) : source.name;
+      // Nobody is asked where to keep what cannot come in (issue #584).
+      if (typeof source === 'string' && !isParcel(from)) await checkImport(source);
       const path = await pickNewFolder(isParcel(from) ? `Where to keep ${from}` : `Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
       if (!path) return;
       const came = await importAt(path, source);
