@@ -13,6 +13,8 @@ use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 
 mod beside;
 mod blanks;
+mod by_hand;
+pub use by_hand::{ByHand, Meant};
 mod captions;
 mod cases;
 mod cell_lists;

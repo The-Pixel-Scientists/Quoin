@@ -40,6 +40,9 @@ pub enum Edit {
     PasteText {
         at: usize,
         text: String,
+        /// Only the words, with any signs of Markdown as they are (#529).
+        #[serde(default)]
+        plain: bool,
     },
     /// Something copied with its formatting; `text` is the plain words.
     PasteRich {
@@ -585,6 +588,12 @@ pub enum Edit {
     },
     /// Lets long tables in figures go on over the pages (issue #359).
     LongTables,
+    /// Makes real headings, lists and so on of those made by hand that are
+    /// chosen, by their places among the `of` that there are (issue #528).
+    MakeReal {
+        chosen: Vec<usize>,
+        of: usize,
+    },
     /// Has the document's bibliography read `file`, adding one at the end
     /// when there is none (#212).
     ListBibliography {
@@ -1771,10 +1780,17 @@ impl EditorDoc {
                 Some(under) => with_caret(Ok(under), &mut set_caret),
                 None => d.insert_text(*at, text),
             },
-            Edit::PasteText { at, text } => crate::clip::paste(d, *at, &[], text).map(|made| {
-                set_caret = made.1;
-                made.0
-            }),
+            Edit::PasteText { at, text, plain } => {
+                let blocks = if *plain { None } else { quoin_import::pasted_markdown(text) };
+                let made = match blocks {
+                    Some(blocks) => crate::clip::paste_blocks(d, *at, &blocks, text),
+                    None => crate::clip::paste(d, *at, &[], text),
+                };
+                made.map(|made| {
+                    set_caret = made.1;
+                    made.0
+                })
+            }
             Edit::PasteRich { at, blocks, text } => {
                 crate::clip::paste(d, *at, blocks, text).map(|(patch, caret)| {
                     set_caret = caret;
@@ -1824,6 +1840,10 @@ impl EditorDoc {
                 Some(patch) => Ok(patch),
                 None => return Ok(self.view(None)),
             },
+            Edit::MakeReal { of, .. } if d.by_hand().len() != *of => {
+                return Err("The document has changed since. Open this again.".into());
+            }
+            Edit::MakeReal { chosen, .. } => d.make_real(chosen),
             Edit::ListBibliography { file } => match d.list_bibliography(file) {
                 Listing::Add(patch) => Ok(patch),
                 Listing::Listed => return Err("The list of references reads that file already.".into()),
@@ -2811,6 +2831,7 @@ impl EditorDoc {
                 | Edit::ListBibliography { .. }
                 | Edit::ReadyReferences { .. }
                 | Edit::LongTables
+                | Edit::MakeReal { .. }
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
                 | Edit::PutInOrder { .. }
@@ -3768,6 +3789,7 @@ mod tests {
                 Edit::PasteText {
                     at: caret,
                     text: "One *a* #b.\r\n\r\nTwo.".into(),
+                    plain: false,
                 },
             );
             assert!(
@@ -4790,6 +4812,54 @@ mod tests {
             };
             assert_eq!(edit(&mut doc, typed).source, left);
         }
+    }
+
+    #[test]
+    fn pasted_markdown_is_what_its_signs_mean() {
+        let paste = |at, plain, text: &str| Edit::PasteText {
+            at,
+            text: text.into(),
+            plain,
+        };
+        let answer = "### Boats\n\nThe **Ann** and\n[others](https://example.org).\n\n| Boat | Crew |\n|---|---|\n| Ann | 3 |\n";
+        let mut doc = EditorDoc::open("One.\n", None);
+        let v = edit(&mut doc, paste(4, false, answer));
+        assert_eq!(
+            v.source,
+            "One.\n\n=== Boats\n\nThe *Ann* and #link(\"https://example.org\")[others].\n\n#table(\n  columns: 2,\n  table.header[Boat][Crew],\n  [Ann], [3],\n)\n"
+        );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One.\n");
+        // Among the words of a paragraph.
+        let v = edit(&mut doc, paste(3, false, " **or two**"));
+        assert_eq!(v.source, "One *or two*.\n");
+        assert_eq!(v.caret, Some("One *or two*".len()));
+        edit(&mut doc, Edit::Undo);
+        let v = edit(&mut doc, paste(3, true, " **or two**"));
+        assert_eq!(v.source, "One \\*\\*or two\\*\\*.\n");
+        // Into the cells of a table.
+        let mut doc = EditorDoc::open("#table(columns: 2, [a], [b], [c], [d])\n", None);
+        let v = edit(
+            &mut doc,
+            paste(20, false, "| **1** | 2 |\n|---|---|\n| 3 | 4 |"),
+        );
+        assert_eq!(v.source, "#table(columns: 2, [*1*], [2], [3], [4])\n");
+    }
+
+    #[test]
+    fn what_was_made_by_hand_becomes_real_in_one_step() {
+        let source =
+            "#set page(paper: \"a4\")\n\n*1\\. Boats*\n\nA.\n\n*2\\. Nets*\n\n• rope\n\n• lamp\n";
+        let mut doc = EditorDoc::open(source, None);
+        let all = |of| Edit::MakeReal {
+            chosen: vec![0, 1, 2, 3],
+            of,
+        };
+        assert!(doc.edit(&all(3)).is_err());
+        assert_eq!(
+            edit(&mut doc, all(4)).source,
+            "#set page(paper: \"a4\")\n#set heading(numbering: \"1.1\")\n\n= Boats\n\nA.\n\n= Nets\n\n- rope\n- lamp\n"
+        );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
     }
 
     #[test]

@@ -234,27 +234,70 @@ fn formatted(doc: &Document, at: usize, rich: &[Rich], text: &str) -> Option<(Pa
     if let Some(runs) = alone(rich)
         && (matches!(rich, [Rich::Paragraph { .. }]) || doc.among_words(at))
     {
-        let mut markup = words(&inlines(runs));
-        // The space at either end of what was copied is part of it.
-        if text.starts_with(' ') {
-            markup.insert(0, ' ');
-        }
-        if text.ends_with(' ') {
-            markup.push(' ');
-        }
-        return doc.paste_words(at, &markup).ok();
+        return doc.paste_words(at, &spaced(&inlines(runs), text)).ok();
     }
-    let blocks = written(rich);
+    put(doc, at, &written(rich))
+}
+
+/// The markup of `runs`, with the space at either end of what was copied,
+/// which is part of it.
+fn spaced(runs: &[Inline], text: &str) -> String {
+    let space = |is: bool| if is { " " } else { "" };
+    let (before, after) = (space(text.starts_with(' ')), space(text.ends_with(' ')));
+    format!("{before}{}{after}", words(runs))
+}
+
+/// `blocks` at `at`, as they are to be written.
+fn put(doc: &Document, at: usize, blocks: &[Block]) -> Option<(Patch, usize)> {
     if blocks.is_empty() {
         return None;
     }
-    if let [Block::List { items, .. }] = blocks.as_slice()
+    if let [Block::List { items, .. }] = blocks
         && let Some(items) = flat(items)
         && let Ok(made) = doc.paste_items(at, &items)
     {
         return Some(made);
     }
-    doc.paste_written(at, &markup(&blocks)).ok()
+    doc.paste_written(at, &markup(blocks)).ok()
+}
+
+/// Patch to paste what plain text said in Markdown (issue #529), as
+/// [`paste`] does.
+pub fn paste_blocks(
+    doc: &Document,
+    at: usize,
+    blocks: &[Block],
+    text: &str,
+) -> Result<(Patch, Option<usize>), EditError> {
+    if let [Block::Table(table)] = blocks
+        && doc.in_table(at)
+    {
+        let rows = table.header.iter().chain(&table.rows).enumerate();
+        let cells: Vec<_> = rows
+            .flat_map(|(row, cells)| {
+                let one = move |(column, c): (usize, &Cell)| (row, column, body_of(&c.blocks));
+                cells.iter().enumerate().map(one)
+            })
+            .collect();
+        let (patch, caret) = doc.fill_cells(at, &cells)?;
+        return Ok((patch, Some(caret)));
+    }
+    let made = match blocks {
+        [Block::Paragraph(runs)] => doc.paste_words(at, &spaced(runs, text)).ok(),
+        _ => put(doc, at, blocks),
+    };
+    match made {
+        Some((patch, caret)) => Ok((patch, Some(caret))),
+        None => paste(doc, at, &[], text),
+    }
+}
+
+/// What a cell with `blocks` in it has between its brackets.
+fn body_of(blocks: &[Block]) -> String {
+    match blocks {
+        [Block::Paragraph(runs)] => words(runs),
+        _ => markup(blocks).trim().to_string(),
+    }
 }
 
 /// The most cells that go into those of a table in the document.
@@ -274,12 +317,7 @@ fn cells_of(rich: &[Rich], text: &str) -> Vec<(usize, usize, String)> {
                     while taken.contains(&(row, column)) {
                         column += 1;
                     }
-                    let blocks = written(&c.blocks);
-                    let body = match blocks.as_slice() {
-                        [Block::Paragraph(runs)] => words(runs),
-                        _ => markup(&blocks).trim().to_string(),
-                    };
-                    out.push((row, column, body));
+                    out.push((row, column, body_of(&written(&c.blocks))));
                     let (wide, deep) = (c.columns.clamp(1, 100), c.rows.clamp(1, 1000));
                     let places = (row..row + deep)
                         .flat_map(|r| (column..column + wide).map(move |c| (r, c)));

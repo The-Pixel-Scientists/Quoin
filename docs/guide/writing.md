@@ -149,8 +149,11 @@ To make one, use the menu beside **Pages** or press Ctrl+Alt+1, 2 or 3.
 - What you paste from Word, an email or a web page keeps its headings, bold and
   italic words, links, lists and tables. Its fonts, colours and sizes stay behind.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
-  an address, a poem or a hymn. A copied picture, such as a screenshot, goes
-  in as a dropped one does.
+  an address, a poem or a hymn.
+- Text written in Markdown, such as an answer from a chat assistant or part of a
+  README, arrives as what its signs mean: headings, bold words, links, tables, code,
+  equations and footnotes. Ctrl+Shift+V keeps the stars and hashes.
+- A copied picture, such as a screenshot, goes in as a dropped one does.
 - A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
   among the words are left out, and Quoin says how many: copy each one on its own, or
   use **Picture**.

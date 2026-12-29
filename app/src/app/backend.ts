@@ -368,6 +368,20 @@ export interface FontFamily {
   from: 'quoin' | 'document' | 'computer';
 }
 
+/** Something that only looks like what it is meant to be. */
+export interface ByHand {
+  /** Its place among all of them, by which it is chosen. */
+  n: number;
+  /** `numbers` are those typed before the headings. */
+  what: 'title' | 'heading' | 'numbers' | 'bullets' | 'list' | 'caption' | 'contents';
+  /** Of a heading. */
+  level: number | null;
+  /** How it starts. */
+  words: string;
+  /** How many paragraphs a list has, or headings a number. */
+  count: number;
+}
+
 /** One file's matches of the words looked for: how many, and those listed. */
 export interface Chapter {
   file: string;
@@ -505,6 +519,8 @@ export interface Backend {
   wholePicture?(file: string, path: string): Promise<{ path: string; wider: number } | null>;
   /** The files a person writes in, in the order they print, with the first heading of each (issue #207). */
   chapters?(): Promise<Chapter[]>;
+  /** What a file has that was made by hand to look like a heading, a list and so on (issue #528). */
+  madeByHand?(file: string): Promise<ByHand[]>;
   /** What the document's other files say, for the file at `path` (issue #212). */
   restOfDocument?(path: string): Promise<Rest>;
   /** Copies a file dropped on the window into the document; answers its path there. */
@@ -661,6 +677,7 @@ export const desktopBackend: Backend = {
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   chapters: () => call('chapters'),
+  madeByHand: (file) => call('made_by_hand', { path: file }),
   restOfDocument: (path) => call('rest_of_document', { path }),
   findInFiles: (query, matchCase) => call('find_in_files', { query, matchCase }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),

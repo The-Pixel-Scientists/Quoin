@@ -81,6 +81,8 @@ describe('searching the guide', () => {
     ['help', 'This guide'],
     ['spell check', 'Spelling'],
     ['watermark', 'Colours and pictures'],
+    ['paste markdown', 'Text written in Markdown'],
+    ['bold lines into headings', 'Tidy up headings and lists made by hand'],
     ['tabels', 'Tables'],
     ['formula', 'An equation looks as it does on the pages'],
   ])('answers “%s” with “%s”', (query, title) => expect(first(query)).toBe(title));

@@ -34,7 +34,7 @@ pub struct ItemNumber {
 }
 
 /// `n` as Typst counts with `sign`.
-fn counted(sign: char, mut n: usize) -> String {
+pub(crate) fn counted(sign: char, mut n: usize) -> String {
     let mut out = String::new();
     match sign {
         _ if n == 0 => return "0".into(),

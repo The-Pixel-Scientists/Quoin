@@ -201,10 +201,16 @@ describe('pasting', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'pasteRich', at, blocks: [p(strong('new'))], text: 'new' }]));
     fireEvent.keyDown(box, { key: 'V', ctrlKey: true, shiftKey: true });
     paste(copied);
-    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'pasteText', at, text: 'new' }));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'pasteText', at, text: 'new', plain: true }));
     // Only that once.
     paste(copied);
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
+  });
+
+  it('has the shell read plain text, which may be written in Markdown (#529)', async () => {
+    const { edits, paste } = open();
+    paste({ 'text/plain': '## Boats' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'pasteText', at, text: '## Boats' }]));
   });
 
   it('gives back what was selected when the paste is refused', async () => {

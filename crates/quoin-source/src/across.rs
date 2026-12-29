@@ -27,7 +27,7 @@ impl Across {
         }
     }
 
-    fn open(self) -> &'static str {
+    pub(crate) fn open(self) -> &'static str {
         match self {
             Across::Left => "#align(left)[",
             Across::Centre => "#align(center)[",

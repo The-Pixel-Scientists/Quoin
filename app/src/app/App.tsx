@@ -278,7 +278,9 @@ function Window() {
     [desktop, backend, refreshStarters],
   );
   const withSlots = useMemo(() => starters.filter((s) => s.slots), [starters]);
-  const [importNotes, setImportNotes] = useState<{ from: string; notes: string[] } | null>(null);
+  const [importNotes, setImportNotes] = useState<{ from: string; notes: string[]; byHand: boolean } | null>(null);
+  /** The window that makes real headings of those made by hand is to open (issue #528). */
+  const [tidy, setTidy] = useState(false);
   const importFile = useCallback(async (given?: File | string) => {
     try {
       const source = given ?? (await pickImportFile());
@@ -286,10 +288,12 @@ function Window() {
       const from = typeof source === 'string' ? (source.split(/[\\/]/).pop() ?? source) : source.name;
       const path = await pickNewFolder(isParcel(from) ? `Where to keep ${from}` : `Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
       if (!path) return;
-      const notes = await importAt(path, source);
-      if (!notes) return;
-      if (notes.length > 0) setImportNotes({ from, notes });
+      const came = await importAt(path, source);
+      if (!came) return;
+      const byHand = came.byHand && !isParcel(from);
+      if (came.notes.length > 0) setImportNotes({ from, notes: came.notes, byHand });
       else if (isParcel(from)) say(`This is your own copy of ${from}, in the folder you chose.`, 'success');
+      else if (byHand) say(`Imported ${from}. Some of its headings or lists were made by hand, and Quoin can make real ones of them.`, 'success', false, { label: 'Tidy up', run: () => setTidy(true) });
       else say(`Imported ${from}. The original is unchanged.`, 'success');
     } catch (e) {
       failed(e);
@@ -724,7 +728,7 @@ function Window() {
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} guide={guide.shown && <GuidePanel guide={guide} />} onGuide={openGuide} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} onChangeTemplate={desktop ? changeTemplate : undefined} onPutTemplateBack={canPutBack ? putTemplateBack : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} tidy={tidy} onTidy={() => setTidy(false)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} onChangeTemplate={desktop ? changeTemplate : undefined} onPutTemplateBack={canPutBack ? putTemplateBack : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
@@ -780,7 +784,7 @@ function Window() {
           if (importing) void importFile(importing);
         }}
       />
-      <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
+      <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} onTidy={() => setTidy(true)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting !== false} start={typeof exporting === 'string' ? exporting : undefined} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} page={pages[0]} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
         setExporting(false);
