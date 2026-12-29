@@ -8,7 +8,7 @@
 // The shell writes these as Typst (src-tauri/src/clip.rs).
 
 import type { Entry, Side } from './model.ts';
-import { bytesOf, paired, rtfPictures } from './rtfPictures.ts';
+import { bytesOf, isAsWide, paired, rtfPictures } from './rtfPictures.ts';
 import { shareOf } from './sizes.ts';
 
 export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' | 'super' | 'sub' | 'code';
@@ -754,36 +754,53 @@ function altOf(img: HTMLElement): string {
   return /AI-generated content may be incorrect|^(picture|image|graphic) ?\d*$|\.(png|jpe?g|gif|bmp|tiff?|webp|svg)$/i.test(alt) ? '' : alt;
 }
 
-const ENDINGS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+/** How the file of each kind of picture starts, with a dot for any letter. */
+const STARTS: [RegExp, type: string, ending: string][] = [
+  [/^\x89PNG/, 'image/png', 'png'],
+  [/^\xff\xd8\xff/, 'image/jpeg', 'jpg'],
+  [/^GIF8/, 'image/gif', 'gif'],
+  [/^RIFF[^]{4}WEBP/, 'image/webp', 'webp'],
+];
 /** The most of one picture, as letters in the address that holds it. */
 const MOST_PICTURE = 40_000_000;
 
+/**
+ * A picture as a file, named for what is in it. Browsers and Word say that
+ * many a JPEG is a PNG, and Typst goes by the name (issue #580).
+ */
+function fileOf(bytes: Uint8Array<ArrayBuffer>): File | null {
+  const start = String.fromCharCode(...bytes.subarray(0, 12));
+  const kind = STARTS.find(([sign]) => sign.test(start));
+  return kind ? new File([bytes], `picture.${kind[2]}`, { type: kind[1] }) : null;
+}
+
 /** A picture written into its own address, as a file. */
 function fileIn(address: string | undefined): File | null {
-  const read = address && address.length <= MOST_PICTURE ? /^data:(image\/\w+);base64,/i.exec(address) : null;
-  const type = read?.[1]?.toLowerCase().replace('jpg', 'jpeg') ?? '';
-  const ending = ENDINGS[type];
-  if (!read || !ending) return null;
+  const read = address && address.length <= MOST_PICTURE ? /^data:image\/[\w.+-]+;base64,/i.exec(address) : null;
+  if (!read) return null;
   try {
-    const bytes = Uint8Array.from(atob(address!.slice(read[0].length).replace(/\s/g, '')), (c) => c.charCodeAt(0));
-    return new File([bytes], `picture.${ending}`, { type });
+    return fileOf(Uint8Array.from(atob(address!.slice(read[0].length).replace(/\s/g, '')), (c) => c.charCodeAt(0)));
   } catch {
     return null;
   }
 }
 
 /** Finds the file of each picture in `body`, and writes its number on it. */
-function findPictures(body: HTMLElement, addresses: string[], rtf: () => string): File[] {
+function findPictures(body: HTMLElement, addresses: string[], word: boolean, rtf: () => string): File[] {
   const seen = [...body.querySelectorAll('img')].filter(isSeen);
   const own = seen.map((img) => fileIn(addresses[Number(/^data:,(\d+)$/.exec(img.getAttribute('src') ?? '')?.[1] ?? -1)]));
-  // Word and LibreOffice say where on the computer theirs are.
-  const local = seen.filter((img, i) => !own[i] && !/^(https?|data|cid|blob):/i.test(img.getAttribute('src') ?? ''));
+  // Word and LibreOffice say where on the computer theirs are. On Windows
+  // those of Word are in the address by now, with only the dots of a screen.
+  const local = seen.filter((img, i) => (word || !own[i]) && !/^(https?|cid|blob):/i.test(img.getAttribute('src') ?? ''));
   const whole = local.length > 0 ? paired(local.map(widthOf), rtfPictures(rtf())) : [];
   const files: File[] = [];
   seen.forEach((img, i) => {
     const held = whole[local.indexOf(img)];
-    const file = own[i] ?? (held?.type ? new File([bytesOf(held.digits)], `picture.${ENDINGS[held.type]}`, { type: held.type }) : null);
-    if (file && file.size > 0) img.dataset['file'] = String(files.push(file) - 1);
+    const small = own[i];
+    // Only the same picture, as it is on the page, may stand in for one that is there.
+    const better = held?.type && (!small || (!held.changed && isAsWide(held, widthOf(img)) && held.digits.length > 2 * small.size));
+    const file = (better ? fileOf(bytesOf(held.digits)) : null) ?? small;
+    if (file) img.dataset['file'] = String(files.push(file) - 1);
   });
   return files;
 }
@@ -855,7 +872,7 @@ export function readCopied(html: string, { plain = false, fromRight = false, rtf
   const several = body.querySelectorAll('p').length > 1 && !body.querySelector('.q-block');
   if (plain && !several && !body.querySelector('li')) return { blocks: null, ...none };
   placeNotes(body);
-  const files = plain ? [] : findPictures(body, addresses, rtf);
+  const files = plain ? [] : findPictures(body, addresses, word, rtf);
   if (!plain) lookOfCells(html, body);
   const reader = new Reader();
   reader.within(body, { marks: new Set(), fromRight, word: word && !plain });

@@ -82,6 +82,7 @@ impl Compiler {
                 nowhere: self.world.nowhere.clone(),
                 smaller: Smaller::default(),
                 lighter: self.world.lighter.clone(),
+                as_named: self.world.as_named.clone(),
                 time: Arc::new(Time::system()),
             },
             last: None,

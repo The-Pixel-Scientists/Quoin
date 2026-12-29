@@ -96,11 +96,6 @@ impl Lighter {
         made.find(is).map(|m| m.whole.clone())
     }
 
-    /// Makes those for `files`, several at once.
-    pub(crate) fn make(&self, files: &[Bytes]) {
-        fewer::at_once(files, |file| self.of(file.clone()));
-    }
-
     /// The files are read again. Those of pictures that have changed, or have
     /// not been on the pages for a while, go.
     pub(crate) fn reread(&self) {
