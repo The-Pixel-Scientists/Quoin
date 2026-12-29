@@ -34,7 +34,11 @@ These come across:
   cells. A table in one of Word's own designs gets the look of tables in your document
   instead
 - boxes with a colour behind them, lines round them or a line down the side, as [styles of your
-  own](styles.md), with their headings, lists and tables in them
+  own](styles.md), with their headings, lists and tables in them. Text boxes are among them,
+  each after the paragraph that it was beside
+- bullets typed in the cells of a table, as real lists
+- the words of a cover page from Word's own gallery, with the title first. Places on it that
+  nobody filled in, such as "[Company name]", stay out, and so do its shapes
 - what Quoin's own Word files keep together on one page
 - part of a document in two or three columns, where the rest is in one
 - pictures, with their alt text, and those that stand side by side in a table of
@@ -103,9 +107,12 @@ You see what it found, and take the tick off what should stay as it is:
 
 - bold, larger or underlined lines become headings, and a large line in the middle
   at the top becomes the title
-- numbers typed before headings go, and Quoin numbers them from then on
+- numbers typed before headings go, and Quoin numbers them from then on. It sees them with a
+  tab after them too, as in the minutes of many meetings
 - lines that start with a typed bullet, dash, number or letter become a list
 - a line such as "Table 1: Budget" beside a table or picture becomes its caption
+- headings that all have the same colour, or a line under them, have it from then on as one
+  setting
 - a table of contents with typed dots and page numbers becomes one that Quoin keeps
   up to date
 

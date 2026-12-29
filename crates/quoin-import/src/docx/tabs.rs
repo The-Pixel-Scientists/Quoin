@@ -62,7 +62,7 @@ pub(super) fn stops(settings: Option<Node>) -> Vec<Stop> {
         Some(Stop {
             at: attr(s, "pos")?.parse().ok()?,
             side: match val {
-                Some("right" | "end") => Side::Right,
+                Some("right" | "end" | "decimal") => Side::Right,
                 Some("center") => Side::Middle,
                 _ => Side::Left,
             },
@@ -129,12 +129,19 @@ impl Word<'_> {
         let width = cell.unwrap_or(self.text_width);
         let at_side = |s: &Stop| s.side == Side::Right && s.at * 20 >= width * 17;
         let halfway = |s: &Stop| (width * 4..width * 6).contains(&(s.at * 10));
+        // Sums in a row under another end at the same place, which the side
+        // is as well.
+        let sums = |s: &Stop| s.side == Side::Right && s.at * 2 > width;
         let mut end_line = |line: &mut Vec<(NodeId, Stop)>| {
             let last = line.last().is_some_and(|(_, s)| at_side(s));
+            let sum = line.last().filter(|(_, s)| sums(s)).map(|(id, _)| *id);
             for (id, stop) in line.drain(..) {
                 if stop.line {
                     out.insert(id, Tab::Line);
-                } else if at_side(&stop) || last && halfway(&stop) && stop.side == Side::Middle {
+                } else if at_side(&stop)
+                    || sum == Some(id)
+                    || last && halfway(&stop) && stop.side == Side::Middle
+                {
                     out.insert(id, if stop.dots { Tab::Dots } else { Tab::Gap });
                 }
             }

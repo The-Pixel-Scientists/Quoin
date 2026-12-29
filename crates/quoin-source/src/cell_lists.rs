@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Lists within the cells of a table (issue #441). They are no blocks of the
-//! document, so what Return, Backspace and a typed `-` do in them is here.
+//! Lists and headings within the cells of a table (issues #441 and #538). They
+//! are no blocks of the document, so what Return, Backspace and a typed `-` do
+//! in them is here. A heading is an item too, with `=` for its sign.
 
 use std::ops::Range;
 
@@ -12,7 +13,10 @@ use crate::{BlockKind, Document, EditError, Patch, mark_at_start, signs, ticks};
 const SPACES: [char; 2] = [' ', '\t'];
 
 pub(crate) fn is_list_item(kind: SyntaxKind) -> bool {
-    matches!(kind, SyntaxKind::ListItem | SyntaxKind::EnumItem)
+    matches!(
+        kind,
+        SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::Heading
+    )
 }
 
 /// How long the sign of the item that starts at `start` is, with one space
@@ -69,6 +73,16 @@ impl Document {
         within.then_some(Inner { node, sign, end })
     }
 
+    /// Where the words after `item` start, if they are neither an item nor a
+    /// heading.
+    fn under(&self, item: &Inner) -> Option<usize> {
+        let end = item.node.range().end;
+        let after = item.node.parent()?.children();
+        let gap = |n: &LinkedNode| matches!(n.kind(), SyntaxKind::Space | SyntaxKind::Parbreak);
+        let next = after.filter(|n| n.offset() >= end).find(|n| !gap(n))?;
+        (!is_list_item(next.kind())).then(|| next.offset())
+    }
+
     /// The spaces a line starts with whose item goes on from what starts at
     /// `start`: no further in than that is, or it would be an item in it.
     fn in_line_with(&self, start: usize) -> String {
@@ -92,6 +106,7 @@ impl Document {
         if s[item.sign.end..item.end].trim().is_empty() {
             return Ok(self.out_of_list(&item));
         }
+        let is_heading = item.node.kind() == SyntaxKind::Heading;
         let (to, closes, opens) = self.split_lines(at, false);
         let start = item.sign.end.max(s[..to].trim_end_matches(SPACES).len());
         let end = s.len() - s[to..].trim_start_matches(SPACES).len();
@@ -100,8 +115,17 @@ impl Document {
             .filter(|_| opens.is_empty())
             .map_or(String::new(), |at| format!("{}\\", &rest[..at]));
         let line = self.in_line_with(item.node.offset());
-        let text = format!("{closes}\n{line}{}{opens}", self.next_sign(&item.sign));
+        let text = match is_heading {
+            true => format!("{closes}\n\n{line}{opens}"),
+            false => format!("{closes}\n{line}{}{opens}", self.next_sign(&item.sign)),
+        };
         let caret = start + text.len();
+        // The words under a heading are where the writing would go on, so an
+        // empty line stands before them.
+        let under = self.under(&item).filter(|_| is_heading && rest.is_empty());
+        if let Some(under) = under {
+            return Ok((put(start..under, text + "\\ "), caret));
+        }
         let range = start..end + kept.len().saturating_sub(1);
         Ok((put(range, text + &kept), caret))
     }
@@ -120,6 +144,9 @@ impl Document {
         let lead = s[..start].trim_end_matches(SPACES).len();
         let own_line = s[..lead].ends_with('\n');
         let around = item.node.parent().and_then(|body| body.parent());
+        if item.node.kind() == SyntaxKind::Heading {
+            return self.out_of_heading(item);
+        }
         let (range, text) = match around.filter(|n| is_list_item(n.kind())) {
             // Out a level.
             Some(outer) if own_line => {
@@ -144,6 +171,31 @@ impl Document {
         (put(range, text), caret)
     }
 
+    /// The same for a heading, whose words stay apart from those on the next
+    /// line without a sign too.
+    fn out_of_heading(&self, item: &Inner) -> (Patch, usize) {
+        let s = self.source();
+        let start = item.node.offset();
+        let mut from = start;
+        let mut text = String::new();
+        let line = self.in_line_with(start);
+        let before = s[..start].trim_end().len();
+        if !s[..before].ends_with('[') && !s[before..start].contains("\n\n") {
+            from = before;
+            text = format!("\n\n{line}");
+        }
+        let caret = from + text.len();
+        let end = item.node.range().end;
+        let rest = &s[end..];
+        let gap = &rest[..rest.len() - rest.trim_start().len()];
+        let near = gap.matches('\n').count() == 1 && !rest.trim_start().starts_with(']');
+        if !near {
+            return (put(from..item.sign.end, text), caret);
+        }
+        let words = &s[item.sign.end..end];
+        (put(from..end, format!("{text}{words}\n")), caret)
+    }
+
     /// The sign of the item after the one whose sign is at `sign`.
     fn next_sign(&self, sign: &Range<usize>) -> String {
         let sign = &self.source()[sign.clone()];
@@ -161,7 +213,7 @@ impl Document {
         let marker = root.leaf_at(at, Side::After)?;
         let starts = matches!(
             marker.kind(),
-            SyntaxKind::ListMarker | SyntaxKind::EnumMarker
+            SyntaxKind::ListMarker | SyntaxKind::EnumMarker | SyntaxKind::HeadingMarker
         );
         if !starts || marker.offset() != at {
             return None;
@@ -252,6 +304,7 @@ impl Document {
             None => "",
             Some(BlockKind::ListItem) => "- ",
             Some(BlockKind::EnumItem) => "+ ",
+            Some(BlockKind::Heading(level @ 1..=6)) => &"====== "[6 - usize::from(*level)..],
             Some(_) => return Err(EditError::WrongKind),
         };
         let s = self.source();

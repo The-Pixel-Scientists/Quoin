@@ -2011,6 +2011,38 @@ fn forms_have_room_to_write_in() {
 }
 
 #[test]
+fn minutes_typed_with_tabs_keep_their_places() {
+    let line = |settings: &str, runs: &[String]| {
+        format!("<w:p><w:pPr>{settings}</w:pPr>{}</w:p>", runs.concat())
+    };
+    let tab = || "<w:r><w:tab/></w:r>".to_string();
+    let hang = r#"<w:ind w:left="1440" w:hanging="1440"/>"#;
+    let sums = r#"<w:tabs><w:tab w:val="decimal" w:pos="7000"/></w:tabs><w:ind w:left="720"/>"#;
+    let under = r(r#"<w:u w:val="single"/>"#, &" ".repeat(20));
+    let made = read(&document(
+        &[
+            line(hang, &[t("Present:"), tab(), t("Sam Vale,")]),
+            line(hang, &[tab(), t("Jo Marsh")]),
+            line(hang, &[t("1."), tab(), t("Minutes")]),
+            line(hang, &[tab(), t("These were agreed.")]),
+            line(sums, &[t("Balance"), tab(), t("£1,240.50")]),
+            line(sums, &[t("Hire of hall"), tab(), t("£45.00")]),
+            line("", &[t("Signed "), under.clone(), t(" Date "), under]),
+        ]
+        .concat(),
+    ))
+    .unwrap();
+    let text = made.main.trim_end();
+    let rule = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+    assert_eq!(
+        text.split_once("#hanging-indent").unwrap().1,
+        format!(
+            "[Present:\\u{{9}}Sam Vale, \\ Jo Marsh]\n\n#hanging-indent[1\\.\\u{{9}}Minutes]\n\nThese were agreed.\n\nBalance #h(1fr) £1,240.50\n\nHire of hall #h(1fr) £45.00\n\nSigned {rule} Date {rule}"
+        )
+    );
+}
+
+#[test]
 fn items_in_bold_over_clauses_are_headings() {
     let bold = |words: &str| clause("Normal", 0, &r("<w:b/>", words));
     let clauses_under = |heading: &str| {
@@ -2367,4 +2399,112 @@ fn words_that_stand_out_by_their_size_keep_it() {
     // The letter that Word sets on its own starts its word again.
     assert!(main.contains("\n\nOnce upon a time."), "{main}");
     assert_eq!(main.matches("size: ").count(), 1, "{main}");
+}
+
+#[test]
+fn text_boxes_keep_their_colour_and_border() {
+    let shape = |looks: &str, words: &str| {
+        format!(
+            r#"<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:docPr name="Box"/><wps:wsp><wps:spPr>{looks}</wps:spPr><wps:txbx><w:txbxContent>{}{}</w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r>"#,
+            p("Normal", &t(words)),
+            p("Normal", &t("More"))
+        )
+    };
+    let yellow = r#"<a:solidFill><a:srgbClr val="FFF2CC"/></a:solidFill>"#;
+    let (text, _) = body(
+        &[
+            p("Normal", &[t("One"), shape(yellow, "Filled")].concat()),
+            p(
+                "Normal",
+                &[t("Two"), shape("<a:ln><a:solidFill/></a:ln>", "Lined")].concat(),
+            ),
+            p(
+                "Normal",
+                &[
+                    t("Three"),
+                    shape("<a:noFill/><a:ln><a:noFill/></a:ln>", "Neither"),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.contains("One\n\n#boxed[\n\nFilled\n\nMore\n\n]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Two\n\n#boxed-2[\n\nLined\n\nMore\n\n]"),
+        "{text}"
+    );
+    assert!(text.contains("Three\n\nNeither\n\nMore"), "{text}");
+}
+
+#[test]
+fn text_boxes_from_before_2010_keep_theirs() {
+    let old = |looks: &str| {
+        format!(
+            r#"<w:r><w:pict><v:shape {looks}><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"#,
+            p("Normal", &t("Inside"))
+        )
+    };
+    let said = |looks: &str| body(&p("Normal", &[t("Beside"), old(looks)].concat())).0;
+    let red = said(r##"fillcolor="#ff0000 [3204]" stroked="f""##);
+    assert!(red.contains("#boxed[Inside]"), "{red}");
+    let plain = said(r#"filled="f" stroked="f""#);
+    assert!(plain.contains("Beside\n\nInside"), "{plain}");
+}
+
+#[test]
+fn a_cover_from_words_gallery_starts_with_its_title() {
+    let bound = |name: &str, words: &str, empty: bool| {
+        let empty = if empty { "<w:showingPlcHdr/>" } else { "" };
+        format!(
+            r#"<w:sdt><w:sdtPr>{empty}<w:dataBinding w:xpath="/ns0:coreProperties[1]/ns1:{name}[1]"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>"#,
+            t(words)
+        )
+    };
+    let shape = |inside: String| {
+        format!(
+            r#"<wps:wsp><wps:spPr><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></wps:spPr><wps:txbx><w:txbxContent>{inside}</w:txbxContent></wps:txbx></wps:wsp>"#
+        )
+    };
+    let title = [
+        p("Normal", &bound("title", "Harbour safety", false)),
+        p("Normal", &bound("subject", "A review", false)),
+    ];
+    let by = [
+        p("Normal", &bound("creator", "Jo Marsh", false)),
+        p("Normal", &bound("Company", "[Company name]", true)),
+    ];
+    let group = [shape(by.concat()), shape(title.concat())].concat();
+    let cover = format!(
+        r#"<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Cover Pages"/></w:docPartObj></w:sdtPr><w:sdtContent>{}{}</w:sdtContent></w:sdt>"#,
+        p(
+            "Normal",
+            &format!("<w:r><w:drawing><wps:group>{group}</wps:group></w:drawing></w:r>")
+        ),
+        p("Normal", r#"<w:r><w:br w:type="page"/></w:r>"#)
+    );
+    let text = read(&document(&(cover + &p("Normal", &t("Words.")))))
+        .unwrap()
+        .main;
+    assert!(
+        text.ends_with(
+            "#title[Harbour safety]\n\n_A review_\n\nJo Marsh\n\n#pagebreak()\n\nWords.\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn headings_in_cells_do_not_say_that_they_have_no_number() {
+    let words = p("H1", &t("Profile")) + &p("Normal", &t("Boats."));
+    let cell = format!("<w:tc>{words}</w:tc>");
+    let table = format!("<w:tbl><w:tr>{cell}{cell}</w:tr></w:tbl>");
+    let text = read(&document(&(table + &p("Normal", &t("Words.")))))
+        .unwrap()
+        .main;
+    assert!(text.contains("= Profile"), "{text}");
+    assert!(!text.contains("unnumbered"), "{text}");
 }

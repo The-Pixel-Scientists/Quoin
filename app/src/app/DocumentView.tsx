@@ -146,7 +146,7 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
 ];
 
 /** Those that a line in a cell of a table can be (issue #441). */
-const IN_CELLS: readonly string[] = ['paragraph', 'bullet', 'numbered'];
+const IN_CELLS: readonly string[] = ['paragraph', 'h1', 'h2', 'h3', 'bullet', 'numbered'];
 
 /** The style of a paragraph in a box. */
 const BOXED = { name: 'boxed', label: 'Boxed', look: { fill: '#eef2f7' } };
@@ -314,7 +314,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const block: BlockKind | null = place?.role === 'block' || place?.frame?.side ? place.kind : (place?.line ?? null);
   /** What the kind menu shows. */
   const kind = place?.role === 'block' && place.title ? 'title' : kindId(place?.promptLevel ? { type: 'heading', level: place.promptLevel } : block);
-  /** A cell holds lines and lists, and no headings. */
+  /** A cell holds lines, headings and lists, and no title. */
   const inCell = place?.line !== undefined;
   // A template puts the title where it goes, and a chapter has a heading.
   const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
@@ -828,7 +828,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   };
   const putSide = (side: Side) => {
     void pane.current?.toggleSide(side).then((stays) => stays && say('Lists, tables and pictures stay where they are.'));
-    const like = block?.type === 'heading' ? (shown?.view.blocks.filter((b) => b.kind.type === 'heading' && b.kind.level === block.level).length ?? 0) : 0;
+    const like = block?.type === 'heading' && !inCell ? (shown?.view.blocks.filter((b) => b.kind.type === 'heading' && b.kind.level === block.level).length ?? 0) : 0;
     if (like > 1) say(`All ${like} headings of this level go there, so that they look alike.`);
   };
   const putAtRight = useCallback(() => {

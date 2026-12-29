@@ -30,6 +30,7 @@ const DOCUMENTS: &[&str] = &[
     "To do:\n\n- ☐ Tea *and* milk\n- ☑ Bread\n  - ☐ Brown\n- ☐ \n\nAfter.\n\n- Plain\n- ☐ Mixed\n",
     "Steps:\n\n+ One *b*\n\n  #figure(\n    image(\"a.png\"),\n    numbering: none,\n  )\n+ Two #image(\"b.png\")\n  - Deep\n\n    #figure(image(\"c.png\"), caption: [Low])\n+ #image(\"d.png\")\n+ Three\n\n  More of it\n\nAfter.\n\n#table(columns: 2, [A #image(\"a.png\")], [])\n",
     "Before\n\n#table(\n  columns: 2,\n  [\n    - one\n    - two *bold*\n      + in it\n  ], [Need:\n    + first\n    + second\n\n    After],\n  [- a], [x \\ y],\n)\n\nAfter\n",
+    "Before\n\n#table(\n  columns: 2,\n  [\n    = Skills\n\n    Rope *work*\n\n    == Boats\n    - one\n  ], [A\n\n    = Two],\n  [= x], [],\n)\n\nAfter\n",
 ];
 
 /// A template's prompts (#363). They have no letters, which a key may take.
@@ -242,9 +243,10 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
         4 => (over(Edit::SplitBlock { at }), !selected),
         5 if dice.upto(4) == 0 => (vec![Edit::LeaveList { at }], true),
         5 if dice.upto(3) == 0 => {
-            let kind = match dice.upto(3) {
+            let kind = match dice.upto(4) {
                 0 => Kind::Paragraph,
                 1 => Kind::ListItem,
+                2 => Kind::Heading { level: 2 },
                 _ => Kind::EnumItem,
             };
             (vec![Edit::ListInCell { from: at, to, kind }], true)

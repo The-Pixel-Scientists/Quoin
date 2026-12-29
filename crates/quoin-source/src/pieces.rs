@@ -69,7 +69,7 @@ pub const APPENDIX: &str =
 pub const DEEPEST: u8 = 6;
 
 /// A line from one side of the text to the other (#374).
-const ACROSS: &str = "#line(length: 100%)";
+pub(crate) const ACROSS: &str = "#line(length: 100%)";
 
 /// What stands between two scenes of a story (#445).
 const STARS: &str = "#align(center)[\\* \\* \\*]";

@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use crate::{Arg, Block, BlockKind, BlockView, Document, EditError, Inline, Mark, Patch};
+use crate::{Arg, Block, BlockKind, BlockView, Document, EditError, Inline, ItemSign, Mark, Patch};
 use crate::{escape_text, is_item};
 
 /// Why an edit asked for in words was refused.
@@ -102,8 +102,17 @@ pub(crate) fn cells(inlines: &[Inline], out: &mut Vec<Cell>) {
             Inline::Ref { target, range, .. } => stand_in(&format!("@{target}"), range, out),
             Inline::Link { url, range } => stand_in(url, range, out),
             Inline::Linebreak { range } => stand_in(" ", range, out),
-            Inline::Item { number, range, .. } => {
-                let sign = number.map_or("-".into(), |n| format!("{n}."));
+            Inline::Item {
+                sign,
+                number,
+                level,
+                range,
+                ..
+            } => {
+                let sign = match sign {
+                    ItemSign::Heading => "=".repeat(*level),
+                    _ => number.map_or("-".into(), |n| format!("{n}.")),
+                };
                 stand_in(&format!(" {sign} "), range, out);
             }
             Inline::Call {

@@ -518,7 +518,7 @@ describe('the visual editor (issue #12)', () => {
     expect(within(tools).queryByRole('button', { name: 'Split cell' })).toBeNull();
     // Lists can stand in a cell, headings cannot.
     const kinds = within(screen.getByRole('combobox', { name: 'Kind of block' })).getAllByRole('option');
-    expect(kinds.map((o) => o.textContent)).toEqual(['Paragraph', 'Bulleted item', 'Numbered item']);
+    expect(kinds.map((o) => o.textContent)).toEqual(['Paragraph', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted item', 'Numbered item']);
   });
 
   it('a click on a page puts the visual cursor at the text that drew it (issue #13)', async () => {

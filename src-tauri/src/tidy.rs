@@ -23,9 +23,10 @@ pub struct Found {
 }
 
 /// Those in `source`. A chapter has no title, and the numbers of its headings
-/// are the whole document's.
-fn found(source: &str, chapter: bool) -> Vec<Found> {
-    let all = Document::open(source, Config::default()).by_hand();
+/// are the whole document's. `config` is the editor's, so that both see the
+/// same ones, also in boxes of the document's own.
+fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
+    let all = Document::open(source, config).by_hand();
     let made = all.into_iter().enumerate().map(|(n, one)| {
         let (what, level) = match one.what {
             Meant::Title => ("title", None),
@@ -56,13 +57,13 @@ pub async fn made_by_hand<R: Runtime>(
     path: String,
 ) -> Result<Vec<Found>, String> {
     let open = documents.get(window.label())?;
-    let (source, chapter) = {
+    let (source, config, chapter) = {
         let open = open.lock().map_err(|e| e.to_string())?;
         let source = open.compiler.source(&path);
-        (source, path != open.location.main)
+        (source, open.config(), path != open.location.main)
     };
     let source = source.ok_or("That file could not be read.")?;
-    tauri::async_runtime::spawn_blocking(move || found(&source, chapter))
+    tauri::async_runtime::spawn_blocking(move || found(&source, config, chapter))
         .await
         .map_err(|e| e.to_string())
 }
@@ -75,7 +76,7 @@ mod tests {
     fn a_chapter_has_no_title_and_no_say_over_numbers() {
         let source = "#align(center)[#text(size: 1.8em)[*Harbour*]]\n\n*1\\. Boats*\n\nA.\n\n*2\\. Nets*\n\nB.\n\n• rope\n\n• lamp\n";
         let whats = |chapter| {
-            let found = found(source, chapter);
+            let found = found(source, Config::default(), chapter);
             found.iter().map(|f| (f.n, f.what)).collect::<Vec<_>>()
         };
         assert_eq!(
