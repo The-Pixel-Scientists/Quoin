@@ -6,6 +6,16 @@ How to do things in Quoin, one page for each.
   do about the warning on Windows or a Mac.
 - [Getting started](getting-started.md): make a document, write in it, see
   its pages and save it.
+- [Writing](writing.md): bold and colours, headings, lists, boxes, forms, footnotes,
+  links and equations.
+- [Tables](tables.md): rows, columns, widths, lines, sums and calendars.
+- [Pictures](pictures.md): captions, size, cropping, and several side by side.
+- [The look of the page](page.md): paper, margins, fonts, headers, page numbers, columns
+  and colours.
+- [Long documents](long-documents.md): find your way round, contents, chapters,
+  cross-references, citations, and what a book needs.
+- [Checking your writing](checking.md): spelling, grammar, find and replace, how long it is,
+  and whether everyone can read it.
 - [Sample documents](samples.md): finished documents to open and change.
 - [Templates](templates.md): start from a report, letter, poster and more, fill in
   its slots, and keep your own.

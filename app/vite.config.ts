@@ -39,7 +39,8 @@ export default defineConfig({
   // public/scheme.js comes from Fairfold with the rest of src/fairfold/.
   publicDir: 'src/fairfold/public',
   clearScreen: false,
-  server: { port: 5174, strictPort: true },
+  // The guide's pages are read from docs/guide, beside this folder.
+  server: { port: 5174, strictPort: true, fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   // A desktop app loads from disk, so one larger chunk costs nothing on a network.
   build: { target: 'es2023', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1200 },
   test: {

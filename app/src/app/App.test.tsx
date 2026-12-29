@@ -718,7 +718,11 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(document.getElementById(find().getAttribute('aria-activedescendant')!)).toBe(screen.getAllByRole('option')[0]));
     await user.keyboard('landscape');
     expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Turn the pages on their side, or upright…');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Turn the pages on their side, or upright…', 'Turn only some of the pages on their side']);
+    const all = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(all.slice(0, 2)).toEqual(['Turn the pages on their side, or upright…', 'Turn only some of the pages on their side']);
+    // Then what the guide says about it, a few at most (#522).
+    expect(all.slice(2).join()).toContain('Paper and margins');
+    expect(all.length).toBeLessThan(6);
     await user.keyboard('{Control>}a{/Control}');
     await user.paste('middle of the page');
     expect(screen.getAllByRole('option')[0]!.textContent).toBe('Put this page in the middle, top to bottom');
@@ -808,7 +812,7 @@ describe('the visual editor (issue #12)', () => {
       'roman list': 'Count in letters or Roman numerals',
       'heading font': 'Change the font of the headings…',
       'reading level': 'How many words…',
-      autocorrect: 'Replace words as you type…',
+      autocorrect: 'Put words right as you type…',
       'line under heading': 'Draw a line under each main heading…',
       'date on the right': 'Put the rest of the line at the right',
       poem: 'Start a new line in the same paragraph',
@@ -848,7 +852,7 @@ describe('the visual editor (issue #12)', () => {
       'sub bullet': 'Make a list with more than one level',
       endnote: 'Add a footnote…',
       'euro sign': 'Add a special character…',
-      'find and replace': 'Find in the writing…',
+      'find and replace': 'Find and replace…',
       'duplicate a page': 'Make a copy of a page',
       'email link': 'Add a link…',
       'bullet style': 'Change the sign of bulleted lists…',
@@ -858,11 +862,22 @@ describe('the visual editor (issue #12)', () => {
       'student number': 'Put a header or a footer on the pages…',
       'times new roman': 'Change the font or the size of the text…',
       'behind words': 'Highlight',
+      formula: 'Add an equation…',
+      'insert date': expect.stringMatching(/^Add today’s date/),
+      'refer to clause': 'Add a cross-reference…',
+      'paste special': 'Paste without the formatting',
+      'american english': 'Change the document’s language…',
+      'no number on first page': 'Number the pages…',
+      'space after paragraph': 'Indent the first line of each paragraph…',
+      'update contents': 'Bring the contents up to date',
+      'stop spell check': 'Preferences…',
+      help: 'Open the guide',
+      'getting started': 'Open the guide',
     })) {
       // All at once: a key at a time, so many words take seconds.
       await user.keyboard('{Control>}a{/Control}');
       await user.paste(words);
-      expect(choices()[0], words).toBe(title);
+      expect(choices()[0], words).toEqual(title);
     }
     // A setting is where the keyboard goes.
     await user.keyboard('{Control>}a{/Control}page border{Enter}');

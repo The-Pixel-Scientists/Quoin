@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'go-to-page' | 'bold' | 'italic' | 'underline' | 'highlight' | 'strike' | 'superscript' | 'subscript' | 'capitals' | 'larger' | 'smaller' | 'copy-look' | 'give-look' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version' | 'next-part' | 'previous-part';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'guide' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'go-to-page' | 'bold' | 'italic' | 'underline' | 'highlight' | 'strike' | 'superscript' | 'subscript' | 'capitals' | 'larger' | 'smaller' | 'copy-look' | 'give-look' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version' | 'next-part' | 'previous-part';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -39,6 +39,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   'previous-part': { chord: 'Shift+F6', does: 'Go to the part before' },
   focus: { chord: 'Mod+Shift+F', does: 'Enter or leave focus view' },
   preferences: { chord: 'Mod+,', does: 'Open Preferences', fixed: true },
+  guide: { chord: 'F1', does: 'Open the guide beside the writing', fixed: true },
   shortcuts: { chord: 'Mod+/', does: 'Show the keyboard shortcuts', fixed: true },
   'zoom-in': { chord: 'Mod+=', does: 'Zoom in: the pages, or the writing where they are not shown' },
   'zoom-out': { chord: 'Mod+-', does: 'Zoom out' },
@@ -94,6 +95,7 @@ export const MENU_KEYS: readonly { chord: string; item: string; command?: Shortc
       ['export', 'export-pdf'],
       ['print', 'print'],
       ['preferences', 'preferences'],
+      ['guide', 'guide'],
       ['shortcuts', 'shortcuts'],
     ] as const
   ).map(([command, item]) => ({ chord: SHORTCUTS[command].chord, item, command })),
@@ -105,7 +107,7 @@ export const MENU_KEYS: readonly { chord: string; item: string; command?: Shortc
 const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'Mod+A', 'Mod+Q', 'Mod+W', 'Mod+Shift+V'];
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
-  { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'next-part', 'previous-part', 'focus', 'preferences', 'shortcuts'] },
+  { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'next-part', 'previous-part', 'focus', 'preferences', 'guide', 'shortcuts'] },
   { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'capitals', 'larger', 'smaller', 'copy-look', 'give-look', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Pages', commands: ['go-to-page', 'zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];

@@ -155,7 +155,7 @@ zip, so it can also be opened without Quoin.
 
 PDF/UA-1 is the standard for documents that work with assistive technology.
 The accessibility check finds what is in the way
-([Getting started](getting-started.md#check-that-everyone-can-use-it)). Quoin
+([Checking your writing](checking.md#check-that-everyone-can-use-it)). Quoin
 will not make a PDF/UA-1 until the document has:
 
 - a title in its settings

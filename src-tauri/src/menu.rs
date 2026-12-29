@@ -50,6 +50,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("rename", "Rename…"),
     ("show-folder", "Open the Document’s Folder"),
     ("find", "Find Anything"),
+    ("guide", "Quoin Guide"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("licences", "Licences"),
     ("updates", "Check for Updates…"),
@@ -92,6 +93,7 @@ pub const MENU_KEYS: &[(&str, &str)] = &[
     ("export-pdf", "CmdOrCtrl+E"),
     ("print", "CmdOrCtrl+P"),
     ("preferences", "CmdOrCtrl+,"),
+    ("guide", "F1"),
     ("shortcuts", "CmdOrCtrl+/"),
     (CLOSE_WINDOW, "CmdOrCtrl+W"),
     (QUIT, "CmdOrCtrl+Q"),
@@ -238,6 +240,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .build()?;
 
     let help = SubmenuBuilder::new(app, "Help")
+        .item(&keyed("guide", "Quoin Guide")?)
         .item(&keyed("shortcuts", "Keyboard Shortcuts")?)
         .item(&action("licences")?)
         .separator()
