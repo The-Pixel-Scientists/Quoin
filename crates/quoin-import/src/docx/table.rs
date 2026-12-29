@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Tables, whose merged cells Word spreads over the grid.
 
-use quoin_source::Room;
+use quoin_source::{Room, Way};
 use roxmltree::Node;
 
 use super::Word;
@@ -109,6 +109,14 @@ impl Word<'_> {
                 let goes_on = merge.is_some_and(|m| attr(m, "val") != Some("restart"));
                 let mut cell = Cell::new(self.story(tc));
                 cell.columns = span;
+                let way = settings
+                    .and_then(|s| child(s, "textDirection"))
+                    .and_then(|d| attr(d, "val"));
+                cell.turned = match way {
+                    Some("btLr") => Some(Way::Up),
+                    Some("tbRl" | "tbRlV" | "tbLrV") => Some(Way::Down),
+                    _ => None,
+                };
                 if cell.blocks.is_empty() {
                     let lines = elements(tc).filter(|n| n.tag_name().name() == "p");
                     let high: Vec<f64> = lines.map(line_high).collect();
@@ -148,6 +156,9 @@ impl Word<'_> {
                 .and_then(|s| child(s, "trHeight"))
                 .and_then(|h| twips(h, "val"));
             // Room for an answer, which no words hold open.
+            // A row that is high for words on their side has none.
+            let turned = cells.iter().any(|(_, cell, _)| cell.turned.is_some());
+            let high = high.filter(|_| !turned);
             let room = high.filter(|cm| *cm >= ANSWER).unwrap_or(0.0).max(empty);
             if room > 0.0
                 && let Some((_, cell, _)) =

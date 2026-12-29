@@ -30,8 +30,8 @@ These come across:
 - the room that a form has for its answers: lines to write on, also those typed as dots
   or underscores, empty boxes, and empty cells with their height. "Click or tap here to
   enter text." is a line to write on, and a list to choose from is a row of boxes to tick
-- which lines a table has, rows high enough to write in, and the colours behind its
-  cells. A table in one of Word's own designs gets the look of tables in your document
+- which lines a table has, rows high enough to write in, words on their side, and the
+  colours behind its cells. A table in one of Word's own designs gets the look of tables in your document
   instead
 - boxes with a colour behind them, lines round them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them. Text boxes are among them,
@@ -64,7 +64,8 @@ These come across:
 - page size, margins, columns and text size
 - the language, from the letters it is in where the file says English of a document
   that is not. One in Arabic or Hebrew still runs from the right
-- indented first lines, where most paragraphs have one
+- indented first lines, where most paragraphs have one, and lines that are one and a half
+  or double as far apart in most of the text
 - numbers for the lines
 - where the page numbers start again or change to i, ii, iii, and pages that have to be on
   the right or the left
@@ -106,13 +107,13 @@ the document** with Find anything.
 You see what it found, and take the tick off what should stay as it is:
 
 - bold, larger or underlined lines become headings, and a large line in the middle
-  at the top becomes the title
+  at the top, or one in capitals, becomes the title
 - numbers typed before headings go, and Quoin numbers them from then on. It sees them with a
   tab after them too, as in the minutes of many meetings
 - lines that start with a typed bullet, dash, number or letter become a list
 - a line such as "Table 1: Budget" beside a table or picture becomes its caption
-- headings that all have the same colour, or a line under them, have it from then on as one
-  setting
+- headings that all have the same colour, a line under them or their place in the middle
+  have it from then on as one setting
 - a table of contents with typed dots and page numbers becomes one that Quoin keeps
   up to date
 
@@ -126,7 +127,7 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, boxes made with `tcolorbox`, `mdframed` or `framed`, tables with
-the widths of their columns, figures, figures side by side and in parts, the alt
+the widths of their columns, the colours behind their cells and words on their side, figures, figures side by side and in parts, the alt
 text of pictures where `\includegraphics` has one, footnotes, lists, code, larger and smaller words, page size, margins, two columns and what runs across
 them, a part in columns with `multicols`, numbered lines, wide pages, what `samepage` keeps together, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with

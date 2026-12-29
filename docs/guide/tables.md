@@ -58,6 +58,9 @@ a new row. The numbers can also come from a file, and change when it does: see
   one under the top row or none, and shades the top row, every other row or both.
   **Colour behind** is for the cell you are in, or for all that you have selected.
   Exports keep both.
+- **Turn the words on their side** (under **More**) is for a long heading over a narrow
+  column. They read from the bottom up, or from the top down with **Turn the words to read
+  downwards**. **Put the words upright** takes it back. Several cells can go at once
 
 ## Fill it in and add it up
 

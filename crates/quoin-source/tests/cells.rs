@@ -196,3 +196,76 @@ fn several_cells_are_written_at_once() {
         Err(EditError::OutOfBounds)
     );
 }
+
+#[test]
+fn words_go_on_their_side_and_back() {
+    use CellsChange::*;
+    let first = block([0, 0], [1, 2]);
+    let (up, caret) = change(TABLE, first, TurnUp).unwrap();
+    let want = TABLE.replace(
+        "[B][C]",
+        "[#rotate(-90deg, reflow: true)[B]][#rotate(-90deg, reflow: true)[C]]",
+    );
+    assert_eq!((up.as_str(), caret), (want.as_str(), None));
+    // The other way round it is not turned twice.
+    let (down, _) = change(&up, first, TurnDown).unwrap();
+    assert_eq!(down, want.replace("-90", "90"));
+    assert_eq!(change(&down, first, Upright).unwrap().0, TABLE);
+    // What is said in it, such as bold, stays, and it is all still words.
+    let bold = block([2, 2], [1, 1]);
+    let (up, _) = change(TABLE, bold, TurnUp).unwrap();
+    assert!(
+        up.contains("[#rotate(-90deg, reflow: true)[*5* and more]]"),
+        "{up}"
+    );
+    let doc = Document::open(&up, Config::default());
+    let text = doc.plain_text(0..up.len());
+    assert!(text.contains("5 and more"), "{text}");
+    // Merged with others, the first says how they stand.
+    let (made, _) = change(&up, block([2, 2], [1, 2]), Merge).unwrap();
+    assert!(made.contains("true)[*5* and more 6]]"), "{made}");
+    let (made, _) = change(&up, block([2, 2], [0, 1]), Merge).unwrap();
+    assert!(made.contains("[4 *5* and more]"), "{made}");
+    // The cursor stays in a cell that is alone, after its words.
+    let one = block([0, 0], [1, 1]);
+    let (up, caret) = change(TABLE, one, TurnUp).unwrap();
+    assert_eq!(caret.as_deref(), Some("]]["));
+    let (_, caret) = change(&up, one, Upright).unwrap();
+    assert_eq!(caret.as_deref(), Some("][C"));
+    // Nothing to turn, and more than can be.
+    let empty = "#table(columns: 2, [], [- One\n- Two])\n";
+    let none = change(empty, block([0, 0], [0, 0]), TurnUp);
+    assert_eq!(none, Err(EditError::NothingToMove));
+    let list = change(empty, block([0, 0], [1, 1]), TurnUp);
+    assert_eq!(list, Err(EditError::MultiLine));
+}
+
+#[test]
+fn typing_in_words_on_their_side() {
+    let source = "#table(columns: 2, [#rotate(-90deg, reflow: true)[Likely]], [b])\n";
+    let mut doc = Document::open(source, Config::default());
+    let end = source.find("Likely").unwrap() + 6;
+    let patch = doc.insert_text(end, " or not").unwrap();
+    doc.apply(&patch).unwrap();
+    assert!(
+        doc.source().contains("[Likely or not]]"),
+        "{}",
+        doc.source()
+    );
+    // A new line is one more of the same words.
+    let (patch, caret) = doc.return_in_cell(end + 3).unwrap();
+    doc.apply(&patch).unwrap();
+    assert!(
+        doc.source()[..caret].ends_with("true)[Likely or \\ "),
+        "{}",
+        doc.source()
+    );
+    assert_eq!(doc.source().matches("rotate").count(), 1);
+    // Bold for the whole cell goes in what turns it.
+    let bold = mark(source, block([0, 0], [0, 0]), Some(Dressing::Strong));
+    assert!(bold.contains("true)[*Likely*]]"), "{bold}");
+    // One line of words again where the table is taken away.
+    let doc = Document::open(source, Config::default());
+    let (patch, _) = doc.table_to_lines(&(0..source.len() - 1)).unwrap();
+    assert!(patch.text.starts_with("Likely"), "{}", patch.text);
+}

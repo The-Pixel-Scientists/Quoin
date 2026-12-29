@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use typst_html::{HtmlElement, HtmlNode};
 
-use crate::dom::{Placed, tag, text_of};
+use crate::dom::{Placed, tag, text_of, words_of};
 use crate::sizes;
 use crate::table_look::{self, Edges, Width};
 
@@ -29,6 +29,8 @@ pub(crate) struct Table {
     /// How much of the width of the text it takes, up to 1.
     pub(crate) taken: f64,
     heights: Vec<Option<f64>>,
+    /// Those of rows that a cell with its words on their side goes over.
+    deep: Vec<Option<f64>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +52,14 @@ impl Table {
                 (Some(level), upright)
             }
         };
+        let mut deep = vec![None; rows.len()];
+        for (n, row) in rows.iter().enumerate() {
+            let turned = |c: &&Placed| c.down > 1 && table_look::turned(c.cell).is_some();
+            for c in row.iter().filter(turned) {
+                let letters = words_of(c.cell).chars().count();
+                table_look::grow(&mut deep, n, c.down, letters);
+            }
+        }
         Self {
             level,
             upright,
@@ -58,6 +68,7 @@ impl Table {
                 .filter(|shares| shares.len() == columns)
                 .map_or(1.0, |shares| shares.iter().sum::<f64>().clamp(0.05, 1.0)),
             heights: table_look::heights(table),
+            deep,
         }
     }
 
@@ -159,6 +170,13 @@ impl Table {
         let points = self.heights.get(n).copied().flatten()?;
         Some(format!("\\rule{{0pt}}{{{points:.0}pt}}"))
     }
+
+    /// What makes room under the words of row `n` for those of a cell on
+    /// their side that go down past it.
+    pub(crate) fn depth(&self, n: usize) -> Option<String> {
+        let points = self.deep.get(n).copied().flatten()? - 10.0;
+        Some(format!("\\rule[-{points:.0}pt]{{0pt}}{{{points:.0}pt}}"))
+    }
 }
 
 /// The colour behind `cell`. One over several rows has its words in the
@@ -213,6 +231,9 @@ fn on_one_line(el: &HtmlElement) -> bool {
 fn narrow(rows: &[Vec<Placed>], columns: usize) -> bool {
     let mut most = vec![0; columns];
     for cell in rows.iter().flatten() {
+        if cell.across == 1 && table_look::turned(cell.cell).is_some() {
+            continue;
+        }
         let letters = text_of(cell.cell).trim().chars().count();
         if cell.across > 1
             || letters > SHORT
@@ -252,7 +273,8 @@ fn sizes(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Vec<Colum
         let mut cells = cells.map(|c| {
             let picture = sizes::widest(c.cell).unwrap_or(0.0);
             let letters = text_of(c.cell).trim().chars().count();
-            letters <= SHORT && picture <= PICTURE && on_one_line(c.cell)
+            let turned = table_look::turned(c.cell).is_some();
+            turned || letters <= SHORT && picture <= PICTURE && on_one_line(c.cell)
         });
         cells.all(|fits| fits)
     };

@@ -3,8 +3,8 @@
 
 use super::source::{Input, split};
 use super::{Align, Block, Cell, Mark, Reader, Table, centimetres, parts};
-use crate::model::{Space, shares, without_mark};
-use quoin_source::{Lines, Room};
+use crate::model::{Space, known_shades, shares, without_mark};
+use quoin_source::{Lines, Room, Way};
 
 /// Tables wider than this are a mistake in the file.
 const MAX_COLUMNS: usize = 200;
@@ -66,8 +66,9 @@ impl Reader<'_> {
         // has only such lines.
         let mut under = Vec::new();
         let mut only = true;
+        let stripes = self.stripes.clone();
         for text in split(&inside, true) {
-            let (text, rules, some) = without_rules(&text);
+            let (text, rules, some, behind) = without_rules(&text);
             only &= rules.iter().all(|r| matches!(*r, "cline" | "cmidrule"));
             under.extend(some);
             for rule in rules {
@@ -95,7 +96,14 @@ impl Reader<'_> {
                 continue;
             }
             heights.push(height(&text));
-            rows.push(texts.iter().map(|t| self.cell(t)).collect());
+            // The colour of a row is behind each of its cells.
+            let n = rows.len() + 1;
+            let behind = match (&behind, &stripes) {
+                (Some(said), _) => self.colour_in(said),
+                (None, Some((first, each))) if n >= *first => each[(n + 1) % 2].clone(),
+                _ => None,
+            };
+            rows.push(texts.iter().map(|t| self.cell(t, &behind)).collect());
         }
         cover(&mut rows);
         // A heading that is the whole table, or that a cell reaches out
@@ -117,6 +125,12 @@ impl Reader<'_> {
                 *runs = without_mark(std::mem::take(runs), Mark::Strong);
             }
         }
+        let fills = rows.iter().chain(&body).enumerate();
+        let fills = fills.flat_map(|(n, row)| row.iter().map(move |c| (n, c.fill)));
+        let shades = known_shades(&fills.collect::<Vec<_>>());
+        if let Some(shades) = shades {
+            table.shades = shades;
+        }
         table.room = Room::of(&heights);
         // Lines to write on, each after what goes there.
         if only && !under.is_empty() && under.iter().all(|n| n.is_some_and(|n| n % 2 == 0)) {
@@ -124,6 +138,10 @@ impl Reader<'_> {
         }
         table.header = rows;
         table.rows = body;
+        if shades.is_some() {
+            let cells = table.header.iter_mut().chain(&mut table.rows).flatten();
+            cells.for_each(|c| c.fill = None);
+        }
         if align
             .iter()
             .any(|a| matches!(a, Align::Centre | Align::Right))
@@ -142,7 +160,17 @@ impl Reader<'_> {
         Some(table)
     }
 
-    fn cell(&mut self, text: &str) -> Cell {
+    /// The colour that `said`, such as `[HTML]{FFC000}`, names.
+    fn colour_in(&mut self, said: &str) -> Option<String> {
+        let inner = self.input.within(said);
+        let around = std::mem::replace(&mut self.input, inner);
+        let colour = self.colour();
+        self.input = around;
+        colour
+    }
+
+    /// One cell, with the colour `behind` it that its row has.
+    fn cell(&mut self, text: &str, behind: &Option<String>) -> Cell {
         let mut cell = Cell::new(Vec::new());
         // The columns say how it lines up, whatever goes for the table, and
         // one set smaller all over is only a table.
@@ -152,10 +180,25 @@ impl Reader<'_> {
         let mut inside = text.trim().to_string();
         // `\multicolumn{2}{c}{\multirow{2}{*}{...}}` and the other way
         // round are both written.
-        for _ in 0..2 {
-            let Some((name, mut input)) = spanning(&inside) else {
+        let mut behind = behind.clone();
+        for turn in 0..3 {
+            // What only holds the row open.
+            while let Some(rest) = after_strut(&inside) {
+                inside = rest;
+            }
+            if let Some(said) = inside.strip_prefix("\\cellcolor") {
+                let mut input = self.input.within(said);
+                input.option();
+                input.group();
+                while input.option().is_some() {}
+                let words = said.len() - input.left();
+                behind = self.colour_in(&said[..words]);
+                inside = said[words..].trim_start().to_string();
+            }
+            let Some((name, mut input)) = spanning(&inside).filter(|_| turn < 2) else {
                 break;
             };
+            // `\multirow` may say first where it starts from.
             input.option();
             let count = input.group();
             input.option();
@@ -170,13 +213,17 @@ impl Reader<'_> {
             }
             inside = input.group();
         }
+        self.behind = behind;
         if let Some(high) = room(&inside) {
+            cell.fill = self.behind.take().and_then(|c| parts_of(&c));
             *self.scope() = around;
             cell.blocks.push(Block::Space(Space::High(high)));
             return cell;
         }
+        cell.turned = turned(&inside);
         let blocks = self.blocks(&inside);
         *self.scope() = around;
+        cell.fill = self.behind.take().and_then(|c| parts_of(&c));
         cell.blocks = blocks
             .into_iter()
             .flat_map(|b| match b {
@@ -194,6 +241,54 @@ impl Reader<'_> {
             })
             .collect();
         cell
+    }
+}
+
+/// The red, green and blue of six digits, for behind words.
+fn parts_of(colour: &str) -> Option<[u8; 3]> {
+    let [_, parts @ ..] = u32::from_str_radix(colour, 16).ok()?.to_be_bytes();
+    // White is the paper.
+    (parts != [255; 3]).then_some(parts)
+}
+
+/// What comes after a rule with no width at the start of `text`.
+fn after_strut(text: &str) -> Option<String> {
+    let mut input = Input::new(text.strip_prefix("\\rule")?);
+    input.option();
+    let none = centimetres(&input.group()).is_some_and(|wide| wide == 0.0);
+    input.group();
+    let rest = text[text.len() - input.left()..].trim_start();
+    (none && !rest.is_empty()).then(|| rest.to_owned())
+}
+
+/// Which way the words of a cell read, where the whole of it is on its side.
+fn turned(text: &str) -> Option<Way> {
+    if text.contains("\\begin{sideways}") {
+        return Some(Way::Up);
+    }
+    let (before, rest) = text.split_once("\\rotatebox")?;
+    let bare = before.is_empty()
+        || [
+            "\\raisebox",
+            "\\cellcolor",
+            "\\textbf{",
+            "\\centering",
+            "\\rule",
+            "{",
+        ]
+        .iter()
+        .any(|name| before.starts_with(name));
+    let mut input = Input::new(rest);
+    while input.option().is_some() {}
+    let angle: f64 = input.group().trim().parse().ok()?;
+    input.group();
+    let alone = input.up_to("\0").trim_matches([' ', '}', '\n']).is_empty();
+    let turns = (angle.round() as i64).rem_euclid(360);
+    match (bare && alone, turns) {
+        // LaTeX counts the other way round.
+        (true, 90) => Some(Way::Up),
+        (true, 270) => Some(Way::Down),
+        _ => None,
     }
 }
 
@@ -278,7 +373,16 @@ fn spanning(text: &str) -> Option<(&'static str, Input)> {
 /// A row without the lines and spaces at its start, and what they were.
 /// Then, for each line under only some of the columns, which one that is
 /// where it is one.
-fn without_rules(text: &str) -> (String, Vec<&'static str>, Vec<Option<usize>>) {
+/// Last, what is said of the colour of the row.
+fn without_rules(
+    text: &str,
+) -> (
+    String,
+    Vec<&'static str>,
+    Vec<Option<usize>>,
+    Option<String>,
+) {
+    let mut behind = None;
     let mut found = Vec::new();
     let mut under = Vec::new();
     let mut rest = text.trim();
@@ -303,11 +407,14 @@ fn without_rules(text: &str) -> (String, Vec<&'static str>, Vec<Option<usize>>) 
                     under.push(one.and_then(|(a, _)| a.trim().parse().ok()));
                 }
             }
+            if *name == "rowcolor" {
+                behind = Some(after[..after.len() - input.left()].to_owned());
+            }
             input.option();
             rest = after[after.len() - input.left()..].trim_start();
             continue 'rules;
         }
-        return (rest.to_string(), found, under);
+        return (rest.to_string(), found, under, behind);
     }
 }
 

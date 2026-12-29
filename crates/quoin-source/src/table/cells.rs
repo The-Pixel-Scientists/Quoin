@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::{Cell, Draft, Shape, TableChange, inside, joined};
 use crate::marks::between;
+use crate::turned::{Way, turned, upright};
 use crate::{Document, Dressing, EditError, Patch};
 
 /// A block of cells, by its first and last row and its first and last column.
@@ -36,6 +37,12 @@ pub enum CellsChange {
     AlignLeft,
     AlignCentre,
     AlignRight,
+    /// Turns the words on their side (issue #542), to be read from the bottom
+    /// up or from the top down.
+    TurnUp,
+    TurnDown,
+    /// Puts words that are on their side back.
+    Upright,
 }
 
 /// New words for one cell of a table, by where it begins.
@@ -123,7 +130,7 @@ impl Document {
             Ok((patch, Some(caret)))
         };
         match change {
-            C::Clear | C::Merge => {}
+            C::Clear | C::Merge | C::TurnUp | C::TurnDown | C::Upright => {}
             C::RowsAbove => return every(deep, top, left, TableChange::RowAbove),
             C::RowsBelow => return every(deep, bottom, left, TableChange::RowBelow),
             C::ColumnsBefore => return every(wide, top, left, TableChange::ColumnBefore),
@@ -152,6 +159,33 @@ impl Document {
                     Some(cell.written(&shape.name, cell.columns, cell.rows, "[]"));
             }
             return Ok((self.write_table(&shape, &draft)?.0, None));
+        }
+        if change != C::Merge {
+            let way = match change {
+                C::TurnUp => Some(Way::Up),
+                C::TurnDown => Some(Way::Down),
+                _ => None,
+            };
+            let mut some = false;
+            // Where the words end, counted from the start of the cell.
+            let mut end = 0;
+            for &(n, i, _) in &cells {
+                let cell = shape.cell(n, i).ok_or(EditError::OutOfBounds)?;
+                let words = inside(cell)?;
+                some |= !words.trim().is_empty();
+                let words = turned(&words, way)?;
+                end = words.len() - usize::from(way.is_some() && !words.is_empty());
+                let body = format!("[{words}]");
+                draft.part(n)[i].text =
+                    Some(cell.written(&shape.name, cell.columns, cell.rows, &body));
+            }
+            if !some {
+                return Err(EditError::NothingToMove);
+            }
+            let (patch, start) = self.write_table(&shape, &draft)?;
+            // The cursor goes on after the words of one that is alone.
+            let caret = start.filter(|_| cells.len() == 1);
+            return Ok((patch, caret.map(|at| at + end)));
         }
         // The header cannot reach into the rows under it.
         if cells.len() < 2 || (row, one.column) != (top, left) {
@@ -227,9 +261,18 @@ impl Document {
         let ranges = ranges.map(|cell| {
             let written = &self.source()[cell.range.clone()];
             let at = cell.range.start + written.rfind(&cell.body).unwrap_or(0);
-            match cell.body.starts_with('[') {
+            let all = match cell.body.starts_with('[') {
                 true => at + 1..at + cell.body.len() - 1,
                 false => at..at + cell.body.len(),
+            };
+            // Inside what turns them, or it would no longer turn them all.
+            match upright(&self.source()[all.clone()]) {
+                Some((_, words)) => {
+                    let start = self.source()[..all.end].rfind(&words);
+                    let start = start.unwrap_or(all.start);
+                    start..start + words.len()
+                }
+                None => all,
             }
         });
         let ranges: Vec<_> = ranges.filter(|r| !self.text_in(r).is_empty()).collect();

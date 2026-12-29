@@ -85,6 +85,26 @@ fn tables_have_the_same_lines_and_colours() {
 }
 
 #[test]
+fn words_on_their_side_and_the_colours_of_cells_stay() {
+    // #542.
+    let cells = [
+        "table.header[Hazard][#rotate(-90deg, reflow: true)[Likely]][#rotate(90deg, reflow: true)[Rating]]",
+        "table.cell(rowspan: 2)[#rotate(-90deg, reflow: true)[All *of* it]], [5], table.cell(fill: rgb(\"#ff4136\"))[#rotate(-90deg, reflow: true)[High]]",
+        "[Two \\ lines], table.cell(fill: rgb(\"#ffc000\"))[9]",
+    ];
+    let text = format!(
+        "#table(\n  columns: (1fr, 1fr, 1fr),\n  {},\n)",
+        cells.join(",\n  ")
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let back = words(&by_way_of(&format, &text));
+        for row in cells {
+            assert!(back.contains(row), "{format:?}: no {row} in {back}");
+        }
+    }
+}
+
+#[test]
 fn pictures_stay_in_their_steps() {
     // #420.
     let text = "+ Open\n\n  #image(\"a.svg\", alt: \"A\", width: 4cm)\n+ Choose\n\n  Then wait\n\n  - Early\n\n    #image(\"a.svg\", alt: \"A\", width: 2cm)\n  - Late\n+ Pay\n\n  #figure(\n    image(\"a.svg\", alt: \"A\", width: 4cm),\n    caption: [Paid],\n  )";
@@ -833,5 +853,14 @@ fn what_comes_after_a_style_comes_back_from_word() {
     let own = String::from_utf8(own.unwrap().1.clone()).unwrap();
     for line in PLAY.lines().chain(NOTE.lines()) {
         assert!(own.contains(&format!("{line}\n")), "{line}\n{own}");
+    }
+}
+
+#[test]
+fn double_lines_stay_double() {
+    let source = "#set par(leading: 1.7em, spacing: 2.25em)\n\n= One\n\nThe harbour was quiet when Rosa came down.\n\nNobody answered, though the boat knocked.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, source).main;
+        assert!(main.contains("leading: 1.7em, spacing: 2.25em"), "{main}");
     }
 }

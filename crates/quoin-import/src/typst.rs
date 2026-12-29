@@ -47,6 +47,7 @@ pub fn write(doc: &Doc) -> String {
         .map(plain)
         .filter(|t| !t.trim().is_empty())
         .or_else(|| doc.detail.clone())
+        .or_else(|| large_line(&doc.blocks))
         // The first of several numbered headings is no name for them all.
         .or_else(|| doc.name.clone().filter(|_| doc.numbered))
         .or_else(|| first_heading(&doc.blocks, false).map(plain))
@@ -94,7 +95,18 @@ pub fn write(doc: &Doc) -> String {
     if let Some(ems) = doc.indent.filter(|e| (0.1..10.0).contains(e)) {
         // No more between them than between lines, which is Typst's own.
         let ems = number((ems * 10.0).round() / 10.0);
-        paragraphs.push(format!("first-line-indent: {ems}em, spacing: 0.65em"));
+        paragraphs.push(format!("first-line-indent: {ems}em"));
+    }
+    let lines = doc.apart.ems();
+    if let Some((leading, _)) = lines {
+        paragraphs.push(format!("leading: {leading}"));
+    }
+    let between = match paragraphs.first().is_some_and(|p| p.starts_with('f')) {
+        true => Some(lines.map_or("0.65em", |(leading, _)| leading)),
+        false => lines.map(|(_, between)| between),
+    };
+    if let Some(between) = between {
+        paragraphs.push(format!("spacing: {between}"));
     }
     if doc.justified {
         paragraphs.push("justify: true".into());
@@ -258,6 +270,38 @@ fn first_heading(blocks: &[Block], title: bool) -> Option<&[Inline]> {
         Block::Heading { level, body, .. } if (*level == 0) == title => Some(body.as_slice()),
         _ => None,
     })
+}
+
+/// The words of the first line, where it is in larger letters and only looks
+/// like a title.
+fn large_line(blocks: &[Block]) -> Option<String> {
+    fn is_large(run: &Inline) -> bool {
+        match run {
+            Inline::Marked(Mark::Size(size), _) => *size >= 120,
+            Inline::Marked(_, body) | Inline::Coloured(_, body) => {
+                matches!(&body[..], [one] if is_large(one))
+            }
+            _ => false,
+        }
+    }
+    let mut first = blocks.iter().find(|b| {
+        !matches!(
+            b,
+            Block::Space(_) | Block::PageBreak | Block::NewPage(..) | Block::Picture(_)
+        )
+    })?;
+    if let Block::Aligned(_, inside) = first
+        && let [one] = &inside[..]
+    {
+        first = one;
+    }
+    match first {
+        Block::Paragraph(runs) => match &runs[..] {
+            [one] if is_large(one) => Some(plain(runs)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The labels of the headings without a number, which `block` gives them.
@@ -898,7 +942,12 @@ fn cell(c: &Cell) -> (bool, String) {
     let body = if body.contains('\n') {
         format!("[\n    {}\n  ]", indent(&indent(&body)))
     } else {
-        format!("[{body}]")
+        // Only words go on their side, and not many of them.
+        let words = matches!(c.blocks[..], [Block::Paragraph(_)]);
+        match c.turned.filter(|_| words) {
+            Some(way) => format!("[{}]", way.typst(&body)),
+            None => format!("[{body}]"),
+        }
     };
     let mut settings = Vec::new();
     if c.columns > 1 {

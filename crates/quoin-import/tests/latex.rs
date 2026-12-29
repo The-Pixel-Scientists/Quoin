@@ -923,3 +923,41 @@ fn a_part_of_the_page_in_columns_is_read() {
     let list = "\\begin{itemize}\n\\item One.\n\\begin{multicols}{2}\nTwo.\n\\end{multicols}\n\\end{itemize}";
     assert_eq!(made(list), "- One.\n\n  Two.");
 }
+
+#[test]
+fn colours_behind_cells_and_words_on_their_side() {
+    // #542.
+    let (text, notes) = body(
+        "\\usepackage[table]{xcolor}",
+        r"\begin{tabular}{ll}
+\rowcolor{gray!20} Name & Score \\ \hline
+\rule{0pt}{40pt}\multirow[t]{2}{*}{\cellcolor{yellow}Both} & \cellcolor[HTML]{FF4136}5 \\
+ & \begin{sideways}Up it goes\end{sideways} \\
+Rest & \rotatebox[origin=c]{-90}{Down} \\
+\end{tabular}",
+    );
+    for cell in [
+        "table.cell(rowspan: 2, fill: rgb(\"#ffff00\"))[Both]",
+        "table.cell(fill: rgb(\"#ff4136\"))[5]",
+        "[#rotate(-90deg, reflow: true)[Up it goes]]",
+        "[#rotate(90deg, reflow: true)[Down]]",
+        "table.header(table.cell(fill: rgb(\"#e6e6e6\"))[Name]",
+    ] {
+        assert!(text.contains(cell), "no {cell} in {text}");
+    }
+    assert_eq!(notes, Vec::<String>::new());
+    // The colours that Quoin has for every other row are one setting.
+    let (text, _) = body(
+        "",
+        r"\rowcolors{3}{gray!5}{white}
+\begin{tabular}{l}
+Name \\ \hline
+A \\
+B \\
+C \\
+D \\
+\end{tabular}",
+    );
+    assert!(text.contains("calc.even(y) { luma(242) }"), "{text}");
+    assert!(!text.contains("table.cell"), "{text}");
+}

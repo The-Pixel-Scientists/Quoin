@@ -29,9 +29,9 @@ use crate::headings::Shown;
 use crate::letters;
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, BOXES, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize,
-    Pattern, Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label, each_run,
-    each_runs, index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
+    Align, Apart, BOXES, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark,
+    PageSize, Pattern, Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label,
+    each_run, each_runs, index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -71,6 +71,8 @@ pub fn read(
         },
         body: !text.contains("\\begin{document}"),
         macros: HashMap::new(),
+        behind: None,
+        stripes: None,
         environments: HashMap::new(),
         theorems: HashMap::new(),
         floats: HashMap::new(),
@@ -206,6 +208,11 @@ struct Reader<'a> {
     /// when that came apart from the mark.
     note_marks: Vec<(Option<u64>, Option<Vec<Block>>)>,
     colours: HashMap<String, String>,
+    /// The colour behind the cell being read.
+    behind: Option<String>,
+    /// From which row on `\\rowcolors` colours the rows of a table, and those
+    /// behind the odd and the even ones.
+    stripes: Option<(usize, [Option<String>; 2])>,
     boxes: boxed::Said,
     picture_folders: Vec<String>,
     out: Vec<Block>,
@@ -838,6 +845,17 @@ impl Reader<'_> {
             "color" => {
                 let colour = self.colour();
                 self.scope().colour = colour;
+            }
+            "cellcolor" => {
+                self.behind = self.colour();
+                while self.input.option().is_some() {}
+            }
+            "rowcolors" => {
+                self.input.take('*');
+                self.input.option();
+                let first = self.input.group().trim().parse().unwrap_or(1);
+                let odd = self.colour();
+                self.stripes = Some((first, [odd, self.colour()]));
             }
             "verb" | "lstinline" | "mintinline" => self.verb(name),
             "url" | "nolinkurl" => {
@@ -1531,6 +1549,14 @@ impl Reader<'_> {
                     }
                     .filter(|n| *n > 0.0);
                 }
+            }
+            // How far apart the lines are, in the whole document.
+            "doublespacing" if !self.body => self.doc.apart = Apart::Double,
+            "onehalfspacing" if !self.body => self.doc.apart = Apart::OneAndAHalf,
+            "linespread" | "setstretch" if !self.body => {
+                // What is called double is 1.6 or 1.7 of LaTeX's own lines.
+                let times: Option<f64> = self.input.group().trim().parse().ok();
+                self.doc.apart = Apart::nearest(times.unwrap_or(1.0) * 1.1);
             }
             "twocolumn" => {
                 self.doc.page.columns = 2;
@@ -2461,6 +2487,8 @@ impl Reader<'_> {
                 // The rest only change how what is in them looks.
                 let known = [
                     "minipage",
+                    "varwidth",
+                    "sideways",
                     "multicols",
                     "small",
                     "footnotesize",
@@ -2499,8 +2527,8 @@ impl Reader<'_> {
                 }
                 let takes = match whole {
                     "adjustwidth" | "changemargin" => 2,
-                    "minipage" | "multicols" | "spacing" | "adjustbox" | "subfigure"
-                    | "subtable" | "column" | "letter" => 1,
+                    "minipage" | "varwidth" | "multicols" | "spacing" | "adjustbox"
+                    | "subfigure" | "subtable" | "column" | "letter" => 1,
                     _ => 0,
                 };
                 while self.input.option().is_some() {}

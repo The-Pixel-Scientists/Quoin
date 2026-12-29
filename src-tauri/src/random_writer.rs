@@ -407,6 +407,9 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
         let change = *dice.of(&[
             CellsChange::Merge,
             CellsChange::AlignCentre,
+            CellsChange::TurnUp,
+            CellsChange::TurnDown,
+            CellsChange::Upright,
             CellsChange::Clear,
             CellsChange::DeleteRows,
             CellsChange::DeleteColumns,

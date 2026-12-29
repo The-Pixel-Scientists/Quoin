@@ -83,6 +83,7 @@ fn a_pack_made_by_hand_gets_its_headings_lists_and_title() {
         made,
         r#"#set text(lang: "en")
 #set heading(numbering: "1.1")
+#set document(title: "HARBOUR USERS")
 #show title: set align(center)
 #show <unnumbered>: set heading(numbering: none)
 
@@ -362,4 +363,35 @@ fn a_line_under_each_heading_goes_with_the_headings() {
         kept.contains("= Work\n\n#line(length: 100%)\n\nA."),
         "{kept}"
     );
+}
+
+#[test]
+fn a_manuscript_keeps_its_chapters_in_the_middle() {
+    let middle = |words: &str| format!("#align(center)[{words}]\n\n");
+    let chapter = |n: &str, name: &str| {
+        let head = middle(&format!("*Chapter {n}*")) + &middle(name);
+        format!("#pagebreak()\n\n{head}Rosa came down.\n\n")
+    };
+    let front = format!(
+        "Jo Marsh \\ 2 Net Lane\n\n#v(9em)\n\n{}{}",
+        middle("THE LAMPS"),
+        middle("by Jo Marsh")
+    );
+    let source = front + &chapter("One", "The Steps") + &chapter("Two", "The Boat");
+    let made = tidied(&source, &[]);
+    assert!(
+        made.contains("#show heading.where(level: 1): set align(center)"),
+        "{made}"
+    );
+    assert!(
+        made.contains("#title[THE LAMPS]\n\n#align(center)[by Jo Marsh]"),
+        "{made}"
+    );
+    assert!(
+        made.contains("= Chapter Two\n\n#align(center)[The Boat]"),
+        "{made}"
+    );
+    // Not where only one of them is.
+    let one = source.replacen("#align(center)[*Chapter One*]", "*Chapter One*", 1);
+    assert!(!tidied(&one, &[]).contains("where(level: 1)"));
 }

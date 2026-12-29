@@ -50,6 +50,7 @@ use crate::page_refs;
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
+use crate::table_look;
 use crate::turns::{self, Count, Turn};
 
 /// Typst's library for a LaTeX file.
@@ -1862,10 +1863,14 @@ impl<'a> Writer<'a> {
                 if done == 0 {
                     self.out.extend(look.height(n));
                 }
+                if done == 0 {
+                    self.out.extend(look.depth(n));
+                }
                 if let Some(colour) = latex_tables::behind(c) {
                     self.out.push_str(&colour);
                 }
                 // One that ends below the table has its rows cut short.
+                let way = table_look::turned(c.cell);
                 let down = c.down.min(rows.len() - n);
                 if down > 1 {
                     let wide = if c.across == 1 && look.fits(c.at) {
@@ -1873,7 +1878,9 @@ impl<'a> Writer<'a> {
                     } else {
                         '='
                     };
-                    let _ = write!(self.out, "\\multirow{{{down}}}{{{wide}}}{{");
+                    // One on its side goes down from the first of them.
+                    let from = if way.is_some() { "[t]" } else { "" };
+                    let _ = write!(self.out, "\\multirow{from}{{{down}}}{{{wide}}}{{");
                 }
                 if apart && !turned {
                     self.out.push_str(match own {
@@ -1881,6 +1888,13 @@ impl<'a> Writer<'a> {
                         Some("center") => "\\centering\\arraybackslash ",
                         _ => "\\raggedright\\arraybackslash ",
                     });
+                }
+                if let Some(way) = way {
+                    let angle = if way == "up" { 90 } else { -90 };
+                    let _ = write!(
+                        self.out,
+                        "\\raisebox{{\\dimexpr\\ht\\strutbox-\\height\\relax}}{{\\rotatebox{{{angle}}}{{\\hspace{{2pt}}"
+                    );
                 }
                 self.cell_starts = self.out.len();
                 self.cell_to_a_side = own.is_some();
@@ -1895,6 +1909,15 @@ impl<'a> Writer<'a> {
                     self.children(c.cell);
                     let end = self.out.trim_end_matches("\\par ").len();
                     self.out.truncate(end);
+                }
+                if way.is_some() {
+                    // Several lines need something to end them in.
+                    if self.out[self.cell_starts..].contains("\\newline") {
+                        let lines = "\\begin{varwidth}{\\textheight}";
+                        self.out.insert_str(self.cell_starts, lines);
+                        self.out.push_str("\\end{varwidth}");
+                    }
+                    self.out.push_str("\\hspace{2pt}}}");
                 }
                 let turned = if turned { 2 } else { 1 };
                 for _ in [c.across, down, turned].iter().filter(|n| **n > 1) {
@@ -1972,8 +1995,9 @@ impl<'a> Writer<'a> {
             let _ = writeln!(tex, "\\addbibresource{{{}}}", latex_cites::FILE);
         }
         for (used, package) in [
-            ("\\multirow{", "multirow"),
+            ("\\multirow", "multirow"),
             ("\\cellcolor[", "colortbl"),
+            ("{varwidth}", "varwidth"),
             ("{landscape}", "pdflscape"),
         ] {
             if self.out.contains(used) {

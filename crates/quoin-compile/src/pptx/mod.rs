@@ -253,6 +253,8 @@ struct Cell {
     fill: Option<String>,
     /// `ctr` or `b`, where its words are not at the top.
     anchor: Option<&'static str>,
+    /// `vert270` or `vert`, where its words are on their side.
+    vert: Option<&'static str>,
 }
 
 struct Table {
@@ -629,15 +631,26 @@ impl Reader<'_> {
                                 "middle" => "ctr",
                                 _ => "b",
                             }),
+                            vert: table_look::turned(cell).map(|way| match way {
+                                "up" => "vert270",
+                                _ => "vert",
+                            }),
                         }
                     })
                     .collect()
             })
             .collect();
+        let mut heights = table_look::heights(el);
+        for (n, row) in rows.iter().enumerate() {
+            for cell in row.iter().filter(|c| c.vert.is_some()) {
+                let letters: f64 = cell.paras.iter().map(Para::width).sum();
+                table_look::grow(&mut heights, n, cell.down, letters as usize);
+            }
+        }
         rows.iter().any(|r| !r.is_empty()).then(|| Table {
             rows,
             widths: table_look::widths(el),
-            heights: table_look::heights(el),
+            heights,
         })
     }
 

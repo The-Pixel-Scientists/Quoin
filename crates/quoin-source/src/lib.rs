@@ -99,6 +99,7 @@ mod styles;
 mod tabs;
 mod ticks;
 mod title;
+mod turned;
 pub use across::Across;
 pub use cases::Case;
 pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
@@ -115,6 +116,7 @@ pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, HEADING_LINES, LONG_TA
 pub use styles::{Style, Styles};
 mod table;
 pub use table::{CellBlock, CellWords, CellsChange, Lines, Room, Shades, TableChange};
+pub use turned::Way;
 mod unnumbered;
 mod view;
 mod wide;
@@ -172,8 +174,10 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "stack",
     "pad",
     "text",
-    // Of the words of a title only; see `owned_call`.
+    // Of the words of a title only, and to turn those of a cell; see
+    // `owned_expr`.
     "title",
+    "rotate",
     // Live data from files in the document's folder (#27).
     "data-value",
     "data-table",
@@ -3645,6 +3649,7 @@ fn owned_expr(
     }
     let house = match name.as_str() {
         // On its own it reads the title from the settings.
+        "rotate" => turned::Way::of(node).is_some(),
         title::TITLE => title::only_words(&node.children().skip(1).cloned().collect::<Vec<_>>()),
         name => HOUSE_FUNCTIONS.contains(&name),
     };

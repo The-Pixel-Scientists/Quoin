@@ -795,6 +795,26 @@ fn table_cells_merge() {
 }
 
 #[test]
+fn words_on_their_side_stay_so() {
+    // #542. The row is high for them, not for an answer in the empty cell.
+    let turned = |way: &str, words: &str| {
+        let tall = format!(r#"<w:tcPr><w:textDirection w:val="{way}"/></w:tcPr>"#);
+        format!("<w:tc>{tall}{}</w:tc>", p("Normal", &t(words)))
+    };
+    let (text, _) = body(&format!(
+        r#"<w:tbl><w:tr><w:trPr><w:trHeight w:val="1600"/></w:trPr><w:tc>{}</w:tc>{}{}</w:tr>{}</w:tbl>"#,
+        p("Normal", ""),
+        turned("btLr", "Likely"),
+        turned("tbRl", "Rating"),
+        row(&["Fire", "5", "10"]),
+    ));
+    assert_eq!(
+        text,
+        "#table(\n  columns: 3,\n  [], [#rotate(-90deg, reflow: true)[Likely]], [#rotate(90deg, reflow: true)[Rating]],\n  [Fire], [5], [10],\n)"
+    );
+}
+
+#[test]
 fn a_column_at_the_right_says_so_once() {
     let right = |words: &str| {
         let words = if words.is_empty() { words } else { &t(words) };
@@ -2507,4 +2527,49 @@ fn headings_in_cells_do_not_say_that_they_have_no_number() {
         .main;
     assert!(text.contains("= Profile"), "{text}");
     assert!(!text.contains("unnumbered"), "{text}");
+}
+
+#[test]
+fn a_file_is_called_what_its_first_large_line_says() {
+    let large = |half: u32| {
+        format!(r#"<w:r><w:rPr><w:sz w:val="{half}"/></w:rPr><w:t>Fuelling a boat</w:t></w:r>"#)
+    };
+    let name = |first: &str| {
+        let body = [
+            p("Normal", first),
+            p("H1", &t("Purpose")),
+            p("Normal", &t("To fuel boats without spills.")),
+        ];
+        let text = read(&document(&body.concat())).unwrap().main;
+        let (_, rest) = text.split_once("document(title: \"").unwrap();
+        rest.split_once('"').unwrap().0.to_string()
+    };
+    assert_eq!(name(&large(40)), "Fuelling a boat");
+    assert_eq!(name(&large(22)), "Purpose");
+}
+
+#[test]
+fn lines_further_apart_in_most_of_the_text_stay_so() {
+    let spaced = |line: u32, words: &str| {
+        let ind = r#"<w:ind w:firstLine="720"/>"#;
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:line="{line}" w:lineRule="auto"/>{ind}</w:pPr>{}</w:p>"#,
+            t(words)
+        )
+    };
+    let text = |line: u32| {
+        let body = [
+            p("Normal", &t("Jo Marsh")),
+            spaced(line, "The harbour was quiet when Rosa came down."),
+            spaced(line, "Nobody answered, though the boat knocked."),
+        ];
+        read(&document(&body.concat())).unwrap().main
+    };
+    let double = text(480);
+    assert!(
+        double.contains("em, leading: 1.7em, spacing: 1.7em)"),
+        "{double}"
+    );
+    assert!(text(360).contains("leading: 1.1em, spacing: 1.1em"));
+    assert!(!text(259).contains("leading"));
 }

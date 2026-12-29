@@ -695,7 +695,7 @@ export interface CellBlock {
 }
 
 /** What can be done to a block of cells. */
-export type CellsChange = 'clear' | 'merge' | 'rowsAbove' | 'rowsBelow' | 'columnsBefore' | 'columnsAfter' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
+export type CellsChange = 'clear' | 'merge' | 'rowsAbove' | 'rowsBelow' | 'columnsBefore' | 'columnsAfter' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight' | 'turnUp' | 'turnDown' | 'upright';
 
 /** What the words in a block of cells are to look like. */
 export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'size'; size: number | null } | { type: 'language'; language: string | null } | { type: 'plain' };
@@ -729,6 +729,8 @@ export interface CellPlace {
   room: Room | 'own';
   /** The colour behind this cell, when it has one of its own. */
   behind: string | null;
+  /** Its words are on their side (issue #542). */
+  turned: Turned | null;
   /** It has no caption, and could have one (issue #372). */
   bare: boolean;
   /** Whether it runs across all the columns of the page; missing where there is one. */
@@ -1026,13 +1028,13 @@ export const schema = new Schema({
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
     cell: {
       content: 'inline*',
-      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, row: { default: 0 }, column: { default: 0 }, span: { default: 1 }, deep: { default: 1 }, side: { default: null }, behind: { default: null }, edges: { default: '' } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, row: { default: 0 }, column: { default: 0 }, span: { default: 1 }, deep: { default: 1 }, side: { default: null }, behind: { default: null }, edges: { default: '' }, turned: { default: null } },
       toDOM: (n) => {
-        const { header, row, column, span, deep, side, behind, edges } = n.attrs as { header: boolean; row: number; column: number; span: number; deep: number; side: Side | null; behind: string | null; edges: string };
+        const { header, row, column, span, deep, side, behind, edges, turned } = n.attrs as { header: boolean; row: number; column: number; span: number; deep: number; side: Side | null; behind: string | null; edges: string; turned: Turned | null };
         // Said outright, since a cell over several rows leaves no gap for the web view to go by.
         const style = `grid-area: ${row + 1} / ${column + 1} / span ${deep} / span ${span}${side ? `; text-align: ${side}` : ''}${behind ? `; --behind: ${behind}` : ''}`;
         const wide = { ...(span > 1 ? { 'aria-colspan': String(span) } : {}), ...(deep > 1 ? { 'aria-rowspan': String(deep) } : {}) };
-        return ['div', { class: `q-cell${header ? ' q-cell-header' : ''}${row === 0 ? ' q-cell-first' : ''}${column % 2 === 1 ? ' q-cell-odd' : ''}${behind ? ' q-cell-behind' : ''}${edges.replace(/\w+/g, ' q-edge-$&').replace(/ +/g, ' ')}`, role: header ? 'columnheader' : 'cell', style, ...wide }, 0];
+        return ['div', { class: `q-cell${header ? ' q-cell-header' : ''}${row === 0 ? ' q-cell-first' : ''}${column % 2 === 1 ? ' q-cell-odd' : ''}${behind ? ' q-cell-behind' : ''}${edges.replace(/\w+/g, ' q-edge-$&').replace(/ +/g, ' ')}`, role: header ? 'columnheader' : 'cell', style, ...wide }, turned ? ['div', { class: `q-turned-${turned}` }, 0] : 0];
       },
     },
     // A table or chart drawn from a data file (issue #27), as Typst draws it.
@@ -1579,6 +1581,8 @@ interface LaidCell {
   behind: string | null;
   /** The sides it has lines of its own at, with a space between them. */
   edges: string;
+  /** Its words are on their side. */
+  turned: Turned | null;
 }
 
 /** The side in an alignment such as `right + horizon`. */
@@ -1599,6 +1603,8 @@ export type Lines = 'document' | 'all' | 'across' | 'top' | 'none';
 export type LinesNow = Lines | 'own' | 'signing';
 /** Which of its rows are shaded. */
 export type Shades = 'document' | 'top' | 'rows' | 'both';
+/** Which way words on their side read: from the bottom up or from the top down. */
+export type Turned = 'up' | 'down';
 /** How much room is over and under its words: `write` is enough for a pen (issue #487). */
 export type Room = 'document' | 'more' | 'write';
 
@@ -1671,11 +1677,19 @@ function layCells(args: Arg[], columns: number): { cells: LaidCell[]; rows: numb
       const body = settings ? positional(settings).find((x) => x.type === 'content') : arg;
       const at = settings && named(settings, 'align');
       const fill = settings && named(settings, 'fill');
-      cells.push({ arg, content: body?.type === 'content' ? body : null, row: part.from + row, column, span, deep, part, side: (at?.type === 'value' && sideIn(at.source)) || side(column), behind: fill ? fillOf(fill) : null, edges: settings ? edgesIn(named(settings, 'stroke')) : '' });
+      cells.push({ arg, content: body?.type === 'content' ? body : null, row: part.from + row, column, span, deep, part, side: (at?.type === 'value' && sideIn(at.source)) || side(column), behind: fill ? fillOf(fill) : null, edges: settings ? edgesIn(named(settings, 'stroke')) : '', turned: body?.type === 'content' ? turnedWay(body.inlines) : null });
     }
     rows = part.to;
   }
   return { cells, rows, hasHeader: header !== undefined };
+}
+
+/** The way that the words of a cell are turned, when one call turns them all. */
+function turnedWay(inlines: Inline[]): Turned | null {
+  const [only, ...rest] = inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+  if (only?.type !== 'call' || only.name !== 'rotate' || rest.length > 0) return null;
+  const [angle] = positional(only.args ?? []);
+  return angle?.type === 'value' && angle.source.startsWith('-') ? 'up' : 'down';
 }
 
 /** The one content argument of a style call written `#name[...]`. */
@@ -1743,10 +1757,12 @@ function onlyGiven(call: Inline & { type: 'call' }): Arg | null {
 /** The words of a call that only dresses them, such as a link or `#strong[...]`, or null when it has none to show. */
 function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }) | null {
   const link = call.name === 'link';
-  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS) && !onlyGiven(call)) return null;
+  // An address or an angle comes before the words.
+  const second = link || call.name === 'rotate';
+  if (!second && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS) && !onlyGiven(call)) return null;
   const given = positional(call.args ?? []);
-  const body = given[link ? 1 : 0];
-  return body?.type === 'content' && body.inlines.length > 0 && given.length === (link ? 2 : 1) ? body : null;
+  const body = given[second ? 1 : 0];
+  return body?.type === 'content' && body.inlines.length > 0 && given.length === (second ? 2 : 1) ? body : null;
 }
 
 /** The mark that shows what a dressing call does. */
@@ -2183,14 +2199,14 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       let cellAt = at + 1;
       /** The row the cells now go in. */
       let filling = -1;
-      for (const { arg, content, row, column, span, deep, part, side, behind, edges } of laid.cells) {
+      for (const { arg, content, row, column, span, deep, part, side, behind, edges, turned } of laid.cells) {
         if (row !== filling) {
           // Past the end of the last row and into the next.
           cellAt += rows.length > 0 ? 2 : 1;
           rows.push([]);
           filling = row;
         }
-        const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side, behind: behind ?? shadeOf(row), edges };
+        const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side, behind: behind ?? shadeOf(row), edges, turned };
         if (!content) {
           // Typst that gives a cell of its own, which stays as it is.
           const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
@@ -2211,7 +2227,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           empty: content.range.start + 1,
           runs,
           editable: true,
-          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, room, behind, bare: fig.bare, ...across },
+          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, room, behind, turned, bare: fig.bare, ...across },
         });
         rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
         cellAt = end + 1;
