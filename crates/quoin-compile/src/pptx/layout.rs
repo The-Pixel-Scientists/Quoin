@@ -38,8 +38,8 @@ pub(super) enum Thing {
     Picture(Picture, String),
     /// The table, and how much of the height is left for it.
     Table(Table),
-    /// Pictures side by side, so many in a row.
-    Row(Vec<Beside>, usize),
+    /// Pictures side by side, and how much of a row each column has.
+    Row(Vec<Beside>, Vec<f64>),
 }
 
 impl Thing {
@@ -207,13 +207,13 @@ pub(super) fn fill(title: Option<Para>, pieces: Vec<Piece>) -> Vec<Slide> {
                 slide.thing = Some(Thing::Picture(picture, alt));
                 slide.caption = caption;
             }
-            Piece::Row(row, columns, caption) => {
+            Piece::Row(row, shares, caption) => {
                 let slide = slides.last().unwrap();
                 if slide.thing.is_some() || slide.lines(ACROSS) > OVER {
                     more(&mut slides);
                 }
                 let slide = slides.last_mut().unwrap();
-                slide.thing = Some(Thing::Row(row, columns));
+                slide.thing = Some(Thing::Row(row, shares));
                 slide.caption = caption;
             }
             Piece::Table(table, caption) => {

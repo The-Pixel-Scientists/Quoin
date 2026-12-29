@@ -502,6 +502,8 @@ export type Edit =
   | { op: 'insertPicture'; at: number; path: string; alt: string; /** Where the page reads the alt text instead, so that it follows the picture (issue #286). */ altFrom?: DataItem; caption: string }
   /** Places for `people` to sign, with a line after each of `words` (issue #417). */
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
+  /** Several pictures in rows of `across` (issue #514). */
+  | { op: 'insertPictures'; at: number; pictures: { path: string; alt: string }[]; across: number }
   /** A month as a table: `count` days, after `before` empty cells (issue #513). */
   | { op: 'insertMonth'; at: number; title: string; days: string[]; before: number; count: number }
   | { op: 'insertBlanks'; at: number; lines: number }
@@ -1522,8 +1524,10 @@ function rowOf(b: BlockView): { shown: Shown[]; columns: number } | null {
     return fig && isPicture(fig) ? fig : null;
   });
   const columns = named(args, 'columns');
-  if (shown.length < 2 || !shown.every((s) => s !== null)) return null;
-  return { shown, columns: Math.min(columns?.type === 'value' ? columnCount(columns.source) : 1, shown.length) };
+  if (shown.length === 0 || !shown.every((s) => s !== null)) return null;
+  const count = columns?.type === 'value' ? columnCount(columns.source) : 1;
+  // The last of several rows, with one in it, keeps the room at its end.
+  return { shown, columns: shown.length === 1 ? count : Math.min(count, shown.length) };
 }
 
 /** A cell of a table, with where Typst puts it. */

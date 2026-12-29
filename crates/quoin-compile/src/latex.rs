@@ -666,7 +666,10 @@ impl<'a> Writer<'a> {
         });
         let across = if across::is(el) { "*" } else { "" };
         // LaTeX puts none inside another, or in a table.
-        let inside = self.in_figure || self.in_cell || self.in_own_box || self.kept;
+        // One with no caption is not looked for by its number, so it stays
+        // where it is (issue #514).
+        let stays = across.is_empty() && !contains(el, "figcaption");
+        let inside = self.in_figure || self.in_cell || self.in_own_box || self.kept || stays;
         let middle = inside && !(self.in_figure || self.in_cell);
         let floating = std::mem::replace(&mut self.floating, true);
         let outside = std::mem::replace(&mut self.in_figure, true);
@@ -799,34 +802,52 @@ impl<'a> Writer<'a> {
     /// Pictures next to each other, `columns` in a row, all in one float:
     /// LaTeX would let two of them go to different pages.
     fn beside(&mut self, el: &HtmlElement, columns: usize) {
-        let inside = self.in_figure || self.in_cell || self.in_own_box || self.kept;
+        let mut inside = self.in_figure || self.in_cell || self.in_own_box || self.kept;
         self.paragraph_break();
         let floating = std::mem::replace(&mut self.floating, true);
         let outside = std::mem::replace(&mut self.in_figure, true);
-        if !inside {
+        // They stay where they are when none has a caption, as one does.
+        let stays = !inside && !contains(el, "figcaption");
+        inside |= stays;
+        if stays {
+            self.out.push_str("\\begin{center}\n");
+        } else if !inside {
             self.out.push_str("\\begin{figure}[htbp]\n\\centering\n");
         }
-        let outer_room = std::mem::replace(&mut self.sure_room, SURE_ROOM / columns as f64);
+        let outer_room = self.sure_room;
         // With about the gaps they have on Quoin's pages.
-        let width = (1.0 - 0.02 * (columns - 1) as f64) / columns as f64;
-        for (n, picture) in crate::laid_out::pictures(el).enumerate() {
+        let shares = crate::laid_out::shares(el, columns);
+        let all = 1.0 - 0.02 * (columns - 1) as f64;
+        let pictures: Vec<_> = crate::laid_out::pictures(el).collect();
+        // Those of a last row that is not full start at its start.
+        let full = pictures.len() - pictures.len() % columns;
+        for (n, picture) in pictures.iter().enumerate() {
             if n > 0 {
                 let gap = match n % columns {
                     0 => "\n\n\\medskip\n",
+                    _ if n > full => "\\hspace{0.02\\linewidth}\n",
                     _ => "\\hfill\n",
                 };
                 self.out.push_str(gap);
             }
+            let share = shares[n % columns];
+            self.sure_room = SURE_ROOM * share;
+            let width = all * share;
             let _ = writeln!(
                 self.out,
-                "\\begin{{minipage}}[t]{{{width:.3}\\linewidth}}\n\\centering"
+                "\\begin{{minipage}}[t]{{{width:.3}\\linewidth}}\n\\vspace{{0pt}}\\centering"
             );
             self.children(picture);
             let trimmed = self.out.trim_end().len();
             self.out.truncate(trimmed);
             self.out.push_str("\n\\end{minipage}");
         }
-        if !inside {
+        if full < pictures.len() {
+            self.out.push_str("\\hspace*{\\fill}");
+        }
+        if stays {
+            self.out.push_str("\n\\end{center}");
+        } else if !inside {
             self.out.push_str("\n\\end{figure}");
         }
         self.sure_room = outer_room;

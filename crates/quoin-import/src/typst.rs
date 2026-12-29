@@ -727,11 +727,24 @@ fn picture_in(block: &Block) -> Option<&Picture> {
     }
 }
 
+/// The cells of `t`, without the empty ones after the last where it has no
+/// lines that would show them.
+fn in_a_row(t: &Table) -> impl Iterator<Item = &Cell> {
+    let used = |c: &Cell| !c.blocks.is_empty() || c.columns > 1 || c.rows > 1;
+    let all: Vec<&Cell> = t.rows.iter().flatten().collect();
+    let last = all.iter().rposition(|c| used(c)).map_or(0, |n| n + 1);
+    let count = match t.lines {
+        quoin_source::Lines::None if last > 0 => last,
+        _ => all.len(),
+    };
+    all.into_iter().take(count)
+}
+
 /// Whether a table is there only to stand pictures side by side, which is
 /// how Word documents do it.
-fn is_row(t: &Table) -> bool {
+pub(crate) fn is_row(t: &Table) -> bool {
     let columns = t.rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut cells = t.rows.iter().flatten();
+    let mut cells = in_a_row(t);
     t.beside
         || t.header.is_empty()
             && (2..=MOST_BESIDE).contains(&columns)
@@ -743,7 +756,6 @@ fn is_row(t: &Table) -> bool {
 
 /// Things side by side, as Quoin's editor writes them.
 fn beside(t: &Table) -> String {
-    let cells = || t.rows.iter().flatten();
     let columns = t.rows.iter().map(Vec::len).max().unwrap_or(1);
     let widths = match t.widths.iter().copied().reduce(f64::max) {
         Some(most) if t.widths.len() == columns && t.widths.iter().any(|w| *w < most * 0.9) => {
@@ -758,7 +770,10 @@ fn beside(t: &Table) -> String {
             Some(Width::Cm(w)) => w,
             _ => 0.0,
         });
-        widths.sum::<f64>()
+        // With as much for each empty one after them.
+        let shown = row.iter().take_while(|c| !c.blocks.is_empty()).count();
+        let share = |n: usize| t.widths.get(..n).map_or(n as f64, |w| w.iter().sum());
+        widths.sum::<f64>() * share(row.len()) / share(shown).max(f64::EPSILON)
     };
     let fill = t.rows.iter().any(|row| wide(row) >= ROW_FILLS);
     let comma = if columns == 1 { "," } else { "" };
@@ -766,7 +781,7 @@ fn beside(t: &Table) -> String {
         "#grid(\n  columns: ({}{comma}),\n  gutter: 1em,\n",
         widths.join(", ")
     );
-    for cell in cells() {
+    for cell in in_a_row(t) {
         let mut held = cell.blocks.clone();
         for block in &mut held {
             let mut block = block;

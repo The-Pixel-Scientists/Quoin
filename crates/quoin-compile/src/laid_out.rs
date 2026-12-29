@@ -15,7 +15,7 @@ use typst::foundations::{
 };
 use typst::layout::{
     Abs, AlignElem, ColbreakElem, ColumnsElem, Dir, GridChild, GridElem, GridItem, HAlignment,
-    LayoutElem, MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild,
+    LayoutElem, MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, Sizing, SkewElem, StackChild,
     StackElem,
 };
 use typst::model::{FigureElem, ParbreakElem, TableCell, TableElem};
@@ -76,6 +76,24 @@ pub(crate) fn side(el: &HtmlElement) -> Option<&'static str> {
 pub(crate) fn beside(el: &HtmlElement) -> Option<usize> {
     attr(el, "class")?.strip_prefix(BESIDE)?.parse().ok()
 }
+
+/// How much of the row each of its columns has, where they are not all as
+/// wide as each other (issue #514). They add up to one.
+pub(crate) fn shares(el: &HtmlElement, columns: usize) -> Vec<f64> {
+    let tracks = attr(el, "style").and_then(|s| s.split_once(TRACKS));
+    let tracks = tracks.map_or("", |(_, tracks)| tracks);
+    let each = tracks.split(FROM_NONE).skip(1);
+    let each = each.filter_map(|t| t.trim_end().strip_suffix("fr)")?.parse().ok());
+    let each: Vec<f64> = each.collect();
+    let all: f64 = each.iter().sum();
+    match each.len() == columns && all > 0.0 {
+        true => each.iter().map(|w| w / all).collect(),
+        false => vec![1.0 / columns as f64; columns],
+    }
+}
+
+const TRACKS: &str = "grid-template-columns: ";
+const FROM_NONE: &str = "minmax(0, ";
 
 /// The pictures of such a block.
 pub(crate) fn pictures(el: &HtmlElement) -> impl Iterator<Item = &HtmlElement> {
@@ -262,14 +280,31 @@ fn held_by(it: &Content, rtl: bool) -> Option<Content> {
                 GridChild::Item(item) => cells.extend(cell(item)),
             }
         }
-        let columns = grid.columns.get_ref(StyleChain::default()).0.len();
-        if columns > 1 && cells.len() > 1 && cells.iter().all(is_picture) {
-            let across = columns.min(cells.len());
+        let tracks = &grid.columns.get_ref(StyleChain::default()).0;
+        // A last row that is not full leaves room at its end (issue #514),
+        // unless its columns are as wide as what is in them.
+        let across = match tracks.iter().all(|t| t.is_fractional()) {
+            true => tracks.len(),
+            false => tracks.len().min(cells.len()),
+        };
+        if across > 1 && cells.iter().all(is_picture) {
             // As many as fit where there is little room, such as on a phone.
             let gaps = across - 1;
-            let look = format!(
-                "display: grid; gap: 1em; grid-template-columns: repeat(auto-fit, minmax(max(8em, (100% - {gaps}em) / {across}), 1fr))"
-            );
+            let parts = tracks.iter().filter_map(|t| match t {
+                Sizing::Fr(fr) => Some(fr.get()),
+                _ => None,
+            });
+            let parts: Vec<f64> = parts.collect();
+            let tracks = match parts.windows(2).any(|w| w[0] != w[1]) {
+                true => {
+                    let each = parts.iter().map(|fr| format!("{FROM_NONE}{fr}fr)"));
+                    each.collect::<Vec<_>>().join(" ")
+                }
+                false => format!(
+                    "repeat(auto-fill, minmax(max(8em, (100% - {gaps}em) / {across}), 1fr))"
+                ),
+            };
+            let look = format!("display: grid; gap: 1em; {TRACKS}{tracks}");
             let made = block(row(cells))
                 .with_attr(typst_html::attr::class, format!("{BESIDE}{across}"))
                 .with_attr(typst_html::attr::style, look);

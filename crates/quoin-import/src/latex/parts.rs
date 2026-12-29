@@ -27,6 +27,16 @@ impl Part {
         (Some(kind), format!("{head}\\caption{star}{after}"))
     }
 
+    /// What is in it, with a picture that fills it told how wide that is.
+    pub fn as_wide_as_it_is(&self) -> String {
+        let Some(share) = self.width else {
+            return self.inside.clone();
+        };
+        let width = format!("width={share}\\linewidth");
+        let inside = self.inside.replace("width=\\linewidth", &width);
+        inside.replace("width=\\textwidth", &width)
+    }
+
     /// Whether there is something to look at in it, and not only a note.
     pub fn shows(&self) -> bool {
         [
@@ -69,6 +79,17 @@ fn captioned(body: &str, caption: Option<String>) -> String {
         },
         None => body.to_string(),
     }
+}
+
+/// Whether `around` only keeps parts apart.
+pub(super) fn only_apart(around: &str) -> bool {
+    let commands = ["hfill", "hspace", "fill", "quad", "qquad", "centering"];
+    let mut words = around.split('\\');
+    words.next().is_some_and(|w| w.trim().is_empty())
+        && words.all(|w| {
+            let w = w.trim_matches(|c: char| c.is_whitespace() || "*{}".contains(c));
+            commands.contains(&w)
+        })
 }
 
 /// The parts in `text`, and what is around them.

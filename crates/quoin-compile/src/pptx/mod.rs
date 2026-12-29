@@ -267,9 +267,9 @@ enum Piece {
     Text(Para),
     Picture(Picture, String, Option<Para>),
     Table(Table, Option<Para>),
-    /// Pictures side by side, so many in a row, and what they have for a
-    /// caption together.
-    Row(Vec<Beside>, usize, Option<Para>),
+    /// Pictures side by side, how much of a row each column has, and what they
+    /// have for a caption together.
+    Row(Vec<Beside>, Vec<f64>, Option<Para>),
 }
 
 /// One of the pictures side by side, with its alt text and its caption.
@@ -455,7 +455,8 @@ impl Reader<'_> {
                         })
                         .collect();
                     if !row.is_empty() {
-                        self.push(Piece::Row(row, columns, None));
+                        let shares = laid_out::shares(el, columns);
+                        self.push(Piece::Row(row, shares, None));
                     }
                 }
             }

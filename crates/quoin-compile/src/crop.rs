@@ -8,7 +8,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ExtendedColorType, ImageEncoder};
 use serde::Deserialize;
 use typst::foundations::Bytes;
-use typst::visualize::{ExchangeFormat, RasterFormat, RasterImage};
+use typst::visualize::{ExchangeFormat, RasterFormat, RasterImage, SvgImage};
 
 /// How well a photo is kept, of 100. At this nobody sees that it was saved
 /// again.
@@ -143,6 +143,21 @@ fn save(
 /// How wide the picture in `file` is in dots, for those that can be cropped.
 pub fn width(file: &[u8]) -> Option<u32> {
     crate::fewer::dots(file).map(|(wide, _)| wide)
+}
+
+/// How many times as wide as it is high the picture in `file` is, as it is
+/// drawn. Nothing for a page of a PDF.
+pub fn shape(file: &[u8]) -> Option<f64> {
+    if let Some((wide, high)) = crate::fewer::dots(file) {
+        return Some(f64::from(wide) / f64::from(high));
+    }
+    let bytes = Bytes::new(file.to_vec());
+    if let Some(format) = ExchangeFormat::detect(file) {
+        let whole = RasterImage::plain(bytes, format).ok()?;
+        return Some(f64::from(whole.width()) / f64::from(whole.height()));
+    }
+    let drawing = SvgImage::new(bytes).ok()?;
+    Some(drawing.width() / drawing.height())
 }
 
 /// Whether a profile is for the kind of colours that `picture` has now. One
@@ -290,6 +305,14 @@ mod tests {
         assert_eq!((kind, made.dimensions()), ("jpg", (20, 20)));
         let Rgba([r, _, b, _]) = made.get_pixel(10, 5);
         assert!(r > 180 && b < 60, "{r} {b}");
+    }
+
+    #[test]
+    fn the_shape_of_a_picture_is_that_of_the_drawn_one() {
+        assert_eq!(shape(&png(RgbImage::new(40, 20).into())), Some(2.0));
+        let drawing = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"/>"#;
+        assert_eq!(shape(drawing), Some(0.75));
+        assert_eq!(shape(b"%PDF-1.7"), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! Each stands in content of its own, `[#figure(...) <name>]`, as a name
 //! can only follow a call there.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::pictures::{arguments, find};
 use crate::wide::{apart, without};
-use crate::{BlockKind, Document, EditError, Patch, PictureLook, callee_name};
+use crate::{BlockKind, Document, EditError, Patch, PictureLook, callee_name, picture_markup};
 
 /// The most pictures there can be next to each other.
 pub const MOST_BESIDE: usize = 4;
@@ -48,6 +49,17 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    /// The picture `nth` and the next one change places, each with its width.
+    fn change_places(&mut self, nth: usize) {
+        self.parts.swap(nth, nth + 1);
+        if let Some(mut widths) = self.columns.as_deref().and_then(widths_in)
+            && nth + 1 < widths.len()
+        {
+            widths.swap(nth, nth + 1);
+            self.columns = Some(format!("({})", widths.join(", ")));
+        }
+    }
+
     /// The row in Typst, or the picture where it is the only one, and where
     /// each picture starts in it.
     pub fn written(self) -> (String, Vec<usize>) {
@@ -71,17 +83,97 @@ impl Row {
     }
 }
 
+/// The most pictures that go in at once.
+pub const MOST_PICTURES: usize = 60;
+
+/// One of several pictures that go in at once.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewPicture {
+    pub path: String,
+    #[serde(default)]
+    pub alt: String,
+}
+
+/// `pictures` in rows of `across` (issue #514). Each is as wide as its shape
+/// has it, so that all in a row are as high as each other.
+fn pictures_in_rows(
+    pictures: &[NewPicture],
+    across: usize,
+    shapes: &HashMap<String, f64>,
+) -> Option<String> {
+    if !(1..=MOST_PICTURES).contains(&pictures.len()) || !(1..=MOST_BESIDE).contains(&across) {
+        return None;
+    }
+    let one = |p: &NewPicture| picture_markup(&p.path, &p.alt, "");
+    if across == 1 {
+        let all: Vec<_> = pictures.iter().map(one).collect();
+        return Some(all.join("\n\n"));
+    }
+    // One is as wide as the others where the shape of any is not known.
+    let known = pictures
+        .iter()
+        .map(|p| shape_in(shapes, &format!("/{}", p.path)));
+    let known: Option<Vec<f64>> = known.collect();
+    let known = known.unwrap_or_else(|| vec![1.0; pictures.len()]);
+    let mut over = None;
+    let rows = pictures.chunks(across).zip(known.chunks(across));
+    let rows = rows.map(|(row, shapes)| {
+        let mut widths = shapes.to_vec();
+        let sum: f64 = widths.iter().sum();
+        // A last row that is not full leaves room at its end, for pictures
+        // that are as high as those over them.
+        let missing = across - row.len();
+        if missing > 0 {
+            let usual = sum / row.len() as f64;
+            let over = over.map_or(usual * missing as f64, |over: f64| over - sum);
+            widths.extend(vec![(over / missing as f64).max(usual / 4.0); missing]);
+        }
+        over = Some(sum);
+        let columns = columns_of(&widths);
+        let mut out = format!("#grid(\n  columns: {columns},\n  gutter: {GAP},\n");
+        for part in row {
+            let _ = writeln!(out, "  [{}],", moved_in(&one(part)));
+        }
+        out + ")"
+    });
+    Some(rows.collect::<Vec<_>>().join("\n\n"))
+}
+
+/// The shape of the picture at `path`, as written, where that is known and it
+/// can share a row: a thin line would have next to no width, or leave none.
+fn shape_in(shapes: &HashMap<String, f64>, path: &str) -> Option<f64> {
+    let shape = shapes.get(path).copied();
+    shape.filter(|shape| (0.2..=5.0).contains(shape))
+}
+
+/// `columns:` for those `widths`, against each other.
+fn columns_of(widths: &[f64]) -> String {
+    let most = widths.iter().copied().fold(0.0, f64::max);
+    let least = widths.iter().copied().fold(f64::MAX, f64::min);
+    let all = widths.iter().map(|w| match most / least < 1.02 {
+        true => "1fr".to_owned(),
+        false => format!("{}fr", (w * 100.0).round() / 100.0),
+    });
+    format!("({})", all.collect::<Vec<_>>().join(", "))
+}
+
+/// The widths in `columns: (...)`, as written, where that can be told.
+fn widths_in(value: &str) -> Option<Vec<&str>> {
+    let widths = value.trim().strip_prefix('(')?.strip_suffix(')')?;
+    if widths.contains(['(', '[']) || widths.contains("..") {
+        return None;
+    }
+    let all = widths.split(',').map(str::trim);
+    Some(all.filter(|w| !w.is_empty()).collect())
+}
+
 /// How many columns `columns: ...` makes, where that can be told.
 fn columns_in(value: &str) -> Option<usize> {
     let value = value.trim();
     if let Ok(count) = value.parse() {
         return Some(count);
     }
-    let widths = value.strip_prefix('(')?.strip_suffix(')')?;
-    if widths.contains(['(', '.']) {
-        return None;
-    }
-    Some(widths.split(',').filter(|w| !w.trim().is_empty()).count())
+    widths_in(value).map(|w| w.len())
 }
 
 /// Whether a line end in `text` may have spaces put after it. In code or in
@@ -171,6 +263,21 @@ fn only_picture(nodes: &[LinkedNode]) -> Option<Range<usize>> {
 }
 
 impl Document {
+    /// Patch to put `pictures` in at `at` in rows of `across`, and where the
+    /// writing goes on under the last of them.
+    pub fn insert_pictures(
+        &self,
+        at: usize,
+        pictures: &[NewPicture],
+        across: usize,
+    ) -> Result<(Patch, usize), EditError> {
+        let markup =
+            pictures_in_rows(pictures, across, &self.config.shapes).ok_or(EditError::WrongKind)?;
+        let patch = self.insert_block(at, &markup)?;
+        let end = patch.range.start + patch.text.trim_end().len();
+        self.go_on_under(patch, end)
+    }
+
     /// The pictures of the row whose `grid(...)` is `grid`, or nothing where
     /// it holds anything else.
     pub(crate) fn row_of(&self, grid: &LinkedNode) -> Option<Row> {
@@ -322,9 +429,11 @@ impl Document {
                 parts.push(if alone { self.for_a_row(&part)? } else { part });
             }
         }
+        let shapes = parts.iter().map(|p| self.shape_of(p));
+        let shapes: Option<Vec<f64>> = shapes.collect();
         let row = Row {
+            columns: shapes.map(|s| columns_of(&s)),
             parts,
-            columns: None,
             settings,
             name,
         };
@@ -332,6 +441,65 @@ impl Document {
         let caret = caption_end(&text, starts[nth]).map(|at| start + at);
         let range = start..end;
         Ok((Patch { range, text }, caret))
+    }
+
+    /// Says what shapes the pictures have, which their files decide.
+    pub fn knows_shapes(&mut self, shapes: HashMap<String, f64>) {
+        self.config.shapes = shapes;
+    }
+
+    /// The shape of the picture that `part` of a row shows, where it is known.
+    fn shape_of(&self, part: &str) -> Option<f64> {
+        let part = Document::open(part, self.config.clone());
+        shape_in(&self.config.shapes, &part.picture_uses().first()?.path)
+    }
+
+    /// `patch`, which puts another file in the place of a picture, and the
+    /// pictures of its row as high as each other after it if they were before.
+    pub(crate) fn kept_level(&self, patch: Patch) -> Patch {
+        let mut made = self.source().to_string();
+        made.replace_range(patch.range.clone(), &patch.text);
+        let after = Document::open(made, self.config.clone());
+        let level = || {
+            let within = |d: &Document| {
+                let on = |b: &crate::Block| b.range.contains(&patch.range.start);
+                d.pictures_of(d.blocks().iter().position(on)?)
+            };
+            let (old, new) = (within(self)?, within(&after)?);
+            let columns = old.columns?;
+            let widths = widths_in(&columns)?.into_iter();
+            let widths = widths.map(|w| w.strip_suffix("fr")?.trim().parse().ok());
+            let mut widths: Vec<f64> = widths.collect::<Option<_>>()?;
+            let count = new.parts.len();
+            if widths.len() < count {
+                return None;
+            }
+            // What a picture is as wide as for each of its shape.
+            let mut scale = None;
+            for (part, width) in old.parts.iter().zip(&widths) {
+                let one = width / self.shape_of(part)?;
+                let first: f64 = *scale.get_or_insert(one);
+                if (one / first - 1.0).abs() > 0.03 {
+                    return None;
+                }
+            }
+            let all: f64 = widths.iter().sum();
+            for (part, width) in new.parts.iter().zip(&mut widths) {
+                *width = self.shape_of(part)? * scale?;
+            }
+            // Room at the end of a last row makes up for it.
+            let taken: f64 = widths[..count].iter().sum();
+            let empty = widths.len() - count;
+            for width in &mut widths[count..] {
+                *width = ((all - taken) / empty as f64).max(taken / count as f64 / 4.0);
+            }
+            let start = after.source()[..=patch.range.start].rfind("#grid(")?;
+            let at = start + after.source()[start..].find(&columns)?;
+            let mut text = after.source().to_string();
+            text.replace_range(at..at + columns.len(), &columns_of(&widths));
+            Some(Patch::between(self.source(), &text))
+        };
+        level().unwrap_or(patch)
     }
 
     /// Whether `range` has a comment in it, outside of what a picture says.
@@ -393,13 +561,17 @@ impl Document {
         let last = row.parts.len() - 1;
         let mut alone = None;
         match change {
-            RowChange::Left if nth > 0 => row.parts.swap(nth - 1, nth),
-            RowChange::Right if nth < last => row.parts.swap(nth, nth + 1),
+            RowChange::Left if nth > 0 => row.change_places(nth - 1),
+            RowChange::Right if nth < last => row.change_places(nth),
             RowChange::Left | RowChange::Right => return Err(EditError::NoNeighbour),
             RowChange::Out | RowChange::Remove => {
                 // One more row than it has pictures for keeps its columns.
                 if row.columns.as_deref().and_then(columns_in) == Some(row.parts.len()) {
-                    row.columns = None;
+                    let columns = row.columns.take();
+                    row.columns = columns.as_deref().and_then(widths_in).map(|mut widths| {
+                        widths.remove(nth);
+                        format!("({})", widths.join(", "))
+                    });
                 }
                 let part = row.parts.remove(nth);
                 alone = (change == RowChange::Out).then_some(part);

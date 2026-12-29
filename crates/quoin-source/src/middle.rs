@@ -97,7 +97,9 @@ impl Document {
         if self.is_middle(page) {
             let inside = was.trim().strip_prefix(REST).unwrap_or(was);
             let inside = inside.strip_suffix(REST).unwrap_or(inside).trim();
-            return made(inside.to_string(), at.saturating_sub(lead), false);
+            // There may be empty lines under the space.
+            let gone = was.find(inside).unwrap_or(0);
+            return made(inside.to_string(), at.saturating_sub(gone), false);
         }
         made(format!("{REST}\n\n{was}\n\n{REST}"), at + lead, true)
     }
@@ -137,7 +139,10 @@ mod tests {
         let (middle, on) = put(&text, "Ann").unwrap();
         assert!(on);
         assert_eq!(middle, format!("{rules}#v(1fr)\n\n{one}\n\n#v(1fr)\n"));
-        assert_eq!(put(&middle, "Ann").unwrap(), (text, false));
+        assert_eq!(put(&middle, "Ann").unwrap(), (text.clone(), false));
+
+        let apart = text.replace("#title", "#v(1fr)\n\n\n\n#title") + "\n#v(1fr)\n";
+        assert_eq!(put(&apart, "Ann").unwrap(), (text, false));
 
         let text = "#align(center)[This is for\n\nAnn\n\nwho was there.]\n";
         let (middle, _) = put(text, "Ann").unwrap();

@@ -2334,10 +2334,34 @@ impl Reader<'_> {
                         .push(&format!("\\begin{{{kind}}}{inside}\\end{{{kind}}}"));
                     return;
                 }
-                let align = match whole {
+                let mut align = match whole {
                     "flushright" => Align::Right,
                     "flushleft" => Align::Auto,
                     _ => Align::Centre,
+                };
+                let (around, parts) = parts::split(&inside);
+                let row = whole == "center"
+                    && parts::only_apart(&around)
+                    && parts.iter().all(|p| p.inside.contains("\\includegraphics"));
+                if row && parts.len() > 1 {
+                    for block in self.side_by_side("figure", "", parts, false) {
+                        self.block(block);
+                    }
+                    return;
+                }
+                let inside = match &parts[..] {
+                    [one] if row => {
+                        let one = one.as_wide_as_it_is();
+                        // The last of several rows, with one in it, which is
+                        // in the middle of its own place only.
+                        if around.contains("\\fill") {
+                            align = Align::Auto;
+                            one.replace("\\centering", "")
+                        } else {
+                            one
+                        }
+                    }
+                    _ => inside,
                 };
                 self.end_paragraph();
                 let before = std::mem::replace(&mut self.scope().align, align);

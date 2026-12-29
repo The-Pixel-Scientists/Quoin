@@ -10,6 +10,7 @@ use super::sizes;
 use super::styles::twips;
 use crate::model::{Align, Block, Cell, Inline, Mark, Table, shares, without_mark};
 use crate::notes::Kind;
+use crate::typst::is_row;
 use crate::xml::{attr, child, elements, is_on};
 
 impl Word<'_> {
@@ -215,10 +216,16 @@ impl Word<'_> {
                 table.rows.push(cells.collect());
             }
         }
+        lines::settle(&mut table, node, &self.styles.tables, &placed);
         if grid.len() == columns && grid.iter().all(|w| *w > 0.0) {
+            // Pictures side by side are as wide as their cells without the
+            // room that Word has at the sides of each.
+            let sides = if is_row(&table) { 0.381 } else { 0.0 };
+            let least = grid.iter().copied().fold(f64::MAX, f64::min);
+            let sides = if least > 2.0 * sides { sides } else { 0.0 };
+            let grid: Vec<f64> = grid.iter().map(|w| w - sides).collect();
             table.widths = shares(&grid);
         }
-        lines::settle(&mut table, node, &self.styles.tables, &placed);
         // A side every body cell of a column shares belongs to the column.
         lift_alignment(&mut table, columns);
         Block::Table(table)

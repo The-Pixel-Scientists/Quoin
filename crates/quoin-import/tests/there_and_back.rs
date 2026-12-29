@@ -742,3 +742,32 @@ fn larger_and_smaller_words_keep_their_size() {
         assert_eq!(back, text, "{format:?}");
     }
 }
+
+#[test]
+fn rows_of_pictures_and_a_last_one_come_back() {
+    let row = |columns: &str, count: usize| {
+        let pictures = "  [#image(\"a.svg\", width: 100%)],\n".repeat(count);
+        format!("#grid(\n  columns: ({columns}),\n  gutter: 1em,\n{pictures})")
+    };
+    let text = format!(
+        "Before.\n\n{}\n\n{}\n\nAfter.\n",
+        row("2fr, 1fr", 2),
+        row("2fr, 1fr", 1)
+    );
+    let word = words(&there_and_back(&text));
+    let shown: Vec<&str> = word.split("\n\n").collect();
+    assert_eq!(shown.len(), 4, "{word}");
+    for (n, count) in [(1, 2), (2, 1)] {
+        assert!(shown[n].starts_with("#grid("), "{word}");
+        assert!(shown[n].contains("columns: (2fr, 1fr)"), "{word}");
+        assert_eq!(shown[n].matches("image(").count(), count, "{word}");
+    }
+    let latex = words(&by_way_of(&ExportFormat::Latex, &text));
+    let shown: Vec<&str> = latex.split("\n\n").collect();
+    assert_eq!(shown.len(), 4, "{latex}");
+    assert!(shown[1].starts_with("#grid("), "{latex}");
+    assert_eq!(shown[1].matches("image(").count(), 2, "{latex}");
+    // LaTeX does not say how many others there would be room for.
+    assert!(shown[2].starts_with("#image("), "{latex}");
+    assert!(shown[2].contains("width: 65"), "{latex}");
+}

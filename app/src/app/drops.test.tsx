@@ -3,7 +3,7 @@
 // Files dropped on the window (issue #187): each kind leads to the dialog or
 // edit it does from the Insert bar.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView as Writing } from 'prosemirror-view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,15 +83,29 @@ describe('dropping files on a document', () => {
   }
   const header = () => document.querySelector('header')!;
 
-  it('asks for each picture’s alt text in turn', async () => {
-    const { edits, user } = await setup();
-    fireEvent.drop(header(), { dataTransfer: carried(file('one.png'), file('two.jpg')) });
-    for (const [path, alt] of [['assets/one.png', 'A crane'], ['assets/two.jpg', 'A quay']] as const) {
-      await screen.findByText(`It goes into the document's folder as ${path}.`);
-      await user.type(screen.getAllByRole('textbox').find((b) => b.closest('[role=dialog]'))!, `${alt}{Enter}`);
-      await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'insertPicture', path, alt }));
-    }
+  it('asks what several pictures show in one window, and puts them in rows (#514)', async () => {
+    const { edits, user, back } = await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('one.png'), file('notes.txt', 'Some words'), file('two.jpg')) });
+    const window = await screen.findByRole('dialog', { name: 'Add 2 pictures' });
+    // Enter goes to the next, and from the last it adds them.
+    await user.type(within(window).getByRole('textbox', { name: 'one.png' }), 'A crane{Enter}');
+    expect(document.activeElement).toBe(within(window).getByRole('textbox', { name: 'two.jpg' }));
+    expect(within(window).getByText(/One of them has no words/)).toBeTruthy();
+    await user.click(within(window).getByRole('radio', { name: '4' }));
+    await user.type(within(window).getByRole('textbox', { name: 'two.jpg' }), 'A quay{Enter}');
+    const pictures = [
+      { path: 'assets/one.png', alt: 'A crane' },
+      { path: 'assets/two.jpg', alt: 'A quay' },
+    ];
+    await waitFor(() => expect(edits[0]).toMatchObject({ op: 'insertPictures', pictures, across: 4 }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteText' }));
     expect(edits).toHaveLength(2);
+
+    // Someone who thinks better of them has none of them left in the folder.
+    back.mockClear();
+    fireEvent.drop(header(), { dataTransfer: carried(file('a.png'), file('b.png')) });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Add 2 pictures' })).getByRole('button', { name: 'Cancel' }));
+    expect(back.mock.calls.map(([path]) => path)).toEqual(['assets/a.png', 'assets/b.png']);
   });
 
   it('opens the Data dialog on a data file', async () => {
@@ -140,9 +154,10 @@ describe('dropping files on a document', () => {
   it('takes a picture out of the folder again when it is not wanted (issue #219)', async () => {
     const { back, added, edits } = await setup();
     added.mockImplementation(async (_kind, f) => `assets/${f.name}`);
-    fireEvent.drop(header(), { dataTransfer: carried(file('cat.png'), file('dog.png')) });
+    fireEvent.drop(header(), { dataTransfer: carried(file('cat.png')) });
     await screen.findByText(/assets\/cat\.png/);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.drop(header(), { dataTransfer: carried(file('dog.png')) });
     await screen.findByText(/assets\/dog\.png/);
     expect(back.mock.calls).toEqual([['assets/cat.png']]);
     // One that is put in stays.

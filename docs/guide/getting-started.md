@@ -310,6 +310,9 @@ they will in the finished document.
 - A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
   among the words are left out, and Quoin says how many: copy each one on its own, or
   use **Picture**.
+- For a page of photos, choose several files at once with **Picture**, or drop them on
+  the writing together. One window asks what each of them shows, and how many go in a
+  row. Tall and wide ones in a row are as high as each other, with nothing cut off.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.

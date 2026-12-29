@@ -1641,6 +1641,10 @@ fn make_asked(
     if edit.uses_frames() {
         crate::frames::bring(open)?;
     }
+    if let Some(doc) = open.editors.get_mut(path) {
+        let file = |picture: &str| open.compiler.file_beside(path, picture);
+        doc.measures_for(&edit, &|p| quoin_compile::crop::shape(&file(p)?));
+    }
     if let Some(blocks) = edit.pasted_references() {
         let known = known_names(open, path);
         crate::clip::settle(blocks, &|name| known.contains(name));

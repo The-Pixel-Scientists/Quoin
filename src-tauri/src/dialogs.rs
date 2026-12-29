@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use tauri::{Manager, Runtime, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::document::Documents;
 use crate::files::Files;
@@ -28,6 +28,8 @@ pub enum Start {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     File,
+    /// One or more.
+    Files,
     Folder,
     /// A name and a place for something new.
     Save,
@@ -43,6 +45,18 @@ pub async fn ask<R: Runtime>(
     title: &str,
     more: impl FnOnce(FileDialogBuilder<R>) -> FileDialogBuilder<R>,
 ) -> Option<PathBuf> {
+    let all = ask_all(window, pick, start, title, more).await;
+    all.into_iter().next()
+}
+
+/// The same for every path chosen, which are none if the person cancelled.
+pub async fn ask_all<R: Runtime>(
+    window: &WebviewWindow<R>,
+    pick: Pick,
+    start: Start,
+    title: &str,
+    more: impl FnOnce(FileDialogBuilder<R>) -> FileDialogBuilder<R>,
+) -> Vec<PathBuf> {
     // Looking for a folder on a network drive that has gone can take a while.
     let handle = window.clone();
     let (root, folder) = tauri::async_runtime::spawn_blocking(move || {
@@ -62,25 +76,30 @@ pub async fn ask<R: Runtime>(
         dialog = dialog.set_parent(window);
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    let done = move |path: Option<tauri_plugin_dialog::FilePath>| {
-        let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+    let send = move |paths: Vec<FilePath>| {
+        let paths = paths.into_iter().filter_map(|p| p.into_path().ok());
+        let _ = tx.send(paths.collect());
     };
     match pick {
-        Pick::File => dialog.pick_file(done),
-        Pick::Folder => dialog.pick_folder(done),
-        Pick::Save => dialog.save_file(done),
+        Pick::File => dialog.pick_file(move |path| send(path.into_iter().collect())),
+        Pick::Files => dialog.pick_files(move |paths| send(paths.unwrap_or_default())),
+        Pick::Folder => dialog.pick_folder(move |path| send(path.into_iter().collect())),
+        Pick::Save => dialog.save_file(move |path| send(path.into_iter().collect())),
     }
-    let path = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .ok()
-        .flatten()?;
-    let used = path.parent().map(Path::to_path_buf);
+    let paths: Vec<PathBuf> =
+        tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
+            .await
+            .unwrap_or_default();
+    let Some(first) = paths.first() else {
+        return paths;
+    };
+    let used = first.parent().map(Path::to_path_buf);
     let files = window.state::<Files>();
     match (start, root, used) {
         (Start::Made, Some(root), Some(used)) => files.set_made_in(root, used),
         (_, _, used) => files.set_last_used(used),
     }
-    Some(path)
+    paths
 }
 
 /// The folder of the document in `window`.
