@@ -160,6 +160,7 @@ every file in `tests/corpus`.
 | Link | `#link("...")[text]` for web and mail addresses only |
 | Change a link | Its address only; a bare address becomes `#link("...")`. Removing one keeps its words |
 | Chapter | `#include "chapters/name.typ"` as a block of its own, with the file named from the one it goes in. A new file starts with its name as a heading. Only an include of a plain string is a chapter; one worked out by code is locked |
+| Pages of a PDF | One `#for n in (1, 2) { ... }` with an `image("/assets/paper.pdf", page: n)` in it, in a `page(margin: 0pt, ...)` where each has a page of its own. It is locked, and only this exact form is read back and changed |
 | Appendices | `#set heading(numbering: "A.1", supplement: [Appendix])` and `#counter(heading).update(0)` before the first chapter that is one. Those after it need nothing |
 | Footnote | `#footnote[...]` with the note's text escaped |
 | Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |

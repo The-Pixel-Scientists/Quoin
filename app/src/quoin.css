@@ -331,6 +331,7 @@
   font-weight: 600;
 }
 .q-visual .q-piece-outline,
+.q-visual .q-piece-papers,
 .q-visual .q-piece-chapter {
   padding: 0.6em 0.9em;
   border: 1px solid var(--color-divider);
@@ -348,6 +349,23 @@
   font-weight: 600;
   line-height: 1.4;
   white-space: normal;
+}
+/* The pages of a PDF, small, on paper (issue #531). */
+.q-visual .q-papers {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.6em;
+}
+.q-visual .q-papers > img {
+  max-width: 8rem;
+  height: 8rem;
+  min-width: 2rem;
+  border: 1px solid var(--color-divider);
+  background: #ffffff;
+  object-fit: contain;
 }
 /* What it lists, in the document's own type, with the pages at the side. */
 .q-visual .q-contents {

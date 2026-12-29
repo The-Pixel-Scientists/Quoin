@@ -14,8 +14,8 @@ use quoin_source::{
     Across, Behind, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour,
     Config, Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry,
     EntryUse, Frame, FramePicture, Geometry, Language, Layer, Lines, Listed, Listing, Look, MARKS,
-    NextPage, Note, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange, Running,
-    Section, Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
+    NextPage, Note, Papers, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange,
+    Running, Section, Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -679,6 +679,18 @@ pub enum Edit {
         days: Vec<String>,
         before: usize,
         count: usize,
+    },
+    /// Puts pages of a PDF in at `at` (#531).
+    InsertPapers {
+        at: usize,
+        #[serde(flatten)]
+        papers: Papers,
+    },
+    /// Has others in place of those in `block`, or the same in another way.
+    SetPapers {
+        block: usize,
+        #[serde(flatten)]
+        papers: Papers,
     },
     /// Puts places for `people` to sign at `at`, with a line after each of
     /// `words` (#417).
@@ -2497,6 +2509,10 @@ impl EditorDoc {
                 }
                 None => return Err("That is not a month of a year.".into()),
             },
+            Edit::InsertPapers { at, papers } => {
+                with_caret(d.insert_papers(*at, papers), &mut set_caret)
+            }
+            Edit::SetPapers { block, papers } => d.set_papers(*block, papers),
             Edit::InsertContents {
                 at,
                 of,
@@ -2797,9 +2813,10 @@ impl EditorDoc {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
             // One that is all there is on its line has no words of its own.
-            Edit::SetContents { .. } | Edit::SetPageBreak { .. } | Edit::SetSpace { .. } => {
-                Some(patch.range.start + patch.text.len())
-            }
+            Edit::SetContents { .. }
+            | Edit::SetPageBreak { .. }
+            | Edit::SetSpace { .. }
+            | Edit::SetPapers { .. } => Some(patch.range.start + patch.text.len()),
             Edit::OpenSlot { .. } | Edit::ChangeTable { .. } | Edit::ChangeCells { .. } => {
                 set_caret
             }
@@ -2821,6 +2838,8 @@ impl EditorDoc {
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
                 | Edit::SetPageBreak { .. }
+                | Edit::InsertPapers { .. }
+                | Edit::SetPapers { .. }
                 | Edit::StartAppendices { .. }
                 | Edit::StopAppendices
                 | Edit::SetParagraphStyle { around: true, .. }
@@ -4265,6 +4284,39 @@ mod tests {
             doc.edit(&Edit::Undo).unwrap();
         }
         assert_eq!(doc.source(), src);
+    }
+
+    /// The pages of a PDF (#531).
+    #[test]
+    fn papers_go_in_change_and_come_out_again() {
+        let source = "Before.\n\n#block(breakable: false)[\nKept.\n]\n";
+        let mut doc = EditorDoc::open(source, None);
+        let papers = |own: bool, more: serde_json::Value| {
+            let mut edit = serde_json::json!({
+                "path": "assets/a.pdf", "pages": [1, 2], "wide": [], "said": "A, page ", "own": own
+            });
+            let more = more.as_object().unwrap().clone();
+            edit.as_object_mut().unwrap().extend(more);
+            serde_json::from_value::<Edit>(edit).unwrap()
+        };
+        let kept = source.find("Kept").unwrap();
+        let there = serde_json::json!({ "op": "insertPapers", "at": kept + 5 });
+        assert!(doc.edit(&papers(true, there)).is_err());
+        assert_eq!(doc.source(), source);
+        let there = serde_json::json!({ "op": "insertPapers", "at": 7 });
+        let view = doc.edit(&papers(true, there)).unwrap();
+        let block = (view.blocks.iter())
+            .position(|b| view.source[b.range.clone()].starts_with("#for n in (1, 2) {\n  page("))
+            .unwrap();
+        let there = serde_json::json!({ "op": "setPapers", "block": block });
+        let view = doc.edit(&papers(false, there)).unwrap();
+        assert!(view.source.contains("#for n in (1, 2) {\n  image("));
+        doc.edit(&Edit::RemovePiece { block }).unwrap();
+        assert!(!doc.source().contains("#for"), "{}", doc.source());
+        for _ in 0..3 {
+            doc.edit(&Edit::Undo).unwrap();
+        }
+        assert_eq!(doc.source(), source);
     }
 
     #[test]

@@ -1756,6 +1756,14 @@ impl<'a> Writer<'a> {
             }
             _ => "\\linewidth".to_owned(),
         };
+        // One under another is a paragraph of its own, or it goes beside it.
+        let above = self
+            .out
+            .strip_suffix("}%\n")
+            .and_then(|out| out.lines().last());
+        if alone && !self.in_cell && above.is_some_and(|l| l.starts_with("\\includegraphics")) {
+            self.out.push('\n');
+        }
         let starts = (self.out.get(self.cell_starts..)).is_some_and(|out| out.trim().is_empty());
         // LaTeX stands the words beside it in the row at its foot.
         let [up, end] = match self.in_cell && alone && starts {

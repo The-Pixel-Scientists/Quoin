@@ -326,7 +326,7 @@ impl Document {
     /// a page break, which Typst refuses in one.
     fn goes_round(&self, run: &Run) -> bool {
         let mut all = run.clone();
-        all.any(|i| self.group_end(i).is_some() || self.is_page_break(i) || self.turn(i).is_some())
+        all.any(|i| self.group_end(i).is_some() || self.starts_page(i) || self.turn(i).is_some())
     }
 
     /// `run` without the empty lines at its ends.

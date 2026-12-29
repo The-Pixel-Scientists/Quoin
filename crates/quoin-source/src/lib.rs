@@ -68,6 +68,7 @@ pub use own_styles::{
     OwnStyle, PLAIN, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
     with_next, with_style,
 };
+mod papers;
 mod pictures;
 mod pieces;
 pub use pieces::{APPENDIX, DEEPEST, Listed, NextPage};
@@ -106,6 +107,7 @@ pub use insert::{
     table_markup,
 };
 pub use marks::{Dressing, Language};
+pub use papers::{MOST_PAPERS, Papers, papers_markup};
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Behind, Frame, Running, Side};
@@ -1673,7 +1675,8 @@ impl Document {
     pub fn start_after(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         let boxed = || self.group_end(block).is_some_and(|(_, first)| !first);
-        let known = || self.is_page_break(block) || self.turn(block).is_some() || boxed();
+        let turned = || self.turn(block).is_some();
+        let known = || self.is_page_break(block) || turned() || self.has_papers(block) || boxed();
         if !b.kind.is_owned() && !self.is_chapter(block) && !known() {
             return Err(EditError::Locked);
         }

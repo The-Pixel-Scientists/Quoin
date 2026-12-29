@@ -524,6 +524,8 @@ export type Edit =
   /** Several pictures in rows of `across` (issue #514). */
   | { op: 'insertPictures'; at: number; pictures: { path: string; alt: string }[]; across: number }
   /** A month as a table: `count` days, after `before` empty cells (issue #513). */
+  | { op: 'insertPapers'; at: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean }
+  | { op: 'setPapers'; block: number; path: string; pages: number[]; wide: number[]; said: string; own: boolean }
   | { op: 'insertMonth'; at: number; title: string; days: string[]; before: number; count: number }
   | { op: 'insertBlanks'; at: number; lines: number }
   /** An empty box to draw or write in, `high` centimetres high (issue #483). */
@@ -600,6 +602,8 @@ export interface Picture {
   /** The call the alt text goes on: `image(...)`, or a chart's `#figure(...)`. */
   call: SourceRange;
   path: string;
+  /** Which page of a PDF it is, where it says. */
+  page?: number;
   /** The alt text, or null when there is none. */
   alt: string | null;
   /** The live data its alt text is read from, so that it changes with the picture (issue #286). */
@@ -933,7 +937,7 @@ export const schema = new Schema({
       group: 'block',
       atom: true,
       selectable: true,
-      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, /** Of empty space. */ high: { default: null }, /** Of a table of contents: its lines, as JSON. */ lines: { default: null }, title: { default: 'Click to change it or take it out.' } },
+      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, /** Of empty space. */ high: { default: null }, /** Of a table of contents: its lines, as JSON. */ lines: { default: null }, /** Of pages of a PDF (issue #531): its path, and which. */ papers: { default: null }, /** How many more there are than are drawn. */ more: { default: 0 }, title: { default: 'Click to change it or take it out.' } },
       toDOM: (n) => {
         if (n.attrs['name'] === 'line') return ['div', { class: 'q-block q-piece q-piece-line', contenteditable: 'false', role: 'separator', 'aria-label': n.attrs['label'] as string, title: 'A line across the page. To take it out, click it and press Delete.' }];
         const detail = n.attrs['detail'] as string | null;
@@ -995,7 +999,7 @@ export const schema = new Schema({
     picture: {
       atom: true,
       selectable: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, ...rowAttrs },
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, page: { default: null }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, ...rowAttrs },
       toDOM: (n) => {
         const alt = n.attrs['alt'] as string | null;
         return [
@@ -1108,7 +1112,7 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       selectable: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, /** Its caption, with the number the pages print. */ caption: { default: null }, /** That caption is plain words. */ plain: { default: false }, /** It is as a letter on the line. */ within: { default: false }, ...rowAttrs },
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, page: { default: null }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, /** Its caption, with the number the pages print. */ caption: { default: null }, /** That caption is plain words. */ plain: { default: false }, /** It is as a letter on the line. */ within: { default: false }, ...rowAttrs },
       toDOM: (n) => ['span', { class: 'q-picture q-shot', contenteditable: 'false' }, n.attrs['path'] as string],
     },
     // What an item of a list in a cell starts with (issue #441).
@@ -1430,8 +1434,10 @@ function picture(a: Arg): Picture | null {
   const path = file?.type === 'value' ? stringValue(file.source) : null;
   if (path === null) return null;
   const alt = named(a.args, 'alt');
-  if (alt?.type === 'call' && alt.callee === 'data-value') return { call: a.range, path, alt: null, altFrom: alt.range };
-  return { call: a.range, path, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
+  const which = named(a.args, 'page');
+  const page = which?.type === 'value' && /^\d+$/.test(which.source.trim()) ? { page: Number(which.source) } : {};
+  if (alt?.type === 'call' && alt.callee === 'data-value') return { call: a.range, path, ...page, alt: null, altFrom: alt.range };
+  return { call: a.range, path, ...page, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
 }
 
 /** Alt text read from a file, until Typst has said what it is. */
@@ -2007,7 +2013,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const shows = (pic: Picture, look: PictureLook, attrs: object, type: 'picture' | 'shot' = 'picture') => {
     if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
     pictures.push({ ...pic, look });
-    return schema.nodes[type]!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands, ...attrs });
+    return schema.nodes[type]!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, page: pic.page ?? null, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands, ...attrs });
   };
   /** A picture among words, or null when `fig` is something else. */
   const shot = (fig: Shown | null) => {
@@ -2277,7 +2283,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       }
       const turn = turnOf(view, b, raw);
       if (turn) {
-        nodes.push(schema.nodes['piece']!.create({ ...attrs, name: turn.name, label: CALL_NAMES[turn.name]!, detail: pieceDetail(turn) }));
+        nodes.push(schema.nodes['piece']!.create({ ...attrs, name: turn.name, label: CALL_NAMES[turn.name]!, detail: pieceDetail(turn), ...(turn.name === 'papers' ? { papers: JSON.stringify([turn.path, ...turn.pages.slice(0, MOST_DRAWN)]), more: Math.max(0, turn.pages.length - MOST_DRAWN), title: 'Click to choose which pages, or to take them out.' } : {}) }));
         blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: turn.name });
         pos += 1;
         continue;
@@ -2415,7 +2421,42 @@ export type Piece = {
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null; restart?: Restart } | { name: 'line' } | { name: 'column' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null; restart?: Restart } | { name: 'line' } | { name: 'column' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string } | ({ name: 'papers' } & Papers));
+
+/** Pages of a PDF that are one piece of the writing (issue #531). */
+export interface Papers {
+  path: string;
+  /** Counted from 1, in the order that they go in. */
+  pages: number[];
+  /** What a screen reader says for each, before its number. */
+  said: string;
+  /** Each fills a page of its own, or else they stand in the text. */
+  own: boolean;
+}
+
+/** How many of its pages are drawn small in the writing. */
+export const MOST_DRAWN = 12;
+
+/** Pages of a PDF, as the shell writes them. */
+const PAPERS = /^#for n in (?:range\((\d{1,5}), (\d{1,5})\)|\(([\d, ]+)\)) \{\n {2}(page\(margin: 0pt, columns: 1, flipped: [^"]*, header: none, footer: none, )?image\(("(?:[^"\\]|\\.)*"), page: n, (?:width: 100%, height: 100%, fit: "contain", )?alt: ("(?:[^"\\]|\\.)*") \+ str\(n\)\)\)?\n\}$/;
+
+/** The pages of a PDF that `source` puts in, or null when it is anything else. */
+export function papersOf(source: string): Papers | null {
+  const m = PAPERS.exec(source);
+  if (!m) return null;
+  const [first, end] = [Number(m[1]), Number(m[2])];
+  const pages = m[3] === undefined ? Array.from({ length: Math.max(0, Math.min(end - first, 1000)) }, (_, i) => first + i) : m[3].split(',').filter((n) => n.trim() !== '').map(Number);
+  const [path, said] = [stringValue(m[5]!), stringValue(m[6]!)];
+  return path === null || said === null || pages.length === 0 ? null : { path, pages, said, own: m[4] !== undefined };
+}
+
+/** All of those in a view. */
+export function papersIn(view: EditorView): Papers[] {
+  // Most documents have none, and this is asked at each letter.
+  if (!view.source.includes(', page: n, ')) return [];
+  const raw = new TextEncoder().encode(view.source);
+  return view.blocks.flatMap((b) => (b.kind.type === 'locked' ? (papersOf(written(view, b, raw)) ?? []) : []));
+}
 
 /** The table of contents, page break, line or space that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
@@ -2469,9 +2510,11 @@ const isSetting = (text: string) => /^#(set|show|import|let)(?![\w-])/.test(text
 /** A page break after which the pages count from the start again, as the shell writes it. */
 const COUNTS_AGAIN = /^#pagebreak\((?:to: "(odd|even)")?\)(?:\n#set page\(numbering: ("[^"\\\n]+")\))?\n#counter\(page\)\.update\((\d+)\)\n#pagebreak\(weak: true\)$/;
 
-/** A page break that turns the pages after it (issue #277) or has them count again (#447), or null. A turn before the first words is a setting of the whole document. */
+/** A page break that turns the pages after it (issue #277) or has them count again (#447), or pages of a PDF (#531), or null. A turn before the first words is a setting of the whole document. */
 function turnOf(view: EditorView, b: BlockView, raw?: Uint8Array): Piece | null {
   if (b.kind.type !== 'locked') return null;
+  const papers = papersOf(written(view, b, raw));
+  if (papers) return { name: 'papers', block: b.index, plain: true, ...papers };
   const again = COUNTS_AGAIN.exec(written(view, b, raw));
   if (again) return { name: 'pagebreak', block: b.index, next: (again[1] as NextPage | undefined) ?? 'any', side: null, restart: { from: Number(again[3]), ...(again[2] ? { look: again[2] } : {}) }, plain: true };
   const side = /^#set page\(flipped: *(true|false),? *\);?$/.exec(written(view, b, raw));
@@ -2552,10 +2595,27 @@ function listedAt(at: number, raw: Uint8Array, call: string, all: Printed['conte
   return lines?.length ? JSON.stringify(lines) : null;
 }
 
+/** What a PDF is, from what a screen reader says for each of its pages. */
+export const whatIs = (said: string) => said.replace(/, (?:page )?$/, '').trim();
+
+/** `1, 2, 3, 5` as `1-3, 5`. */
+export function pagesShort(pages: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of pages) {
+    const last = runs.at(-1);
+    if (last && last[1] === n - 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a}-${b}`)).join(', ');
+}
+
+const pagesInWords = (pages: readonly number[]) => (pages.length === 1 ? `page ${pages[0]}` : `pages ${pagesShort(pages).replace(/(\d)-(\d)/g, '$1 to $2')}`);
+
 /** What a table of contents or page break says of itself in the writing. */
 function pieceDetail(p: Piece): string | null {
   if (p.name === 'line' || p.name === 'column') return null;
   if (p.name === 'space') return spaceIn(p.high);
+  if (p.name === 'papers') return `${whatIs(p.said)}, ${pagesInWords(p.pages)}${p.own ? `, ${p.pages.length > 1 ? 'each ' : ''}on a page of its own` : ''}`;
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') {
     const to = p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
@@ -2576,6 +2636,7 @@ const CALL_NAMES: Record<string, string> = {
   line: 'Line across the page',
   colbreak: 'Column break',
   v: 'Empty space',
+  papers: 'Pages of a PDF',
 };
 
 const SET_NAMES: Record<string, string> = {

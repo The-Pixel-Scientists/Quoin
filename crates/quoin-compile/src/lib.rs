@@ -68,6 +68,7 @@ pub mod page_pictures;
 mod page_refs;
 mod panels;
 mod pdf_comments;
+pub mod pdf_pages;
 mod pdf_update;
 mod pptx;
 mod print;
@@ -1266,6 +1267,10 @@ impl Compiler {
                     standards,
                     ..pdf_options()
                 };
+                let document = match standard {
+                    Some(_) => pdf_pages::drawn(document),
+                    None => document,
+                };
                 let file = typst_pdf::pdf(&document, &options).map_err(|e| {
                     e.iter()
                         .map(|d| self.world.diagnostic(d))
@@ -1532,21 +1537,27 @@ fn utc_from_secs(secs: i64) -> Option<Datetime> {
 
 fn draw(document: &PagedDocument, known: &HashSet<String>) -> Vec<PageOut> {
     let options = typst_svg::SvgOptions::default();
-    document
-        .pages()
-        .iter()
+    let mut out: Vec<PageOut> = (document.pages().iter())
         .map(|page| {
-            let hash = format!("{:032x}", typst::utils::hash128(page));
             let size = page.frame.size();
-            let svg = (!known.contains(&hash)).then(|| typst_svg::svg(page, &options));
             PageOut {
-                hash,
+                hash: format!("{:032x}", typst::utils::hash128(page)),
                 width: size.x.to_pt(),
                 height: size.y.to_pt(),
-                svg,
+                svg: None,
             }
         })
-        .collect()
+        .collect();
+    let new = |n: &usize| !known.contains(&out[*n].hash);
+    let new: Vec<usize> = (0..out.len()).filter(new).collect();
+    let drawn = fewer::at_once(&new, |n| {
+        let page = pdf_pages::for_screen(&document.pages()[*n]);
+        (*n, typst_svg::svg(&page, &options))
+    });
+    for (n, svg) in drawn {
+        out[n].svg = Some(svg);
+    }
+    out
 }
 
 fn project_file(path: &str) -> Result<FileId, FileError> {

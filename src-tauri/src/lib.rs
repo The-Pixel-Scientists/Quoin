@@ -176,6 +176,8 @@ pub fn run() {
             drops::dropped_file,
             clip::pasted_picture,
             files::picture,
+            files::pdf_page,
+            files::pdf_pages,
             crop::crop_picture,
             crop::whole_picture,
             turn::turn_picture,

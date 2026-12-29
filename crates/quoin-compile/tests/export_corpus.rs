@@ -56,8 +56,29 @@ fn the_corpus_exports_to_archive_and_accessible_pdf() {
             }
         }
     }
-    // The templates Quoin ships must meet both, with no refusals.
-    for (name, dir, _) in templates(&work) {
+    // The templates Quoin ships must meet both, with no refusals. So must
+    // minutes with the pages of a PDF in them (issue #531).
+    let all: Vec<_> = templates(&work).into_iter().map(|t| (t.0, t.1)).collect();
+    let minutes = work.join("minutes-with-papers");
+    fs::create_dir_all(&minutes).unwrap();
+    let report = Location::find(&all[0].1).unwrap();
+    let paper = Compiler::open(&report).unwrap().pdf().unwrap();
+    let pages = quoin_compile::pdf_pages::pages_of(paper.clone()).unwrap();
+    fs::write(minutes.join("paper.pdf"), paper).unwrap();
+    let mut text =
+        "#set document(title: \"Minutes\")\n#set text(lang: \"en\")\n\n= Minutes\n".to_owned();
+    for own in [true, false] {
+        let papers = quoin_source::papers_markup(&quoin_source::Papers {
+            path: "paper.pdf".into(),
+            pages: (1..=pages.len()).collect(),
+            wide: Vec::new(),
+            said: "Report, page ".into(),
+            own,
+        });
+        text += &format!("\nThe report.\n\n{}\n", papers.unwrap());
+    }
+    fs::write(minutes.join("main.typ"), text).unwrap();
+    for (name, dir) in all.into_iter().chain([("papers".to_owned(), minutes)]) {
         let mut compiler = Compiler::open(&Location::find(&dir).unwrap()).unwrap();
         for (kind, folder) in [(PdfKind::A2b, "a-2b"), (PdfKind::Ua1, "ua-1")] {
             let format = ExportFormat::Pdf {

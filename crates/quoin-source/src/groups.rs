@@ -225,7 +225,7 @@ impl Document {
         }
         let of_page = |i: &usize| {
             let code = || &self.source()[self.blocks[*i].range.clone()];
-            self.is_page_break(*i) || code().starts_with("#set page(")
+            self.starts_page(*i) || code().starts_with("#set page(")
         };
         let inside = |i: &usize| self.group_at(self.blocks[*i].range.start).is_some();
         let all = (0..self.blocks.len()).filter(of_page);

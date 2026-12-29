@@ -195,6 +195,12 @@ impl Document {
             || self.restart(block).is_some()
     }
 
+    /// Whether what follows `block` can only be on another page, which Typst
+    /// refuses in a box.
+    pub(crate) fn starts_page(&self, block: usize) -> bool {
+        self.is_page_break(block) || self.papers_on_pages(block)
+    }
+
     /// Patch to put a contents list at byte `at`, with where the cursor goes.
     pub fn insert_contents(
         &self,
@@ -439,7 +445,7 @@ impl Document {
                     || LISTS.contains(&name)
                     || FIGURES.contains(&name)
             });
-        if !is_piece && !self.is_chapter(block) {
+        if !is_piece && !self.is_chapter(block) && !self.has_papers(block) {
             return Err(EditError::WrongKind);
         }
         let s = self.source();
@@ -527,7 +533,7 @@ impl Document {
                 .ok_or(EditError::BreaksSyntax)?,
         };
         let inside = |s: &crate::Slot| s.declared && !s.main && s.content.contains(&put.start);
-        if put.made.is_page_break(put.block) && put.made.slots().iter().any(inside) {
+        if put.made.starts_page(put.block) && put.made.slots().iter().any(inside) {
             return Err(EditError::PageBreakInSlot);
         }
         self.go_on(at, put)
@@ -603,6 +609,7 @@ impl Document {
         let one = made.only_call(block).is_some()
             || made.is_chapter(block)
             || made.is_code(block)
+            || made.has_papers(block)
             || made.restart(block).is_some();
         one.then_some(PutIn {
             patch,

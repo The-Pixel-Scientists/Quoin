@@ -511,6 +511,12 @@ export interface Backend {
   addPictures?(): Promise<string[]>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
+  /** Asks for a PDF whose pages are to go in, and copies it into the document (issue #531). */
+  addPapers?(): Promise<string | null>;
+  /** How wide and high each page of a PDF is that `file` names as `path`, in points. */
+  pdfPages?(file: string, path: string): Promise<[number, number][]>;
+  /** A picture of one of those pages, counted from 1, as wide as the writing or `small`. */
+  pdfPage?(file: string, path: string, page: number, small: boolean): Promise<ArrayBuffer>;
   /** Makes a file of part of that picture, its sides as shares from the top left; its path in the document's folder (issue #410). */
   cropPicture?(file: string, path: string, area: { left: number; top: number; right: number; bottom: number }, /** Only the circle in it (issue #508). */ round?: boolean): Promise<string>;
   /** Turns that picture to the right by `quarters` of a full turn, into a file of its own: its path, and how many times as wide it is (issue #496). */
@@ -683,6 +689,9 @@ export const desktopBackend: Backend = {
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
+  addPapers: () => call('add_file', { kind: 'papers' }),
+  pdfPages: (file, path) => call('pdf_pages', { file, path }),
+  pdfPage: (file, path, page, small) => call('pdf_page', { file, path, page, small }),
   cropPicture: (file, path, area, round = false) => call('crop_picture', { file, path, area, round }),
   turnPicture: (file, path, quarters) => call('turn_picture', { file, path, quarters }),
   wholePicture: (file, path) => call('whole_picture', { file, path }),

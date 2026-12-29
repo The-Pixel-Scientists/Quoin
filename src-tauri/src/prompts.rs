@@ -54,6 +54,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertPictures { at, .. }
         | Edit::InsertMonth { at, .. }
         | Edit::InsertContents { at, .. }
+        | Edit::InsertPapers { at, .. }
         | Edit::InsertEntry { at, .. }
         | Edit::InsertPageBreak { at, .. }
         | Edit::InsertColumnBreak { at }

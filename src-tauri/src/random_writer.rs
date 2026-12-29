@@ -661,6 +661,19 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             keeps = true;
         }
         if dice.upto(40) == 0 {
+            edits = vec![Edit::InsertPapers {
+                at,
+                papers: quoin_source::Papers {
+                    path: "a.pdf".into(),
+                    pages: (1..=1 + dice.upto(4)).collect(),
+                    wide: vec![2],
+                    said: "7 \"8\" ".into(),
+                    own: dice.upto(2) == 0,
+                },
+            }];
+            keeps = true;
+        }
+        if dice.upto(40) == 0 {
             edits = vec![Edit::InsertMonth {
                 at,
                 // No letters, as those are counted.
