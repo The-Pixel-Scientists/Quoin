@@ -6,8 +6,9 @@ the file changes, so does the document, and nobody has to retype a number.
 ## Add some data
 
 1. Put the cursor where it should go, and choose **Data** above the page.
-2. Choose a file. If it is not in the document's folder yet, Quoin copies it
-   there. You can also drop the file on the writing, which does both steps.
+2. Choose a file. From Excel or another spreadsheet, save the sheet as CSV first. If
+   it is not in the document's folder yet, Quoin copies it there. You can also drop the
+   file on the writing, which does both steps.
 3. Choose to show it as one number or word, a table, or a chart.
 4. Choose the columns, and look at the drawing to see that it is right.
 5. For a table or chart, write a caption. For a chart, write alt text too: say

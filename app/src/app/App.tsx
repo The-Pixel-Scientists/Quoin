@@ -17,6 +17,8 @@ import { KeptDifference } from '../shell/KeptVersion.tsx';
 import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
+import { GuidePanel } from '../guide/GuidePanel.tsx';
+import { useGuide } from '../guide/useGuide.ts';
 import { EXPORT_CHOICES, ExportDialog } from '../shell/ExportDialog.tsx';
 import { SendDialog } from '../shell/SendDialog.tsx';
 import { SaveTemplateDialog, STARTER_WORDS, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
@@ -145,6 +147,11 @@ function Window() {
   /** What the writing on screen can have done to it, for Find anything (#299). */
   const writingTools = useRef<Command[]>([]);
   const [shortcuts, setShortcuts] = useState(false);
+  const guide = useGuide();
+  const toggleGuide = guide.toggle;
+  const openGuide = guide.open;
+  const toggleGuideRef = useRef(toggleGuide);
+  toggleGuideRef.current = toggleGuide;
   const [licences, setLicences] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -418,6 +425,7 @@ function Window() {
         else if (action === 'reviewed') bringBackRef.current();
         else if (action === 'send') sendRef.current();
         else if (action === 'find') find();
+        else if (action === 'guide') toggleGuideRef.current();
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'licences') setLicences(true);
         else if (action === 'rename') askName();
@@ -566,12 +574,12 @@ function Window() {
         take('zoom-reset', zoomBack) ||
         take('preview', () => toggle('preview')) ||
         (desktop && take('save-version', () => versionActions.current.askVersion())) ||
-        (!desktop && (take('save', () => void save()) || take('preferences', () => setPreferences(true)) || take('shortcuts', () => setShortcuts(true))))
+        (!desktop && (take('save', () => void save()) || take('preferences', () => setPreferences(true)) || take('guide', toggleGuide) || take('shortcuts', () => setShortcuts(true))))
       );
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop, save, zoomBy, zoomBack, find, toggle, workspace.shortcuts]);
+  }, [desktop, save, zoomBy, zoomBack, find, toggle, toggleGuide, workspace.shortcuts]);
 
   // The web view's own menu and keys are a browser's: Refresh would put
   // unsaved writing at risk, and Back leads nowhere (#274). Its menu stays
@@ -623,7 +631,7 @@ function Window() {
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
-        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'word docx markdown md latex tex quarto obsidian convert', run: () => void importFile() },
+        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'open word docx google docs markdown md latex tex quarto obsidian convert bring in', run: () => void importFile() },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
       );
     }
@@ -632,21 +640,21 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back get back lost work deleted recover restore backup undo older publish push share remote compare two documents diff redline tracked changes changed different recover restore earlier', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'previous version history git log go back get back lost work deleted recover restore backup undo older publish push share remote compare two documents diff redline tracked changes changed different recover restore earlier', run: toggleVersions },
         );
       }
       if (desktop) {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate another name copy of this document new from this one reuse', run: saveCopy },
           { id: 'rename', group: 'Actions', title: 'Rename the document…', icon: 'save', words: 'another name file folder call title change', run: askName },
-          { id: 'show-folder', group: 'Actions', title: 'Open the document’s folder', icon: 'open', words: 'show in explorer finder files delete move the document where is it saved location path reveal find on disk', run: showFolder },
+          { id: 'show-folder', group: 'Actions', title: 'Open the document’s folder', icon: 'open', words: 'delete document remove show in explorer finder files delete move the document where is it saved location path reveal find on disk', run: showFolder },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
-          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'save as pdf convert turn into word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible smaller file compress shrink pictures email', run: exportAsPdf },
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'save as pdf convert turn into word docx google docs latex tex epub ebook html web page website powerpoint pptx slides png svg picture archive accessible smaller file compress shrink pictures email', run: exportAsPdf },
           ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague someone', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
-          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides some pages only range', run: () => void print() },
+          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer printing double sided two sided both sides some pages only range colour color black and white', run: () => void print() },
           { id: 'booklet', group: 'Actions', title: 'Print as a booklet to fold…', icon: 'page', words: 'leaflet brochure pamphlet programme order of service zine two pages per sheet half fold imposition a5', run: exportBooklet },
           { id: 'labels', group: 'Actions', title: 'Print labels or cards on sheets…', icon: 'page', words: 'address label sticker name badge business card place card several copies on one page sheet', run: exportLabels },
         );
@@ -691,8 +699,9 @@ function Window() {
     }
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free focus mode typewriter quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
-      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
-      { id: 'swaps', group: 'Actions', title: 'Replace words as you type…', icon: 'chevron', words: 'autocorrect auto correct autotext text expander abbreviation abbreviations shorthand typo typos mistype expand short for replacement', run: () => setPreferences('swaps') },
+      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language turn off stop switch spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
+      { id: 'swaps', group: 'Actions', title: 'Put words right as you type…', icon: 'chevron', words: 'replace autocorrect turn off stop auto correct autotext text expander abbreviation abbreviations shorthand typo typos mistype expand short for replacement', run: () => setPreferences('swaps') },
+      { id: 'guide', group: 'Actions', title: 'Open the guide', icon: 'info', words: 'help tutorial getting started learn how to manual instructions handbook documentation docs support faq question introduction beginner first steps explain what is new user', run: () => openGuide() },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help keyboard hotkeys how do i', run: () => setShortcuts(true) },
     );
     if (desktop) {
@@ -708,11 +717,11 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, askName, showFolder, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath, starters, createFrom]);
+  }, [desktop, openGuide, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, askName, showFolder, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath, starters, createFrom]);
 
   return (
     <>
-      <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
+      <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} guide={guide.shown && <GuidePanel guide={guide} />} onGuide={openGuide} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
             <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} onChangeTemplate={desktop ? changeTemplate : undefined} onPutTemplateBack={canPutBack ? putTemplateBack : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
@@ -721,7 +730,7 @@ function Window() {
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
       </Shell>
-      <CommandPalette tools={writingTools} open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
+      <CommandPalette tools={writingTools} open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} onGuide={openGuide} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <LicencesDialog open={licences} onClose={() => setLicences(false)} />
       <RenameDialog open={renaming && doc !== null} name={doc?.name ?? ''} rename={rename} onClose={() => setRenaming(false)} />

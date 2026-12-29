@@ -26,14 +26,16 @@ import { QuoinMark } from '../ui/QuoinMark.tsx';
 
 export const MAIN_ID = 'workspace';
 
-export function Shell({ children, workspace, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; workspace?: Workspace | undefined; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
+export function Shell({ children, guide, workspace, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onGuide, onShortcuts, onPreferences }: { children: ReactNode; /** The guide, beside the work or over it in a small window. */ guide?: ReactNode; workspace?: Workspace | undefined; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onGuide: () => void; onShortcuts: () => void; onPreferences: () => void }) {
   const { doc, chapters, file, visit, unsaved, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const files = !doc ? [] : expert ? doc.files : basicFiles(doc, chapters);
   const nameOf = doc && !expert ? fileNames(doc, chapters) : (f: string) => f;
 
   return (
-    <div data-density="compact" data-focus={focus || undefined} className={cx('fixed inset-0 grid bg-canvas text-ink', focus ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>
+    <div data-density="compact" data-focus={focus || undefined} className={cx('fixed inset-0 grid bg-canvas text-ink', guide
+          ? focus ? 'grid-cols-[minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(0,1fr)_23rem]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)] min-[1100px]:grid-cols-[var(--sidebar-width)_minmax(0,1fr)_23rem]'
+          : focus ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>
       <SkipLink targetId={MAIN_ID}>Skip to the document</SkipLink>
       <aside data-part="files" hidden={focus} className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
         <p className="flex items-center gap-2.5 px-2 pt-1 text-lg font-semibold tracking-tight">
@@ -150,6 +152,16 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
           <button
             type="button"
             onClick={(e) => {
+              hintAfterClick('guide', e);
+              onGuide();
+            }}
+            aria-keyshortcuts="F1" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+            <Kbd>F1</Kbd>
+            Guide
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
               hintAfterClick('shortcuts', e);
               onShortcuts();
             }}
@@ -189,6 +201,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
           {children}
         </main>
       </div>
+      {guide}
     </div>
   );
 }

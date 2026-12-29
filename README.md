@@ -54,7 +54,8 @@ switch it on.
 ## Guides
 
 [How to use Quoin](docs/guide/README.md): getting started, templates, frames,
-data, versions, importing, exporting and connecting an assistant.
+data, versions, importing, exporting and connecting an assistant. The same pages open
+beside your writing when you press F1.
 
 ## How it is built
 

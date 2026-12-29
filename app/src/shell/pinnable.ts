@@ -34,6 +34,7 @@ export const PINNABLE: readonly { id: string; title: string; desktopOnly?: true 
   { id: 'scheme-light', title: 'Use the light appearance' },
   { id: 'scheme-device', title: 'Follow the device’s appearance' },
   { id: 'preferences', title: 'Preferences' },
+  { id: 'guide', title: 'Open the guide' },
   { id: 'shortcuts', title: 'Show keyboard shortcuts' },
 ];
 

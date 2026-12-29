@@ -11,9 +11,11 @@ import type { RefObject } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
+import type { Place } from '../guide/useGuide.ts';
 import { TEXT_FILE, basicFiles, fileNames, useStore } from '../app/store.tsx';
 import { Icon, Kbd } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
+import { AROUND, gist, nearly, plain } from './words.ts';
 
 export interface Command {
   id: string;
@@ -29,8 +31,6 @@ export interface Command {
   later?: true;
   run: () => void;
 }
-
-const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 
 /**
  * A simple score: every typed word must start a word in the text, or appear
@@ -53,28 +53,11 @@ export function score(text: string, query: string): number {
   return total;
 }
 
-/** Said round what is looked for: "how do I add a comment". */
-const AROUND = new Set('a an the my this that to of in on for with is it i me we you do does can could would how where what please want need add insert new make create put get set use change edit turn into start as from at so be if see go some all and or'.split(' '));
-
-/** `query` without its numbers and the words that only go round it, unless there are no others. */
-function gist(query: string): string {
-  const words = plain(query).split(' ');
-  return words.filter((w) => !AROUND.has(w) && !/^\p{N}+$/u.test(w)).join(' ') || words.join(' ');
-}
-
 /** `score` for the gist of `query`. The words round it count where they are there: "a new page" is a page break. */
 function gistScore(text: string, query: string): number {
   const words = new Set(plain(text).split(' '));
   const met = score(text, gist(query));
   return met && met + plain(query).split(' ').filter((w) => w.length > 1 && AROUND.has(w) && words.has(w)).length;
-}
-
-/** Whether two words differ by one letter that is wrong, missing, added or changed places with the next. */
-function nearly(one: string, other: string): boolean {
-  let from = 0;
-  while (from < one.length && one[from] === other[from]) from += 1;
-  const [a, b] = [one.slice(from), other.slice(from)];
-  return a.slice(1) === b.slice(1) || a === b.slice(1) || a.slice(1) === b || (a.slice(2) === b.slice(2) && a[0] === b[1] && a[1] === b[0]);
 }
 
 /** How well a slip of the finger, or "tables" for a table, fits the words of `text`. */
@@ -110,8 +93,11 @@ export function found(commands: readonly Command[], query: string): Command[] {
 
 const NONE: readonly string[] = [];
 
+/** How many answers from the guide stand after what can be done. */
+const FROM_GUIDE = 3;
+
 /** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
-export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NONE }: { /** What can be done to the writing, as it is when this opens. */ tools?: RefObject<Command[]>; open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
+export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NONE, onGuide }: { /** Opens the guide at an answer. */ onGuide?: (place: Place) => void; /** What can be done to the writing, as it is when this opens. */ tools?: RefObject<Command[]>; open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
   const { doc, chapters, visit, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
@@ -130,6 +116,16 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
       setActive(0);
     };
   }, [open]);
+  // The guide's pages are read in the first time this opens.
+  const [guide, setGuide] = useState<(typeof import('../guide/pages.ts') & typeof import('../guide/search.ts')) | null>(null);
+  useEffect(() => {
+    if (!open || guide) return;
+    let live = true;
+    void Promise.all([import('../guide/pages.ts'), import('../guide/search.ts')]).then(([p, s]) => live && setGuide({ ...p, ...s }));
+    return () => {
+      live = false;
+    };
+  }, [open, guide]);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
   // Where focus was, such as the text being written, to go back to on
@@ -168,8 +164,11 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
       const top = pinned.flatMap((id) => commands.filter((c) => c.id === id)).map((c) => ({ ...c, group: 'Pinned' }));
       return [...top, ...commands.filter((c) => !pinned.includes(c.id)).slice(0, 16)];
     }
-    return found(commands, query);
-  }, [commands, query, pinned]);
+    const some = found(commands, query);
+    // What the guide says goes under what can be done, where the words are really in it.
+    const said = guide && onGuide && plain(query).length > 2 ? guide.searchGuide(guide.passages(), query, some.length > 0 ? FROM_GUIDE : 10, true) : [];
+    return [...some, ...said.map((p): Command => ({ id: `guide-${p.page}-${p.at}`, group: 'In the guide', title: p.title, detail: p.pageTitle === p.title ? undefined : p.pageTitle, icon: 'info', run: () => onGuide?.({ page: p.page, at: p.at }) }))];
+  }, [commands, query, pinned, guide, onGuide]);
 
   const choose = (c: Command | undefined) => {
     if (!c) return;
