@@ -22,8 +22,10 @@ mod numbers;
 mod odt;
 mod omml;
 mod pictures;
+mod rtf;
 pub mod tex_math;
 mod typst;
+mod web;
 mod works;
 mod xml;
 
@@ -51,8 +53,11 @@ use pictures::Pictures;
 
 /// The extensions [`import`] reads.
 pub const EXTENSIONS: &[&str] = &[
-    "docx", "docm", "dotx", "odt", "ott", "md", "markdown", "qmd", "rmd", "tex",
+    "docx", "docm", "dotx", "doc", "odt", "ott", "rtf", "md", "markdown", "qmd", "rmd", "tex",
+    "html", "htm", "xhtml",
 ];
+
+const OLD_WORD: &str = "That file is from Word 2003 or older (.doc). Open it in Word or LibreOffice, save it as a Word document (.docx), and import that.";
 
 /// A source file larger than this is refused rather than read into memory.
 const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
@@ -75,14 +80,14 @@ pub struct Imported {
 /// looked for from the folder it is in. The error is a sentence for the
 /// person.
 pub fn import(path: &Path) -> Result<Imported, String> {
-    let ext = path
+    let mut ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
         return Err(
-            "Choose a Word document (.docx), a LibreOffice document (.odt), a Markdown file (.md) or a LaTeX file (.tex).".into(),
+            "Choose a Word document (.docx), a LibreOffice document (.odt), a rich text file (.rtf), a Markdown file (.md), a LaTeX file (.tex) or a web page (.html).".into(),
         );
     }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
@@ -90,8 +95,19 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         return Err("That file is over 200 MB, which is more than Quoin can import.".into());
     }
     let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    if matches!(ext.as_str(), "odt" | "ott") {
-        bytes = odt::as_word(bytes)?;
+    if ext == "doc" {
+        // Many programs call something else that, for Word to open.
+        ext = match bytes.trim_ascii_start() {
+            b if b.starts_with(b"{\\rtf") => "rtf".into(),
+            b if b.starts_with(b"PK") => "docx".into(),
+            b if b.starts_with(b"<") => "html".into(),
+            _ => return Err(OLD_WORD.into()),
+        };
+    }
+    match ext.as_str() {
+        "odt" | "ott" => bytes = odt::as_word(bytes)?,
+        "rtf" => bytes = rtf::as_word(&bytes)?,
+        _ => {}
     }
     let folder = path.parent().unwrap_or(Path::new("."));
     let mut notes = Notes::default();
@@ -104,6 +120,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
         // Quarto and R Markdown, which run through Pandoc.
         "qmd" | "rmd" => markdown::read(&text(bytes)?, folder, true, &mut pictures, &mut notes),
+        "html" | "htm" | "xhtml" => {
+            web::read(&web::letters(bytes), folder, &mut pictures, &mut notes)
+        }
         "tex" => latex::read(bytes, folder, &mut pictures, &mut notes)?,
         _ => {
             let write = |mut doc: model::Doc| {
@@ -123,7 +142,10 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
     };
     doc.name = doc.name.or(file_name);
-    if matches!(ext.as_str(), "docx" | "docm" | "dotx" | "odt" | "ott") {
+    if matches!(
+        ext.as_str(),
+        "docx" | "docm" | "dotx" | "odt" | "ott" | "rtf"
+    ) {
         doc.join_boxes();
         doc.join_kept();
     }
@@ -138,6 +160,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     doc.settle_spaces();
     doc.settle_chapters();
     doc.settle_dark_cells();
+    doc.settle_notes();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
     }

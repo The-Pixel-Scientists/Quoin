@@ -121,7 +121,7 @@ fn named_by<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
 
 /// The callee name of a call, such as `figure` for `figure(...)`, or
 /// `math.equation` as Quoin writes one with words for a screen reader.
-fn callee(call: &LinkedNode) -> Option<String> {
+pub(crate) fn callee(call: &LinkedNode) -> Option<String> {
     let first = call.children().next()?;
     match first.kind() {
         SyntaxKind::Ident => Some(first.get().leaf_text().to_string()),

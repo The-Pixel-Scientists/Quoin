@@ -1282,6 +1282,13 @@ const decoder = new TextDecoder();
 const bytes = (s: string) => encoder.encode(s).length;
 
 /** What the chips need to know about the whole file. */
+/** A footnote with words of its own: its number, and where it is in the source. */
+interface SeenNote {
+  number: number;
+  words: string;
+  range: SourceRange;
+}
+
 interface ChipContext {
   targets: Map<string, RefTarget>;
   citations: Map<string, Citation>;
@@ -1293,6 +1300,10 @@ interface ChipContext {
   printed: Printed;
   /** Footnotes seen so far, for their numbers. */
   footnotes: number;
+  /** The last of them, until its name is seen. */
+  lastNote: SeenNote | null;
+  /** Those with a name, which another mark may say. */
+  notes: Map<string, SeenNote>;
 }
 
 /** The words of some inlines, as a reader would see them. */
@@ -1366,6 +1377,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'ref':
       return referenceChip(i.target, i.words === undefined ? i.target : `${i.target}[${i.words}]`, i.words, ctx);
     case 'label':
+      if (ctx?.lastNote?.range.end === i.range.start) ctx.notes.set(i.name, ctx.lastNote);
       return { label: i.name, kind: 'label', title: `Cross-references point here as @${i.name}.` };
     case 'link':
       return { label: i.url, kind: 'link', target: i.url, title: 'A web address. Click to change it.' };
@@ -1408,9 +1420,16 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       // A link with no words of its own shows its address.
       const url = i.name === 'link' ? linkUrl(i) : null;
       if (url !== null) return { label: url, kind: 'link', target: url, title: 'A web address. Click to change it.' };
+      if (i.name === 'footnote' && ctx && key) {
+        // Another mark of a footnote that has its words elsewhere.
+        const first = ctx.notes.get(key);
+        if (!first) return { label: '*', kind: 'footnote', title: 'Another mark of a footnote that is written elsewhere. The pages have its number.' };
+        return { label: String(first.number), kind: 'footnote', note: first.words, target: String(first.range.start), title: `Footnote ${first.number} again${first.words ? `: ${first.words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
+      }
       if (i.name === 'footnote' && ctx) {
         ctx.footnotes += 1;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
+        ctx.lastNote = { number: ctx.footnotes, words, range: i.range };
         return { label: String(ctx.footnotes), kind: 'footnote', note: words, title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
       }
       if (i.name === 'heading') {
@@ -2045,7 +2064,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   /** How numbered lists count where the block now drawn is. */
   let pattern = patterns.get(-1)!;
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0, lastNote: null, notes: new Map() };
   /** What the pages print beside each heading, caption and equation, by where it begins. */
   const before = new Map<number, string>();
   for (const what of ['headings', 'figures', 'equations'] as const) view.counted?.[what]?.forEach((at, i) => before.set(at, printed[what]?.[i] ?? ''));

@@ -983,3 +983,16 @@ fn a_table_has_the_lines_that_it_has_in_latex() {
     assert_eq!(lines("|l|l|", [line; 3]), None);
     assert_eq!(lines("ll", ["\\toprule\n", "", "\\bottomrule\n"]), None);
 }
+
+/// Issue #572.
+#[test]
+fn a_percent_sign_in_an_address_is_no_comment() {
+    let text = "\\newcommand{\\see}[1]{(see #1)}\n\\see{\\href{https://a.org/b%20c}{it}} and \\url{https://a.org/%\n   long}, not % this\n\\lstinline{a % b} but \\mintinline{py}{7 % 2}.";
+    let main = body("", text).0;
+    assert!(
+        main.trim_end().ends_with(
+            "(see #link(\"https://a.org/b%20c\")[it]) and #link(\"https://a.org/long\"), not `a % b` but `7 % 2`."
+        ),
+        "{main}"
+    );
+}

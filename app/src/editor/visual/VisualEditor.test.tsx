@@ -471,6 +471,24 @@ describe('the visual editor', () => {
     return waitFor(() => expect(edits.slice(0, 2)).toEqual([{ op: 'deleteRange', from: block.range.start, to: block.range.end, then: true }, { op: 'insertText', at: block.range.start, text: 'x' }]));
   });
 
+  it('colours only what is chosen where that starts with a chip (issue #576)', () => {
+    const { box } = setup();
+    const chip = () => box.querySelector('p .q-chip-footnote, p .q-chip-ref')!;
+    const choose = (n: number) =>
+      act(() => {
+        box.focus();
+        const at = [...chip().parentNode!.childNodes].indexOf(chip() as ChildNode);
+        getSelection()!.setBaseAndExtent(chip().parentNode!, at, chip().parentNode!, at + n);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+    const after = chip().nextSibling!.textContent;
+    choose(2);
+    expect(chip().closest('p')!.classList).toContain('q-chip-first');
+    expect([...box.querySelectorAll('.q-chosen:not(.q-chip)')].map((e) => e.textContent).join('')).toBe(after);
+    choose(0);
+    expect(box.querySelector('.q-chip-first, .q-chosen')).toBeNull();
+  });
+
   it('moves all the items that are selected a level with Tab', async () => {
     const { box, edits } = setup();
     const words = [...box.querySelectorAll('.q-item')];

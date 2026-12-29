@@ -77,7 +77,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         setotherlanguage tikzset tikzstyle \
         urlstyle fontfamily fontseries fontshape cline cmidrule \
         journal correspondingauthor facilities software shorttitle shortauthors setheadsepline \
-        newdimen newskip sethlcolor";
+        newdimen newskip sethlcolor typeout message NeedsTeXFormat ProvidesFile hyphenchar";
     const TWO: &str = "setlength addtolength addtocounter rule markboth \
         numberwithin settowidth settoheight newunicodechar DeclareSIUnit titlespacing \
         PassOptionsToPackage fancypagestyle pdfbookmark setkomafont addtokomafont definecolorset \

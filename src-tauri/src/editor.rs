@@ -14,8 +14,8 @@ use quoin_source::{
     Across, Behind, BlockKind, BlockView, Border, Case, CellBlock, CellWords, CellsChange, Colour,
     Config, Counted, Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry,
     EntryUse, Frame, FramePicture, Geometry, Language, Layer, Lines, Listed, Listing, Look, MARKS,
-    NextPage, Note, Papers, Patch, PhraseError, PictureLook, Place, Restart, Room, RowChange,
-    Running, Section, Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
+    NextPage, Note, NoteAgain, Papers, Patch, PhraseError, PictureLook, Place, Restart, Room,
+    RowChange, Running, Section, Shades, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1415,6 +1415,7 @@ impl EditorDoc {
         titled: Option<String>,
         tabs: bool,
         kept: usize,
+        notes: &[NoteAgain],
     ) -> Vec<Patch> {
         let title = |d: &Document| d.title_again(titled.as_deref()?);
         let needs = edit.needs();
@@ -1437,7 +1438,8 @@ impl EditorDoc {
             _ => None,
         };
         let dark = behind.is_some_and(quoin_source::is_dark);
-        let others = tabs || kept || speaks || dark;
+        let lost = !self.doc.keep_notes(notes).is_empty();
+        let others = tabs || kept || speaks || dark || lost;
         if needs.is_empty() && held.is_empty() && stray.is_empty() && !others {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
@@ -1449,6 +1451,9 @@ impl EditorDoc {
             }
         };
         for patch in stray {
+            add(&mut doc, Some(patch));
+        }
+        for patch in doc.keep_notes(notes) {
             add(&mut doc, Some(patch));
         }
         add(&mut doc, first);
@@ -2968,6 +2973,7 @@ impl EditorDoc {
         };
         let titled = self.doc.title_in_both();
         let (ticks, tabs) = (self.doc.ticks(), self.doc.tabs());
+        let notes = self.doc.notes_again();
         let mut changes = vec![Change {
             patch,
             locked,
@@ -3020,7 +3026,7 @@ impl EditorDoc {
             _ => None,
         };
         let mut needed: Vec<Change> = self
-            .needed_after(edit, needed, titled, self.doc.tabs() > tabs, kept)
+            .needed_after(edit, needed, titled, self.doc.tabs() > tabs, kept, &notes)
             .into_iter()
             .map(|patch| Change {
                 patch,
@@ -5190,6 +5196,27 @@ mod tests {
             edit(&mut doc, Edit::Undo);
         }
         assert_eq!(doc.source(), source);
+    }
+
+    #[test]
+    fn a_footnote_marked_twice_keeps_its_words_when_the_first_mark_goes() {
+        let source = "One#footnote[Said.]<n> here.\n\nTwo#footnote(<n>) there.\n";
+        let mut doc = EditorDoc::open(source, None);
+        let to = source.find(" here").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::DeleteRange {
+                from: 3,
+                to,
+                then: false,
+                pressed: false,
+            },
+        );
+        let kept = "One here.\n\nTwo#footnote[Said.]<n> there.\n";
+        assert_eq!(v.source, kept);
+        assert_eq!(v.caret, Some(3));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+        assert_eq!(edit(&mut doc, Edit::Redo).source, kept);
     }
 
     #[test]

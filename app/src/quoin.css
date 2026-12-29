@@ -1125,6 +1125,13 @@
 .q-choosing-cells ::selection {
   background: transparent;
 }
+.q-visual .q-chip-first::selection {
+  background: transparent;
+}
+.q-visual .q-chosen::selection,
+.q-visual .q-chosen *::selection {
+  background: color-mix(in srgb, var(--color-focus) 28%, transparent);
+}
 .q-crop {
   position: relative;
   width: fit-content;

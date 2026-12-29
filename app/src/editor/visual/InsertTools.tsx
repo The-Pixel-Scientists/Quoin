@@ -39,6 +39,8 @@ export interface Changing {
   words?: string;
   /** A cross-reference that says the page (issue #533). */
   page?: boolean;
+  /** Where a footnote's words are, when this is another mark of it (issue #574). */
+  written?: { from: number; to: number };
   /** An address with no words of its own, which goes whole. */
   bare?: boolean;
 }
@@ -160,14 +162,14 @@ function FootnoteDialog({ open, at, refused, send, onClose }: DialogBits) {
     if (!ready) return;
     if (!change) return void send({ op: 'insertFootnote', at: at.to, text: text.trim() });
     if (text === change.now) onClose();
-    else void send({ op: 'setNote', from: change.from, to: change.to, text });
+    else void send({ op: 'setNote', ...(change.written ?? { from: change.from, to: change.to }), text });
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the footnote' : 'Add a footnote'}
-      description={change ? 'Bold and italic words stay as they are, unless you change those words.' : 'It goes where the cursor was, and its words at the foot of the page. The numbers follow any change.'}
+      description={change?.written ? 'Its words change everywhere that this footnote is marked. Removing it takes away this mark only.' : change ? 'Bold and italic words stay as they are, unless you change those words.' : 'It goes where the cursor was, and its words at the foot of the page. The numbers follow any change.'}
       actions={<Actions change={change} add="Add footnote" save="Save footnote" remove="Remove footnote" ready={ready} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
       <label className="flex flex-col gap-1.5 text-sm font-semibold">

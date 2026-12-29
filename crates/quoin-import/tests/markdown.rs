@@ -113,12 +113,12 @@ fn links_and_footnotes() {
     );
     converts(
         "One[^a] two[^b] three[^a]\\(x).\n\n[^a]: First *note*.\n[^b]: Second.",
-        "One#footnote[First _note_.]<note-1> two#footnote[Second.]<note-2> three#footnote(<note-1>);(x).",
+        "One#footnote[First _note_.]<note-1> two#footnote[Second.] three#footnote(<note-1>);(x).",
     );
     // The title may have a note, and be the place a link goes to.
     converts(
         "# Report[^1]\n\n## One\n\n[^1]: A *draft*.",
-        "#title[Report#footnote[A _draft_.]<note-1>]\n\n= One",
+        "#title[Report#footnote[A _draft_.]]\n\n= One",
     );
     converts(
         "# Report\n\n## One\n\n[Top](#report)",
@@ -146,7 +146,7 @@ fn pictures_come_along() {
     let got = quoin_import::import(&folder.path("a.md")).unwrap();
     assert_eq!(
         body(&got.main),
-        "#figure(\n  image(\"assets/my-chart.png\", alt: \"A chart\"),\n  caption: [Sales],\n)\n\nIn a #box(image(\"assets/my-chart.png\", alt: \"dot\")) line. Lost Bad\n\n#link(\"https://a.org/b.png\")[Web]\n\n#image(\"assets/my-chart.png\", alt: \"Again\")\n"
+        "#figure(\n  image(\"assets/my-chart.png\", alt: \"A chart\"),\n  caption: [Sales],\n)\n\nIn a #box(image(\"assets/my-chart.png\", alt: \"dot\")) line. Lost Bad\n\n#link(\"https://a.org/b.png\")[Web]\n\n#align(center, image(\"assets/my-chart.png\", alt: \"Again\"))\n"
     );
     assert_eq!(got.files.len(), 1);
     assert_eq!(got.notes.len(), 3, "{:?}", got.notes);
@@ -182,7 +182,7 @@ fn front_matter_gives_one_title() {
 fn html_is_read_for_its_words() {
     converts(
         "H<sub>2</sub>O <kbd>x</kbd> a<br>b <u>c <i>d</u>\n\n<details><summary>More</summary>\n\nInside\n\n</details>\n\n<h2>Head</h2>",
-        "H#sub[2]O x a \\ b #underline[c d]\n\nMore\n\nInside\n\n== Head",
+        "H#sub[2]O x a \\ b #underline[c d]\n\n*More*\n\nInside\n\n== Head",
     );
 }
 

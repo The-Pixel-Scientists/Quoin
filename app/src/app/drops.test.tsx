@@ -30,7 +30,7 @@ const file = (name: string, words = 'x') => new File([words], name);
 
 describe('what a dropped file is', () => {
   it('goes by its name', () => {
-    expect(['a.PNG', 'b.csv', 'c.bib', 'd.docx', 'd.odt', 'e.txt', 'main.typ', 'f.zip', 'png'].map(dropKind)).toEqual(['picture', 'data', 'bibliography', 'document', 'document', 'text', 'typst', null, null]);
+    expect(['a.PNG', 'b.csv', 'c.bib', 'd.docx', 'd.odt', 'd.rtf', 'd.doc', 'd.html', 'e.txt', 'main.typ', 'f.zip', 'png'].map(dropKind)).toEqual(['picture', 'data', 'bibliography', 'document', 'document', 'document', 'document', 'document', 'text', 'typst', null, null]);
   });
 
   it('tells a folder from a file', () => {

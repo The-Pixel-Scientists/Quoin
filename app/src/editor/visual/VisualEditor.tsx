@@ -1811,6 +1811,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         state.doc.nodesBetween(selection.from, selection.to, (n, pos) => {
           if (n.type.name === 'chip') chosen.push(Decoration.node(pos, pos + n.nodeSize, { class: 'q-chip-chosen' }));
         });
+        // Where a selection starts with a chip, WebKit fills the line up to
+        // it, over the words before (issue #576). That is in the colour of
+        // the paragraph, so it has none there, and what is chosen its own.
+        const { $from } = selection;
+        if ($from.nodeAfter?.type.name === 'chip' && $from.parentOffset > 0) chosen.push(Decoration.node($from.before(), $from.after(), { class: 'q-chip-first' }), Decoration.inline($from.pos, Math.min(selection.to, $from.end()), { class: 'q-chosen' }));
         return chosen.length > 0 ? sp.set.add(state.doc, chosen) : sp.set;
       },
       // Nothing changes the document but the shell's answers.

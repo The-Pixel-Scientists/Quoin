@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
-use base64::Engine;
 use pulldown_cmark::{
     Alignment, BlockQuoteKind, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd,
 };
@@ -24,13 +23,13 @@ use pulldown_cmark::{
 use crate::html::{Piece, pieces};
 use crate::letters;
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Picture, Table, each_run, each_runs,
+    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Table, each_run, each_runs,
     on_page_mut, plain, tick_box,
 };
 use crate::notes::{Kind, Notes};
-use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
-use crate::tex_math;
+use crate::pictures::{Pictures, percent_decode, read_beside};
 use crate::works::{FILE, Works};
+use crate::{tex_math, web};
 use attributes::{Attributes, width};
 use front::FrontMatter;
 use gather::gather;
@@ -372,7 +371,8 @@ impl<'a> Reader<'a> {
     /// The works in the files that the settings name.
     fn read_works(&mut self, front: &FrontMatter) {
         for name in &front.bibliography {
-            let text = self.beside(name).and_then(|b| crate::text(b).ok());
+            let bytes = self.folder.and_then(|f| read_beside(f, name));
+            let text = bytes.and_then(|b| crate::text(b).ok());
             let Some(text) = text else {
                 self.notes.add(Kind::FileMissing, name.as_str());
                 continue;
@@ -832,57 +832,8 @@ impl<'a> Reader<'a> {
     }
 
     /// The picture at `url`, or what stands in for one Quoin cannot bring.
-    fn beside(&self, name: &str) -> Option<Vec<u8>> {
-        read_beside(self.folder?, name)
-    }
-
     fn picture(&mut self, url: &str, alt: &str) -> Inline {
-        let bytes = if let Some(data) = url.strip_prefix("data:") {
-            data.split_once(";base64,").and_then(|(_, b)| {
-                base64::engine::general_purpose::STANDARD
-                    .decode(b.trim())
-                    .ok()
-            })
-        } else if url.contains("://") || url.starts_with("//") {
-            self.notes.add(Kind::PictureOnline, url);
-            let words = if alt.trim().is_empty() { url } else { alt };
-            return Inline::Link {
-                url: url.to_string(),
-                body: vec![Inline::Text(words.to_string())],
-            };
-        } else {
-            // Obsidian keeps them in a folder of their own, and says only
-            // what they are called.
-            let folders = ["", "attachments/", "assets/", "images/", "media/"];
-            folders
-                .iter()
-                .find_map(|f| self.beside(&format!("{f}{url}")))
-        };
-        let name = if url.starts_with("data:") { alt } else { url };
-        let Some(bytes) = bytes else {
-            self.notes.add(Kind::PictureMissing, name);
-            let words = if alt.trim().is_empty() { name } else { alt };
-            return Inline::Text(words.to_string());
-        };
-        // An address inside the document has no extension to take off.
-        let file = if url.starts_with("data:") {
-            "picture"
-        } else {
-            &percent_decode(url)
-        };
-        match self.pictures.add(file, bytes) {
-            Some(path) => Inline::Picture(Picture {
-                path,
-                alt: alt.to_string(),
-                width: None,
-                side: Align::Auto,
-                chart: None,
-            }),
-            None => {
-                self.notes.add(Kind::PictureUnreadable, name);
-                Inline::Text(alt.to_string())
-            }
-        }
+        self.pictures.at_address(self.notes, self.folder, url, alt)
     }
 
     fn inline_html(&mut self, piece: Piece, runs: &mut Runs) {
@@ -922,84 +873,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// HTML standing on its own: its headings, paragraphs and pictures,
-    /// without its layout.
+    /// HTML standing on its own. A table that goes on after a blank line comes
+    /// in pieces, of which only the words are left.
     fn html(&mut self, html: &str, out: &mut Vec<Block>) {
-        const BREAKS: &[&str] = &[
-            "p",
-            "div",
-            "li",
-            "ul",
-            "ol",
-            "tr",
-            "table",
-            "details",
-            "summary",
-            "blockquote",
-            "section",
-            "article",
-            "center",
-            "figure",
-            "figcaption",
-            "dt",
-            "dd",
-            "pre",
-            "header",
-            "footer",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "hr",
-            "picture",
-            "thead",
-            "tbody",
-        ];
-        let mut runs = Runs::default();
-        let mut heading = None;
-        let mut any_text = false;
-        for piece in pieces(html) {
-            let (name, opens) = match &piece {
-                Piece::Open { name, .. } => (name.as_str(), true),
-                Piece::Close(name) => (name.as_str(), false),
-                Piece::Text(t) => {
-                    any_text |= !t.trim().is_empty();
-                    ("", false)
-                }
-            };
-            if BREAKS.contains(&name) {
-                let body = runs.take();
-                match heading.take() {
-                    Some(level) if !plain(&body).trim().is_empty() => out.push(Block::Heading {
-                        level,
-                        body,
-                        label: None,
-                        unnumbered: false,
-                    }),
-                    _ => self.paragraph(body, out),
-                }
-                if opens {
-                    heading = name
-                        .strip_prefix('h')
-                        .and_then(|l| l.parse().ok())
-                        .filter(|l| (1..=6).contains(l));
-                    if name == "hr" {
-                        out.push(Block::Rule);
-                    }
-                }
-            } else if matches!(name, "td" | "th") {
-                runs.push(Inline::Text(" ".into()));
-            } else {
-                self.inline_html(piece, &mut runs);
-            }
-        }
-        let body = runs.take();
-        self.paragraph(body, out);
-        if any_text {
+        let lower = html.to_ascii_lowercase();
+        if lower.matches("<table").count() != lower.matches("</table").count() {
             self.notes.add(Kind::HtmlAsText, "");
         }
+        out.extend(web::part(html, self.folder, self.pictures, self.notes));
     }
 }
 
@@ -1016,56 +897,12 @@ fn is_block(tag: &Tag) -> bool {
     )
 }
 
-/// Reads a picture named relative to the document's folder. Names from the
-/// root of the disk are not followed: a document has no business there.
-pub(crate) fn read_beside(folder: &Path, url: &str) -> Option<Vec<u8>> {
-    let name = percent_decode(url);
-    let relative = Path::new(&name);
-    let plain = relative.components().all(|c| {
-        matches!(
-            c,
-            std::path::Component::Normal(_)
-                | std::path::Component::CurDir
-                | std::path::Component::ParentDir
-        )
-    });
-    if name.is_empty() || !plain {
-        return None;
-    }
-    let path = folder.join(relative);
-    let meta = std::fs::metadata(&path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_PICTURE_BYTES {
-        return None;
-    }
-    std::fs::read(path).ok()
-}
-
-fn percent_decode(url: &str) -> String {
-    let mut out = Vec::with_capacity(url.len());
-    let bytes = url.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
-        match (bytes[i], hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
-            (b'%', Some(a), Some(b)) => {
-                out.push((a * 16 + b) as u8);
-                i += 3;
-            }
-            (b, ..) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// A document that starts with the only heading of level 1 has that for its
 /// title, unless the front matter gives it another. The sections under it
 /// start at level 1.
 ///
 /// Answers how many levels the headings went up by.
-fn settle_title(doc: &mut Doc) -> u8 {
+pub(crate) fn settle_title(doc: &mut Doc) -> u8 {
     let top = doc
         .blocks
         .iter()
@@ -1134,7 +971,7 @@ fn place_footnotes(blocks: &mut [Block], notes: &mut HashMap<String, Vec<Block>>
 
 /// Points `#section` links at the headings they name, as GitHub makes the
 /// names, and labels only the headings something points at.
-fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &mut Notes) {
+pub(crate) fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &mut Notes) {
     let blocks = &mut doc.blocks;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut names: Vec<String> = Vec::new();

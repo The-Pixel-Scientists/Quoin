@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pictures an import brings along, renamed plainly into `assets/`.
 
+use std::path::Path;
+
+use base64::Engine;
 use quoin_compile::crop::{self, Area};
+
+use crate::model::{Align, Inline, Picture};
+use crate::notes::{Kind, Notes};
 
 /// Pictures larger than this are left out rather than read into memory.
 pub const MAX_PICTURE_BYTES: u64 = 100 * 1024 * 1024;
@@ -114,6 +120,62 @@ impl Pictures {
         self.keep(&format!("{stem}{ending}"), kind, bytes.to_vec())
     }
 
+    /// The picture that a document has at `url`, in `folder` beside it or in the
+    /// address itself. Its words, or a link, stand for one that isn't there.
+    pub fn at_address(
+        &mut self,
+        notes: &mut Notes,
+        folder: Option<&Path>,
+        url: &str,
+        alt: &str,
+    ) -> Inline {
+        let bytes = if let Some(data) = url.strip_prefix("data:") {
+            in_address(data)
+        } else if url.contains("://") || url.starts_with("//") {
+            notes.add(Kind::PictureOnline, url);
+            let words = if alt.trim().is_empty() { url } else { alt };
+            return Inline::Link {
+                url: url.to_string(),
+                body: vec![Inline::Text(words.to_string())],
+            };
+        } else {
+            // Obsidian keeps them in a folder of their own, and says only
+            // what they are called.
+            let folders = ["", "attachments/", "assets/", "images/", "media/"];
+            let read = |f: &&str| read_beside(folder?, &format!("{f}{url}"));
+            folders.iter().find_map(read)
+        };
+        let name = if url.starts_with("data:") { alt } else { url };
+        let Some(bytes) = bytes else {
+            notes.add(Kind::PictureMissing, name);
+            let words = if alt.trim().is_empty() { name } else { alt };
+            return Inline::Text(words.to_string());
+        };
+        // An address inside the document has no extension to take off.
+        if url.starts_with("data:") {
+            self.shown(notes, "picture", bytes, alt)
+        } else {
+            self.shown(notes, &percent_decode(url), bytes, alt)
+        }
+    }
+
+    /// Keeps a picture and shows it, or its words where it is none.
+    pub fn shown(&mut self, notes: &mut Notes, name: &str, bytes: Vec<u8>, alt: &str) -> Inline {
+        match self.add(name, bytes) {
+            Some(path) => Inline::Picture(Picture {
+                path,
+                alt: alt.to_string(),
+                width: None,
+                side: Align::Auto,
+                chart: None,
+            }),
+            None => {
+                notes.add(Kind::PictureUnreadable, name);
+                Inline::Text(alt.to_string())
+            }
+        }
+    }
+
     /// Keeps the numbers of a chart, and answers their path.
     pub fn add_numbers(&mut self, name: &str, csv: String) -> String {
         self.keep(&format!("data/{}", slug(name)), "csv", csv.into_bytes())
@@ -149,8 +211,80 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
         Some("pdf")
     } else {
         let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
-        head.contains("<svg").then_some("svg")
+        (head.contains("<svg") && is_drawing(bytes)).then_some("svg")
     }
+}
+
+/// Whether a drawing can be read. Typst stops at one that can't, and with it
+/// the whole document.
+fn is_drawing(bytes: &[u8]) -> bool {
+    let Ok(text) = crate::text(bytes.to_vec()) else {
+        // Packed ones and older letters are for Typst to say.
+        return true;
+    };
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let read = roxmltree::Document::parse_with_options(&text, options);
+    let name = ("http://www.w3.org/2000/svg", "svg");
+    read.is_ok_and(|d| d.root_element().has_tag_name(name))
+}
+
+/// What an address such as `image/png;base64,iVBO...` holds. Drawings are
+/// often written out in one as they are.
+fn in_address(data: &str) -> Option<Vec<u8>> {
+    let (kind, data) = data.split_once(',')?;
+    if !kind.ends_with(";base64") {
+        return Some(percent_decode(data).into_bytes());
+    }
+    let data: String = percent_decode(data).split_whitespace().collect();
+    let standard = base64::engine::general_purpose::STANDARD;
+    standard.decode(data).ok()
+}
+
+/// Reads a picture named relative to the document's folder. Names from the
+/// root of the disk are not followed: a document has no business there.
+pub(crate) fn read_beside(folder: &Path, url: &str) -> Option<Vec<u8>> {
+    let name = percent_decode(url);
+    let relative = Path::new(&name);
+    let plain = relative.components().all(|c| {
+        matches!(
+            c,
+            std::path::Component::Normal(_)
+                | std::path::Component::CurDir
+                | std::path::Component::ParentDir
+        )
+    });
+    if name.is_empty() || !plain {
+        return None;
+    }
+    let path = folder.join(relative);
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_PICTURE_BYTES {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
+
+pub(crate) fn percent_decode(url: &str) -> String {
+    let mut out = Vec::with_capacity(url.len());
+    let bytes = url.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
+        match (bytes[i], hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
+            (b'%', Some(a), Some(b)) => {
+                out.push((a * 16 + b) as u8);
+                i += 3;
+            }
+            (b, ..) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A file name of lower case letters, digits and dashes from the last part
@@ -205,7 +339,11 @@ mod tests {
             "assets/my-chart-1-2.png"
         );
         assert_eq!(
-            p.add("CON:é.svg", b"<?xml?><svg/>".to_vec()).unwrap(),
+            p.add(
+                "CON:é.svg",
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec()
+            )
+            .unwrap(),
             "assets/picture-con.svg"
         );
         assert_eq!(p.add("a.png", b"hello".to_vec()), None);

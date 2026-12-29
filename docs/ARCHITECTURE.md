@@ -528,6 +528,17 @@ Word file, in memory, and the Word reader reads those (`src/odt` in
 `quoin-import`). The two say much the same things in other words, so all that
 the one reader finds holds for both, and a fix to it is a fix to both.
 
+Rich text (`.rtf`) goes the same way (`src/rtf`). It says how each paragraph
+looks in full, where Word says how one differs from its style, so the reader
+writes down the difference. A file without styles gets one from how most of
+its words look.
+
+A web page (`.html`, `.htm`, `.xhtml`) is read into a tree by html5ever, the
+parser of the Servo browser, and `src/web` goes through that. It takes the
+part that the page calls its main one, and the plainest rules of its styles,
+as those are what programs write that save a document as a page. No script
+runs and nothing is fetched. The HTML in Markdown goes the same way.
+
 From LaTeX it takes the document described, not the page TeX would make.
 Macros and environments the document defines unfold as they are read;
 packages are not run, so a command only a package knows leaves its words

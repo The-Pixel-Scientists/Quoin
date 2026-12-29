@@ -33,6 +33,7 @@ mod tabs;
 mod template;
 mod typed;
 
+pub(crate) use blocks::split_caption;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 

@@ -10,7 +10,7 @@ const KINDS: [DropKind, readonly string[]][] = [
   ['picture', ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf']],
   ['data', ['csv', 'tsv', 'json']],
   ['bibliography', ['bib', 'yml', 'yaml']],
-  ['document', ['docx', 'docm', 'dotx', 'odt', 'ott', 'md', 'markdown', 'qmd', 'rmd', 'tex', 'quoin']],
+  ['document', ['docx', 'docm', 'dotx', 'doc', 'odt', 'ott', 'rtf', 'md', 'markdown', 'qmd', 'rmd', 'tex', 'html', 'htm', 'xhtml', 'quoin']],
   ['text', ['txt', 'text']],
   ['typst', ['typ']],
 ];
@@ -25,7 +25,7 @@ export function dropKind(name: string): DropKind | null {
 export const isParcel = (name: string) => /\.quoin$/i.test(name);
 
 /** What can be dropped, for when something else was. */
-export const CAN_DROP = 'You can drop pictures, CSV, TSV and JSON files, .bib and .yml bibliographies, plain text, and Word, LibreOffice, Markdown, LaTeX and .quoin documents.';
+export const CAN_DROP = 'You can drop pictures, CSV, TSV and JSON files, .bib and .yml bibliographies, plain text, and Word, LibreOffice, rich text, Markdown, LaTeX and .quoin documents and web pages.';
 
 /** Set where the shell takes dropped files and hands them on, as it does on Linux. */
 let fromShell = false;

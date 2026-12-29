@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
 use quoin_source::{
@@ -91,6 +91,27 @@ impl Doc {
             ..StyleLook::default()
         };
         self.style(NAME, look)
+    }
+
+    /// Leaves out the names of footnotes that only one place marks.
+    pub fn settle_notes(&mut self) {
+        let mut again = HashSet::new();
+        let mut each = |f: &mut dyn FnMut(&mut Inline)| {
+            each_run(self.title.as_deref_mut().unwrap_or_default(), f);
+            each_runs(&mut self.blocks, &mut |runs| each_run(runs, f));
+        };
+        each(&mut |run| {
+            if let Inline::FootnoteAgain(name) = run {
+                again.insert(name.clone());
+            }
+        });
+        each(&mut |run| {
+            if let Inline::Footnote { name, .. } = run
+                && !again.contains(name)
+            {
+                name.clear();
+            }
+        });
     }
 
     /// Has the document say once that each main heading starts a page, where
