@@ -160,12 +160,15 @@ impl Word<'_> {
             let turned = cells.iter().any(|(_, cell, _)| cell.turned.is_some());
             let high = high.filter(|_| !turned);
             let room = high.filter(|cm| *cm >= ANSWER).unwrap_or(0.0).max(empty);
+            // It holds the row open by itself.
+            let mut high = high;
             if room > 0.0
                 && let Some((_, cell, _)) =
                     (cells.iter_mut()).find(|(_, cell, goes_on)| cell.blocks.is_empty() && !goes_on)
             {
                 let room = (room * 10.0).round() / 10.0;
                 cell.blocks.push(Block::Space(Space::High(room)));
+                high = None;
             }
             rows.push(Row {
                 header: settings

@@ -2548,6 +2548,169 @@ fn a_file_is_called_what_its_first_large_line_says() {
     assert_eq!(name(&large(22)), "Purpose");
 }
 
+/// (#545)
+/// Issue #546.
+#[test]
+fn words_set_out_in_columns_with_tabs_are_a_table() {
+    let row = |stops: &[u32], look: &str, words: &[&str]| {
+        let stops = stops
+            .iter()
+            .map(|at| format!(r#"<w:tab w:val="left" w:pos="{at}"/>"#));
+        let words = words
+            .iter()
+            .map(|w| format!("<w:r><w:rPr>{look}</w:rPr><w:t>{w}</w:t></w:r>"));
+        format!(
+            "<w:p><w:pPr><w:tabs>{}</w:tabs></w:pPr>{}</w:p>",
+            stops.collect::<String>(),
+            words.collect::<Vec<_>>().join("<w:r><w:tab/></w:r>")
+        )
+    };
+    let day = [1700, 5600];
+    let words = |body: &[String]| {
+        let main = read(&document(&body.concat())).unwrap().main;
+        main.trim_end().to_string()
+    };
+    let programme = [
+        row(&day, "<w:b/>", &["Time", "Session", "Room"]),
+        row(&day, "", &["9:30", "Welcome from the chair", "Main hall"]),
+        row(&day, "", &["11:00", "Break"]),
+        p("Normal", &t("Bring your badge.")),
+    ];
+    let main = words(&programme);
+    let table = "  stroke: none,\n  table.header[Time][Session][Room],\n  \
+                 [9:30], [Welcome from the chair], [Main hall],\n  \
+                 [11:00], [Break], [],\n)\n\nBring your badge.";
+    assert!(
+        main.contains("#table(\n  columns: (1fr, 2.29fr, "),
+        "{main}"
+    );
+    assert!(main.ends_with(table), "{main}");
+
+    // Two columns do as they are, and so does a number that somebody typed,
+    // or words that go past where the next ones are meant to start.
+    let long = "The hall by the old harbour wall";
+    for as_they_are in [
+        row(&[2500], "", &["Ada Holt", "Harbour master"]),
+        row(&[500, 3000], "", &["(a)", "The hall", "is open"]),
+        row(&day, "", &[long, "is open", "to all"]),
+    ] {
+        let main = words(&[as_they_are]);
+        assert!(!main.contains("#table(\n"), "{main}");
+    }
+}
+
+#[test]
+fn the_lines_of_an_address_stay_together() {
+    let line = |more: &str, words: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:after="0"/>{more}</w:pPr>{}</w:p>"#,
+            t(words)
+        )
+    };
+    let bold = |words: &str| {
+        let words = format!("<w:r><w:rPr><w:b/></w:rPr><w:t>{words}</w:t></w:r>");
+        format!(r#"<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>{words}</w:p>"#)
+    };
+    let right = r#"<w:jc w:val="right"/>"#;
+    let words = |body: &[String]| {
+        let main = read(&document(&body.concat())).unwrap().main;
+        main.trim_end().to_string()
+    };
+    let letter = [
+        line(right, "Harbour Trust"),
+        line(right, "Quay Street"),
+        line("", "Ms A. Okoro"),
+        line("", "Town Hall"),
+        p("Normal", &t("Lowport")),
+        p("Normal", &t("Dear Ms Okoro")),
+        p("Normal", &t("Yours sincerely")),
+        "<w:p/>".repeat(3),
+        bold("Rosa Vale"),
+        line("", "Chair"),
+    ];
+    let made = words(&letter);
+    assert!(
+        made.ends_with(
+            "#align(right)[Harbour Trust \\ Quay Street]\n\nMs A. Okoro \\ Town Hall \\ Lowport\n\nDear Ms Okoro\n\nYours sincerely\n\n#v(4.5em)\n\n*Rosa Vale* \\ Chair"
+        ),
+        "{made}"
+    );
+    // Tidy up the document makes headings, lists and the like of these.
+    for (first, second) in [
+        (bold("Apologies"), line("", "Jo Marsh")),
+        (line("", "1. Apologies"), line("", "2. Minutes")),
+        (line("", "• Nets"), line("", "• Ropes")),
+        (line("", "It rained."), line("", "Nobody came")),
+        (line("", "Nets"), line("", "Table 1: Nets")),
+        (line("", "Nets"), line(r#"<w:ind w:left="720"/>"#, "Ropes")),
+        (p("Normal", &t("Nets")), line("", "Ropes")),
+    ] {
+        let made = words(&[first, second]);
+        assert!(!made.contains(" \\ "), "{made}");
+    }
+}
+
+/// Room to draw in is not made for a second time by all of the table.
+#[test]
+fn rows_to_draw_in_are_as_high_as_they_were() {
+    let high = |cells: &[&str]| {
+        row(cells).replacen(
+            "<w:tr>",
+            r#"<w:tr><w:trPr><w:trHeight w:val="1400"/></w:trPr>"#,
+            1,
+        )
+    };
+    let table = format!(
+        "<w:tbl>{}{}{}</w:tbl>",
+        row(&["State", "Drawing"]),
+        high(&["Solid", ""]),
+        high(&["Gas", ""])
+    );
+    let main = read(&document(&table)).unwrap().main;
+    assert_eq!(main.matches("[#v(2.5cm)]").count(), 2, "{main}");
+    assert!(!main.contains("inset"), "{main}");
+}
+
+/// As most colleges ask for (#544).
+#[test]
+fn an_essay_keeps_its_first_lines_and_long_quotations() {
+    let ind =
+        |ind: &str, words: &str| format!("<w:p><w:pPr><w:ind {ind}/></w:pPr>{}</w:p>", t(words));
+    let first = |words: &str| ind(r#"w:firstLine="720""#, words);
+    let long = "The harbour was built in 1840, and the trade that came with it changed the town more than any law did.";
+    let bell =
+        "When the boats came in the bell was rung, and all who could carry went down to the quay.";
+    let essay = |set: &str, bell: &str| {
+        let flush = |words: &str| p("Normal", &t(words));
+        let body = [
+            ["Rosa Vale", "HIST 204", "9 May 2026"].map(flush).concat(),
+            p("H1", &t("Herring and Law")),
+            first(long) + &first(long),
+            ind(set, bell),
+            first(long),
+            flush("The Law"),
+            first(long),
+        ];
+        read(&document(&body.concat())).unwrap().main
+    };
+    let both = essay(r#"w:left="720" w:right="720""#, bell);
+    assert!(both.contains("first-line-indent: 3.3em"), "{both}");
+    assert!(
+        both.contains("\n\nRosa Vale \\ HIST 204 \\ 9 May 2026\n\n"),
+        "{both}"
+    );
+    let quoted = |text: &str| text.contains("\n#quote(block: true)[When the boats");
+    assert!(quoted(&both), "{both}");
+    // From the left alone, it takes where it is from to say so.
+    let left = r#"w:left="1440""#;
+    assert!(!quoted(&essay(left, bell)));
+    assert!(quoted(&essay(left, &format!("{bell} (Okoro 14)"))));
+    // Where most of the text is so far in, it is the page that is narrow.
+    let narrow = ind(r#"w:left="720" w:right="720""#, long).repeat(4);
+    let narrow = read(&document(&narrow)).unwrap().main;
+    assert!(!narrow.contains("quote("), "{narrow}");
+}
+
 #[test]
 fn lines_further_apart_in_most_of_the_text_stay_so() {
     let spaced = |line: u32, words: &str| {

@@ -242,7 +242,7 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
     );
     is(
         "\\pagestyle{fancy}\\fancyhf{}\\fancyhead[RO]{Tides}\\fancyfoot[LE,RO]{Page \\thepage\\ of \\pageref{LastPage}}",
-        ", numbering: \"1 of 1\", number-align: right, header: [Tides])",
+        ", numbering: \"1 of 1\", number-align: right, header: [Tides], footer: align(right, [Page #context counter(page).display(both: true)]))",
     );
     // The heading that a page is under is what Quoin puts there too (#445).
     let (line, notes) = page(
@@ -421,7 +421,7 @@ fn footnotes_whose_text_comes_later_go_where_their_marks_are() {
     );
     assert_eq!(
         text,
-        "One#footnote[First.] and two#footnote[Second.].\n\n#table(\n  columns: 1,\n  [Tide#footnote[High.]],\n)\n\nNone."
+        "One#footnote[First.] and two#footnote[Second.].\n\n#table(\n  columns: 1,\n  stroke: none,\n  [Tide#footnote[High.]],\n)\n\nNone."
     );
     assert_eq!(notes, Vec::<String>::new());
 }
@@ -960,4 +960,26 @@ D \\
     );
     assert!(text.contains("calc.even(y) { luma(242) }"), "{text}");
     assert!(!text.contains("table.cell"), "{text}");
+}
+
+/// Issue #546.
+#[test]
+fn a_table_has_the_lines_that_it_has_in_latex() {
+    let lines = |spec: &str, rows: [&str; 3]| {
+        let [over, under, last] = rows;
+        let table = format!(
+            "\\begin{{tabular}}{{{spec}}}\n{over}Boat & Trips \\\\\n{under}Ada & 4 \\\\\n{under}Bea & 7 \\\\\n{last}\\end{{tabular}}"
+        );
+        let main = body("", &table).0;
+        let stroke = main.lines().find(|l| l.contains("stroke:"));
+        stroke.map(|l| l.trim().to_string())
+    };
+    let line = "\\hline\n";
+    let level = Some("stroke: (x: none, y: 0.5pt),".to_string());
+    assert_eq!(lines("ll", [""; 3]), Some("stroke: none,".into()));
+    assert_eq!(lines("ll", [line; 3]), level);
+    // Those of a grid, and those at the top and the bottom alone, go by the
+    // look of the document.
+    assert_eq!(lines("|l|l|", [line; 3]), None);
+    assert_eq!(lines("ll", ["\\toprule\n", "", "\\bottomrule\n"]), None);
 }

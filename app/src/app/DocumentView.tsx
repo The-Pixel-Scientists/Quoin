@@ -234,7 +234,7 @@ const SETTINGS = [
   ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height 2.5 2.54 cm inch narrow narrower wide wider bigger larger smaller', 'Paper'],
   ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
   ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
-  ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii no number on the first page without', 'Page numbers'],
+  ['Number the pages…', 'page numbers numbering foot of the page 1 of 10 word page before surname last name roman numerals i ii iii no number on the first page without', 'Page numbers'],
   ['Put a header or a footer on the pages…', 'running head top bottom of every page x of y your name student number candidate skip leave off the first page', 'Header'],
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page odd and even pages', 'Put the main heading that each page is under in the header'],
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],

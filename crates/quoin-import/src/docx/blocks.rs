@@ -7,7 +7,10 @@ use std::collections::HashMap;
 use roxmltree::Node;
 
 use super::cite::Works;
+use super::columns::Columns;
+use super::indents::Place;
 use super::lines::shade;
+use super::next_line::{goes_on, is_line};
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
 use super::{MAX_DEPTH, Target, Word, equations, forms, sizes, words_in};
@@ -24,7 +27,7 @@ use crate::xml::{attr, child, elements, is_on};
 use quoin_source::{COLUMNS, NextPage, StyleLook, TOGETHER};
 
 /// How far in what goes on under a list item stands, in centimetres.
-const SET_IN: f64 = 0.6;
+pub(super) const SET_IN: f64 = 0.6;
 
 /// A paragraph, or something else in a story, by what it is.
 #[derive(Debug)]
@@ -59,8 +62,16 @@ pub(super) enum Piece {
         /// Set in as far as what is under a list item.
         set_in: bool,
     },
+    /// Words with tabs between them, and what they are where no table comes
+    /// of it.
+    Columns(Columns, Box<Piece>),
     /// The bookmarks are those in its first cell.
-    Table(Block, Vec<String>),
+    Table {
+        table: Block,
+        bookmarks: Vec<String>,
+        /// Set in as far as what is under a list item.
+        set_in: bool,
+    },
     /// The end of a section, whether that had one column where the document
     /// has more, and how many it had where the document has one.
     Ends(bool, Option<usize>),
@@ -149,7 +160,16 @@ impl Word<'_> {
                     // Word has nowhere better than the first cell for
                     // one on the whole table.
                     bookmarks.extend(all(n, "tc").take(1).flat_map(bookmarks_in));
-                    out.push(Piece::Table(table, bookmarks));
+                    let set_in = child(n, "tblPr")
+                        .and_then(|p| child(p, "tblInd"))
+                        .filter(|i| attr(*i, "type") == Some("dxa"))
+                        .and_then(|i| attr(i, "w")?.parse::<f64>().ok())
+                        .is_some_and(|w| w / 1440.0 * 2.54 > SET_IN);
+                    out.push(Piece::Table {
+                        table,
+                        bookmarks,
+                        set_in,
+                    });
                 }
             }
             "sdt" => {
@@ -348,6 +368,9 @@ impl Word<'_> {
         let tab = |r: &&Inline| **r == Inline::Tab;
         line.set_in =
             line.done.first() == Some(&Inline::Tab) && line.done.iter().filter(tab).count() == 1;
+        let columns = (keeps && role == Role::Body && line.breaks.is_empty())
+            .then(|| Columns::of(&line.done, &self.column_stops(node)))
+            .flatten();
         settle_tabs(&mut line.done);
         for f in &mut self.fields {
             f.wraps = 0;
@@ -422,7 +445,16 @@ impl Word<'_> {
         let space = (is_empty(&line.done) && !under)
             .then(|| space_of(node))
             .flatten();
+        self.next_line = self.is_next_line(node);
         self.place(line, role, style.as_deref(), settings, out);
+        self.next_line = false;
+        if let Some(columns) = columns
+            && let Some(Piece::Block(Block::Paragraph(_)) | Piece::More(Block::Paragraph(_))) =
+                out.last()
+            && let Some(as_it_is) = out.pop()
+        {
+            out.push(Piece::Columns(columns, Box::new(as_it_is)));
+        }
         out.extend(space.map(|s| Piece::Block(Block::Space(s))));
         if under {
             out.push(Piece::Block(Block::Rule));
@@ -727,8 +759,16 @@ impl Word<'_> {
         if runs.iter().all(|r| {
             matches!(r, Inline::Picture(_)) || matches!(r, Inline::Text(t) if t.trim().is_empty())
         }) {
-            let indent = Look::read(None, settings).indent;
-            let indent = indent.or_else(|| self.styles.look(style?).indent);
+            let look = Look::read(None, settings);
+            let look = look.over(style.map(|s| self.styles.look(s)).unwrap_or_default());
+            let indent = look.indent;
+            // In a cell, it is the cell that has a side.
+            let side = look.align.filter(|_| self.depth <= 3);
+            for r in &mut runs {
+                if let (Inline::Picture(p), Some(side)) = (r, side) {
+                    p.side = side;
+                }
+            }
             out.push(Piece::Pictures {
                 runs,
                 bookmarks,
@@ -804,6 +844,26 @@ impl Word<'_> {
         let from_right = direct.from_right.or(of_style.from_right);
         let from_right = from_right.unwrap_or(self.styles.from_right);
         let align = self.side(align, from_right, words);
+        let mut paragraph = paragraph;
+        if self.next_line
+            && matches!(align, None | Some(Align::Right))
+            && let Block::Paragraph(runs) = &mut paragraph
+        {
+            let (last, before) = match out.as_mut_slice() {
+                [.., before, Piece::Block(last)] => (Some(last), Some(before)),
+                [Piece::Block(last)] => (Some(last), None),
+                _ => (None, None),
+            };
+            let room = matches!(before, Some(Piece::Block(Block::Space(_))));
+            let at_side = matches!(last, Some(Block::Aligned(..)));
+            if at_side == align.is_some()
+                && let Some(words) = goes_on(last, runs, room)
+            {
+                words.push(Inline::LineBreak);
+                words.append(runs);
+                return;
+            }
+        }
         let paragraph = match align {
             Some(side) => Block::Aligned(side, vec![paragraph]),
             None => paragraph,
@@ -814,22 +874,33 @@ impl Word<'_> {
             .unwrap_or(0.0);
         // The first of a chapter has its first line where the others start.
         let follows = matches!(out.last(), Some(Piece::Block(Block::Paragraph(_))));
+        let last = match out.last() {
+            Some(Piece::Columns(_, as_it_is)) => Some(as_it_is.as_ref()),
+            last => last,
+        };
+        let after_item = matches!(last, Some(Piece::Item { .. } | Piece::More(_)));
+        let more = after_item && indent > SET_IN && !styled;
         // A cell or a note is deeper.
-        if follows && self.depth <= 3 && align.is_none() {
-            let first = direct
-                .first
-                .or_else(|| self.styles.look(style?).first)
-                .or_else(|| {
-                    self.styles
-                        .by_id
-                        .get(self.styles.normal.as_ref()?)?
-                        .look
-                        .first
-                });
-            self.starts.push(first.unwrap_or(0.0));
+        if self.depth <= 3
+            && align.is_none()
+            && let Block::Paragraph(runs) | Block::Styled { body: runs, .. } = &paragraph
+        {
+            let normal = self.styles.normal.as_ref();
+            let normal = normal.and_then(|id| Some(&self.styles.by_id.get(id)?.look));
+            let first = direct.first.or(of_style.first);
+            let place = Place {
+                left: indent,
+                right: direct.ends.or(of_style.ends).unwrap_or(0.0),
+                first: first.or(normal.and_then(|n| n.first)).unwrap_or(0.0),
+            };
+            let words = plain(runs);
+            if !more && !styled && self.indents.is_quotation(&words, &place) {
+                out.push(Piece::Quote(paragraph));
+                return;
+            }
+            self.indents.add(&words, &place, follows);
         }
-        let after_item = matches!(out.last(), Some(Piece::Item { .. } | Piece::More(_)));
-        if after_item && indent > SET_IN && !styled {
+        if more {
             out.push(Piece::More(paragraph));
         } else {
             out.push(Piece::Block(paragraph));
@@ -911,12 +982,16 @@ impl Word<'_> {
             match &piece {
                 Piece::Item { list, .. } => lists.push(list.clone()),
                 Piece::More(_) => {}
-                Piece::Pictures { set_in, .. } if !lists.is_empty() => {
+                Piece::Pictures { set_in, .. } | Piece::Table { set_in, .. }
+                    if !lists.is_empty() =>
+                {
                     let set_in = *set_in;
+                    let is_table = matches!(piece, Piece::Table { .. });
                     let mut row = vec![piece];
-                    while let Some(more) = pieces
-                        .next_if(|p| matches!(p, Piece::Pictures { .. } | Piece::Caption { .. }))
-                    {
+                    while let Some(more) = pieces.next_if(|p| {
+                        matches!(p, Piece::Pictures { .. }) && !is_table
+                            || matches!(p, Piece::Caption { .. })
+                    }) {
                         row.push(more);
                     }
                     let goes_on = matches!(
@@ -925,7 +1000,7 @@ impl Word<'_> {
                             if lists.contains(list)
                                 && (*level > 0 || number.as_ref().is_some_and(|(n, _)| *n > 1))
                     );
-                    if set_in || goes_on {
+                    if set_in || goes_on && !is_table {
                         out.extend(self.assemble(row).into_iter().map(Piece::More));
                     } else {
                         lists.clear();
@@ -941,6 +1016,7 @@ impl Word<'_> {
     }
 
     pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
+        let pieces = self.settle_columns(pieces);
         let pieces = self.in_items(pieces);
         let mut out: Vec<Block> = Vec::new();
         let mut above = captions_above(&pieces).into_iter();
@@ -969,6 +1045,7 @@ impl Word<'_> {
                     section = out.len();
                 }
                 Piece::More(b) => out.push(b),
+                Piece::Columns(_, as_it_is) => out.extend(self.assemble(vec![*as_it_is])),
                 Piece::Code(text) => {
                     let mut all = text;
                     while let Some(Piece::Code(_)) = pieces.peek() {
@@ -1000,7 +1077,9 @@ impl Word<'_> {
                     out.push(pictures(runs));
                     on_last = bookmarks;
                 }
-                Piece::Table(table, bookmarks) => {
+                Piece::Table {
+                    table, bookmarks, ..
+                } => {
                     out.push(table);
                     on_last = bookmarks;
                 }
@@ -1015,7 +1094,7 @@ impl Word<'_> {
                             || matches!(b, Block::Paragraph(runs) if only_pictures(runs))
                     };
                     let before = out.last().is_some_and(takes);
-                    let table_after = matches!(pieces.peek(), Some(Piece::Table(..)));
+                    let table_after = matches!(pieces.peek(), Some(Piece::Table { .. }));
                     let after =
                         table_after || matches!(pieces.peek(), Some(Piece::Pictures { .. }));
                     // Table captions go above, and everything else below,
@@ -1028,7 +1107,11 @@ impl Word<'_> {
                     let mut shown = Vec::new();
                     let content = if above {
                         let (content, on_it) = match pieces.next() {
-                            Some(Piece::Table(table, on_it)) => (Some(table), on_it),
+                            Some(Piece::Table {
+                                table,
+                                bookmarks: on_it,
+                                ..
+                            }) => (Some(table), on_it),
                             Some(Piece::Pictures {
                                 runs, bookmarks, ..
                             }) => (Some(pictures(runs)), bookmarks),
@@ -1181,7 +1264,7 @@ fn captions_above(pieces: &[Piece]) -> Vec<Option<bool>> {
     };
     let is_caption = |p: &Piece| matches!(p, Piece::Caption { .. });
     let in_row = |p: &Piece| {
-        let has_one = matches!(p, Piece::Table(..) | Piece::Pictures { .. });
+        let has_one = matches!(p, Piece::Table { .. } | Piece::Pictures { .. });
         has_one || is_caption(p)
     };
     let mut out = Vec::new();
@@ -1528,9 +1611,12 @@ fn space_of(node: Node) -> Option<Space> {
     }
     let before = node.prev_siblings().filter(Node::is_element);
     let lines = before.take_while(empty).count();
-    (SOME..=MANY)
-        .contains(&lines)
-        .then_some(Space::Lines(lines))
+    // Room for a name to be signed is between two short lines.
+    let mut upper = node.prev_siblings().filter(Node::is_element);
+    let upper = upper.find(|n| !empty(n));
+    let short = |n: Option<Node>| n.is_some_and(is_line);
+    let signed = lines > 2 && short(upper) && short(next);
+    (signed && lines <= MANY || (SOME..=MANY).contains(&lines)).then_some(Space::Lines(lines))
 }
 
 /// Whether `runs` start with words and a tab, as "Present:" has names after
@@ -1562,7 +1648,11 @@ mod tests {
             let pieces: Vec<Piece> = row
                 .chars()
                 .map(|c| match c {
-                    'T' => Piece::Table(Block::Rule, Vec::new()),
+                    'T' => Piece::Table {
+                        table: Block::Rule,
+                        bookmarks: Vec::new(),
+                        set_in: false,
+                    },
                     'P' => Piece::Pictures {
                         runs: Vec::new(),
                         bookmarks: Vec::new(),

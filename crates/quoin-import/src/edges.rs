@@ -26,6 +26,9 @@ const BETWEEN: &[char] = &[' ', '\u{a0}', '|', '·', '•', '-', '–', '—', '
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Edge {
     pub words: String,
+    /// All that is right before the number, such as "Page", where that is all
+    /// there is.
+    pub beside: Option<String>,
     /// Where the page number is, and whether the count of pages is with it.
     pub number: Option<(Side, bool)>,
     /// Its words were in several places, and are now one after another.
@@ -52,6 +55,7 @@ impl Edge {
     pub fn of(parts: Vec<(Side, String)>) -> Self {
         let mut out = Self::default();
         let mut all = Vec::new();
+        let (mut filled, mut before) = (0, None);
         for (side, words) in parts {
             let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
             let words = match words.split_once(HEADING) {
@@ -62,6 +66,8 @@ impl Edge {
                 }
                 None => words,
             };
+            filled += usize::from(!words.is_empty());
+            before = before.or_else(|| right_before(&words));
             let (words, number) = apart(&words);
             if let Some(count) = number {
                 out.number.get_or_insert((side, count));
@@ -72,8 +78,20 @@ impl Edge {
         }
         out.joined = all.len() > 1;
         out.words = all.join(" · ");
+        out.beside = before.filter(|_| filled == 1 && !out.heading);
         out
     }
+}
+
+/// The words that the page number ends.
+fn right_before(words: &str) -> Option<String> {
+    let (before, after) = words.split_once(PAGE)?;
+    let count = after.rsplit_once(PAGES);
+    let last = count.is_none_or(|(of, _)| of.chars().count() < 12)
+        && count.map_or(after, |(_, rest)| rest).is_empty();
+    let before = before.strip_suffix([' ', '\u{a0}'])?.trim();
+    let said = before.chars().any(char::is_alphanumeric);
+    (last && said && !before.contains(PAGES)).then(|| before.to_string())
 }
 
 /// The words without the page number, and whether that has the count of
@@ -158,6 +176,11 @@ pub fn settle(
     // Quoin prints one number. The foot of the page is where most are.
     let number = footer.number.map(|n| (false, n));
     let number = number.or_else(|| header.number.map(|n| (true, n)));
+    let beside = match number {
+        Some((true, _)) => header.beside.clone(),
+        Some((false, _)) => footer.beside.clone(),
+        None => None,
+    };
     let chapter = header.heading || others.iter().any(|e| e.heading);
     let mut out = Running {
         chapter,
@@ -170,6 +193,14 @@ pub fn settle(
         let of = if count { " of 1" } else { "" };
         out.numbers = Some(format!("\"{sign}{of}\""));
         (out.top, out.side) = (top, side);
+        if let Some(words) = beside.filter(|_| !(top && chapter)) {
+            out.beside = true;
+            *(if top {
+                &mut out.header
+            } else {
+                &mut out.footer
+            }) = words;
+        }
     }
     out
 }

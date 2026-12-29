@@ -42,6 +42,8 @@ const RULES: &[(&str, usize)] = &[
     ("morecmidrules", 0),
 ];
 
+const ACROSS: [&str; 4] = ["hline", "toprule", "midrule", "bottomrule"];
+
 impl Reader<'_> {
     /// Reads the table environment that has just begun.
     pub(super) fn table(&mut self, name: &str, whole: &str) -> Option<Table> {
@@ -55,6 +57,7 @@ impl Reader<'_> {
         if !self.body {
             return None;
         }
+        let bars = spec.contains('|');
         let spec = columns(&spec);
         let align: Vec<Align> = spec.iter().map(|(align, _)| *align).collect();
         let mut table = Table::default();
@@ -66,11 +69,16 @@ impl Reader<'_> {
         // has only such lines.
         let mut under = Vec::new();
         let mut only = true;
+        // Before which rows a line goes all the way across.
+        let mut across = Vec::new();
         let stripes = self.stripes.clone();
         for text in split(&inside, true) {
             let (text, rules, some, behind) = without_rules(&text);
             only &= rules.iter().all(|r| matches!(*r, "cline" | "cmidrule"));
             under.extend(some);
+            if rules.iter().any(|r| ACROSS.contains(r)) {
+                across.push(rows.len());
+            }
             for rule in rules {
                 match rule {
                     // A long table may give its first heading and those
@@ -78,6 +86,7 @@ impl Reader<'_> {
                     "endfirsthead" => {
                         rows.clear();
                         heights.clear();
+                        across.clear();
                     }
                     "endhead" => heads = rows.len(),
                     "midrule" if heads == 0 => heads = rows.len(),
@@ -112,7 +121,13 @@ impl Reader<'_> {
             .iter()
             .enumerate()
             .any(|(i, r)| r.iter().any(|c| i + c.rows > heads));
-        if heads >= rows.len() || reaches {
+        // A place to write in is no heading. The one in the corner has none.
+        let mut places = rows.iter().take(heads).flat_map(|r| r.iter().skip(1));
+        let to_fill_in = places.any(|c| {
+            let empty = |b: &Block| matches!(b, Block::Space(_));
+            c.blocks.iter().all(empty)
+        });
+        if heads >= rows.len() || reaches || to_fill_in {
             heads = 0;
         }
         if rows.is_empty() {
@@ -135,6 +150,16 @@ impl Reader<'_> {
         // Lines to write on, each after what goes there.
         if only && !under.is_empty() && under.iter().all(|n| n.is_some_and(|n| n % 2 == 0)) {
             table.lines = Lines::Signing;
+        } else if !bars && under.is_empty() {
+            across.dedup();
+            let count = rows.len() + body.len();
+            table.lines = match &across[..] {
+                [] => Lines::None,
+                [1] if count > 1 => Lines::Top,
+                all if count > 2 && all.len() == count + 1 => Lines::Across,
+                // Three, as in most papers, go by the look of the document.
+                _ => Lines::Document,
+            };
         }
         table.header = rows;
         table.rows = body;

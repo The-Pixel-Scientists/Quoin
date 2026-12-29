@@ -82,6 +82,36 @@ fn words_carry_the_number_that_shares_their_edge() {
 }
 
 #[test]
+fn words_may_be_right_before_the_number() {
+    let source = "#set page(numbering: \"1\")\n\nHello.\n";
+    let vale = set(source, |r| {
+        number(r, "1", true, Side::Right);
+        r.header = "Vale".into();
+        r.beside = true;
+    });
+    assert!(
+        vale.contains("header: align(right, [Vale #context counter(page).display()]))"),
+        "{vale}"
+    );
+    for side in [Side::Left, Side::Center, Side::Right] {
+        for bare_first in [false, true] {
+            let page = set(source, |r| {
+                number(r, "1 of 1", false, side);
+                r.footer = "Page".into();
+                (r.beside, r.bare_first) = (true, bare_first);
+            });
+            // Apart again, as they are without it.
+            let apart = set(&page, |r| r.beside = false);
+            let never = set(source, |r| {
+                number(r, "1 of 1", false, side);
+                (r.footer, r.bare_first) = ("Page".into(), bare_first);
+            });
+            assert_eq!(apart, never);
+        }
+    }
+}
+
+#[test]
 fn a_footer_written_by_hand_is_left_alone() {
     let source = "#set page(footer: context [_Mine_ #counter(page).display()])\n\nHello.\n";
     let doc = open(source);

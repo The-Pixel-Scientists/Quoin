@@ -271,6 +271,10 @@ fn of_settings(running: &Running) -> Places {
             Side::Center => 1,
             Side::Right => 2,
         };
+        if let Some(number) = number.filter(|_| running.beside && !words.is_empty()) {
+            out[n][side].push(format!("{} {number}", escape(words)));
+            continue;
+        }
         if let Some(number) = number {
             out[n][side].push(number.clone());
         }

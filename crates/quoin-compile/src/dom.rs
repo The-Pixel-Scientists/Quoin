@@ -84,6 +84,17 @@ pub(crate) fn has_blocks(el: &HtmlElement) -> bool {
         .any(|c| matches!(c, HtmlNode::Element(e) if is_block(e)))
 }
 
+/// Whether the last thing in `el` is a paragraph, or words that are in none.
+pub(crate) fn ends_in_words(el: &HtmlElement) -> bool {
+    let last = el.children.iter().rev().find_map(|c| match c {
+        HtmlNode::Text(text, _) => (!text.trim().is_empty()).then_some(true),
+        HtmlNode::Element(e) if tag(e) == "p" => Some(ends_in_words(e)),
+        HtmlNode::Element(e) => Some(!is_block(e) && !["img", "svg"].contains(&&*tag(e))),
+        _ => None,
+    });
+    last.unwrap_or(false)
+}
+
 /// Whether something in `el` has the tag `name`.
 pub(crate) fn contains(el: &HtmlElement, name: &str) -> bool {
     el.children.iter().any(|c| match c {

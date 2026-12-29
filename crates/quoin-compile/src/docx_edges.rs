@@ -174,14 +174,9 @@ fn words(running: &Running, width: usize, counted: bool) -> [Option<String>; 2] 
             }
             (true, None) => return None,
             (false, None) => ("", run(words)),
-            (true, Some(number)) => {
-                let align = match running.side {
-                    // Not where every language starts.
-                    Side::Left => "<w:jc w:val=\"left\"/>",
-                    Side::Center => "<w:jc w:val=\"center\"/>",
-                    Side::Right => "<w:jc w:val=\"right\"/>",
-                };
-                (align, number.to_string())
+            (true, Some(number)) => (jc(running.side), number.to_string()),
+            (false, Some(number)) if running.beside => {
+                (jc(running.side), run(&format!("{words} ")) + number)
             }
             // The styles have a tab stop in the middle and one at the end.
             (false, Some(number)) => (
@@ -205,6 +200,16 @@ fn words(running: &Running, width: usize, counted: bool) -> [Option<String>; 2] 
             "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{tabs}{align}</w:pPr>{inside}</w:p>"
         ))
     })
+}
+
+/// What puts a paragraph at a side.
+fn jc(side: Side) -> &'static str {
+    match side {
+        // Not where every language starts.
+        Side::Left => "<w:jc w:val=\"left\"/>",
+        Side::Center => "<w:jc w:val=\"center\"/>",
+        Side::Right => "<w:jc w:val=\"right\"/>",
+    }
 }
 
 /// The field for the first main heading on a page, or the last one before it.

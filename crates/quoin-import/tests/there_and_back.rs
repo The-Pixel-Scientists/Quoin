@@ -105,6 +105,21 @@ fn words_on_their_side_and_the_colours_of_cells_stay() {
 }
 
 #[test]
+fn pictures_stay_at_their_sides() {
+    // #545.
+    let text = "#align(center, image(\"a.svg\", alt: \"A\"))\n\n#align(right, image(\"a.svg\", alt: \"A\"))\n\n#image(\"a.svg\", alt: \"A\")";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let back = words(&by_way_of(&format, text));
+        let starts: Vec<_> = back.lines().filter(|l| !l.is_empty()).collect();
+        let sides = ["#align(center, image(", "#align(right, image(", "#image("];
+        assert_eq!(starts.len(), 3, "{back}");
+        for (line, side) in starts.iter().zip(sides) {
+            assert!(line.starts_with(side), "{format:?} {line}");
+        }
+    }
+}
+
+#[test]
 fn pictures_stay_in_their_steps() {
     // #420.
     let text = "+ Open\n\n  #image(\"a.svg\", alt: \"A\", width: 4cm)\n+ Choose\n\n  Then wait\n\n  - Early\n\n    #image(\"a.svg\", alt: \"A\", width: 2cm)\n  - Late\n+ Pay\n\n  #figure(\n    image(\"a.svg\", alt: \"A\", width: 4cm),\n    caption: [Paid],\n  )";
@@ -422,6 +437,29 @@ fn latex_keeps_the_paper_and_what_runs_along_the_pages() {
         let set = main.lines().find(|l| l.starts_with("#set page"));
         assert_eq!(set, Some(format!("#set page({page})").as_str()));
         assert!(main.contains("size: 12pt"), "{main}");
+    }
+}
+
+#[test]
+fn words_stay_right_before_the_number() {
+    for (at, edge) in [
+        ("top + right", "header: align(right, [Vale "),
+        ("center", "footer: align(center, [Page "),
+        ("left", "footer: align(left, [Trust \\& Co – page "),
+    ] {
+        let align = match at {
+            "center" => String::new(),
+            _ => format!(", number-align: {at}"),
+        };
+        let page = format!(
+            "numbering: \"1 of 1\"{align}, {edge}#context counter(page).display(both: true)]))"
+        );
+        let text = format!("#set page(paper: \"a4\", {page}\n\n= Tides\n\nIt is known.\n");
+        for format in [ExportFormat::Docx, ExportFormat::Latex] {
+            let main = by_way_of(&format, &text).main;
+            let page = page.replace("\\&", "&");
+            assert!(main.contains(&page), "{page}\n{main}");
+        }
     }
 }
 
@@ -862,5 +900,15 @@ fn double_lines_stay_double() {
     for format in [ExportFormat::Docx, ExportFormat::Latex] {
         let main = by_way_of(&format, source).main;
         assert!(main.contains("leading: 1.7em, spacing: 2.25em"), "{main}");
+    }
+}
+
+/// Issue #546.
+#[test]
+fn a_table_in_an_item_of_a_list_stays_in_it() {
+    let text = "+ Pick one:\n\n  #table(\n    columns: (1.5fr, 1fr),\n    stroke: none,\n    \
+                [Train], [Bus],\n  )\n+ Tell us.\n\nAfter.";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert_eq!(words(&by_way_of(&format, text)), text, "{format:?}");
     }
 }

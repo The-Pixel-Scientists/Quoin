@@ -990,7 +990,7 @@ mod export {
     /// further in (#374).
     #[test]
     fn first_lines_start_further_in_everywhere() {
-        let text = "#set par(first-line-indent: 1.5em, spacing: 0.65em)\n\n= One\n\nAlpha.\n\nBeta.\n\n- Item\n\nGamma.\n\nDelta.\n\n#align(center)[Middle.]\n\n#line(length: 100%)\n\nEpsilon.\n\n#table(columns: 1, [Cell])\n";
+        let text = "#set par(first-line-indent: 1.5em, spacing: 0.65em)\n\n= One\n\nAlpha.\n\nBeta.\n\n- Item\n\nGamma.\n\nDelta.\n\n#align(center)[Middle.]\n\nMore.\n\n#line(length: 100%)\n\nEpsilon.\n\n#table(columns: 1, [Cell])\n";
         let folder = Folder::new("first-lines", &[("main.typ", text)]);
         let mut compiler = open(&folder);
         let mut file = |format| compiler.export(&format).unwrap().remove(0);
@@ -1010,6 +1010,7 @@ mod export {
             ("Beta.", true),
             ("Gamma.", false),
             ("Delta.", true),
+            ("More.", true),
             ("Epsilon.", false),
         ] {
             let p = of(words);
@@ -1023,6 +1024,16 @@ mod export {
         let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
         assert!(tex.contains("\\setlength{\\parindent}{1.5em}"), "{tex}");
         assert!(!tex.contains("parskip"), "{tex}");
+        for (words, flush) in [
+            ("Alpha.", false),
+            ("Beta.", false),
+            ("Gamma.", true),
+            ("More.", false),
+            ("Epsilon.", true),
+        ] {
+            let has = tex.contains(&format!("\\noindent {words}"));
+            assert_eq!(has, flush, "{words}: {tex}");
+        }
         let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
         assert!(web.contains("p + p { text-indent: 1.5em; }"), "{web}");
 
@@ -1034,6 +1045,36 @@ mod export {
         assert!(!word.contains("BodyText"), "{word}");
         let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
         assert!(tex.contains("\\usepackage{parskip}"), "{tex}");
+    }
+
+    /// (#544)
+    #[test]
+    fn a_table_to_fill_in_has_all_its_lines_in_latex() {
+        let tex = |table: &str| {
+            let folder = Folder::new("fill-in", &[("main.typ", table)]);
+            let mut compiler = open(&folder);
+            docx_part(
+                &compiler.export(&ExportFormat::Latex).unwrap().remove(0),
+                "main.tex",
+            )
+        };
+        let sheet =
+            tex("#table(columns: (1fr, 1fr), [State], [Drawing], [Solid], [], [Gas], [#v(2cm)])\n");
+        assert!(sheet.contains("{|X|X|}"), "{sheet}");
+        assert_eq!(sheet.matches("\\hline").count(), 4, "{sheet}");
+        let full = tex("#table(columns: (1fr, 1fr), [State], [Tide], [Solid], [Low], [Gas], [])\n");
+        assert!(full.contains("{XX}"), "{full}");
+        // Large letters keep clear of the edge of their colour.
+        let large =
+            tex("#table(columns: 1, table.cell(fill: rgb(\"#1f3864\"))[#text(size: 2em)[Gull]])\n");
+        assert!(large.contains("{1F3864}\\rule{0pt}{1.8em}"), "{large}");
+        // A cell over two columns is as wide as they are, which three times the
+        // room at a side of a cell makes up for here.
+        let wide = tex(
+            "#table(columns: (1fr, 3fr, 2fr), [a], [b], [c], [d], table.cell(colspan: 2)[e])\n",
+        );
+        let cell = "p{\\dimexpr\\linewidth*833/1000-3.00\\tabcolsep\\relax}";
+        assert!(wide.contains(cell), "{wide}");
     }
 
     #[test]

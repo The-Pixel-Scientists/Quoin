@@ -875,6 +875,7 @@ impl<'a> Reader<'a> {
                 path,
                 alt: alt.to_string(),
                 width: None,
+                side: Align::Auto,
             }),
             None => {
                 self.notes.add(Kind::PictureUnreadable, name);
