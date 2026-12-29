@@ -3,7 +3,7 @@
 // The Certificate template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, gutter, held, in-a-row, lay-out, pour, prompt, put, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -29,6 +29,20 @@
       put(slots, "body")
       for name in ("signed", "date") { part(name) }
     }),
+    word: {
+      v(1.5cm)
+      align(center, {
+        title(put(slots, "title"))
+        part("opening")
+        large("name")
+        put(slots, "body")
+        v(1.5cm)
+        // Each has a line over it to write on.
+        let line = 0.6pt + colour(look, "text")
+        let ends = ("signed", "date").filter(name => shows(slots, name)).map(name => (top: line, body: part(name)))
+        if ends.len() > 1 { in-a-row((7, 9, 7), ends.first(), [], ends.last()) } else if ends.len() > 0 { in-a-row((8, 7, 8), [], ends.first(), []) }
+      })
+    },
     pages: {
       let inside = calc.min(..("top", "bottom", "left", "right").map(side => look.page.at(side))) * 1mm
       let edge(share, stroke) = place(center + horizon, rect(width: 100% - inside * share, height: 100% - inside * share, stroke: stroke))

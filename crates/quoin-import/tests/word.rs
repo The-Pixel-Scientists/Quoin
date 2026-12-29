@@ -50,10 +50,22 @@ const RELATIONS: &str = r#"
 <Relationship Id="ce" Type="x/commentsExtended" Target="commentsExtended.xml"/>
 <Relationship Id="web" Type="x/hyperlink" Target="https://example.org/a" TargetMode="External"/>
 <Relationship Id="pic" Type="x/image" Target="media/quay.png"/>
+<Relationship Id="chart" Type="x/chart" Target="charts/chart1.xml"/>
+<Relationship Id="smart" Type="x/diagramData" Target="diagrams/data1.xml"/>
 <Relationship Id="emf" Type="x/image" Target="media/old.emf"/>
 <Relationship Id="foot" Type="x/footer" Target="footer1.xml"/>
 <Relationship Id="head" Type="x/header" Target="header1.xml"/>
 "#;
+
+/// As Word writes one, with less of its look.
+const CHART: &str = r#"<c:chartSpace xmlns:c="x" xmlns:a="y"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Visits</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/>
+<c:ser><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>2025</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Hillside, old</c:v></c:pt><c:pt idx="1"><c:v>Quay</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>General</c:formatCode><c:pt idx="0"><c:v>4.4000000000000004</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>
+<c:ser><c:val><c:numRef><c:numCache><c:pt idx="1"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart>
+<c:catAx><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Branch</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx><c:valAx><c:axPos val="l"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
+
+/// Two points, one with another under it, and what Word lays them out with.
+const SMART_ART: &str = r#"<d:dataModel xmlns:d="x" xmlns:a="y"><d:ptLst><d:pt modelId="0" type="doc"/><d:pt modelId="1"><d:t><a:p><a:r><a:t>Ask</a:t></a:r></a:p></d:t></d:pt><d:pt modelId="2"><d:t><a:p><a:r><a:t>Count</a:t></a:r></a:p></d:t></d:pt><d:pt modelId="3"><d:t><a:p><a:r><a:t>Twice</a:t></a:r></a:p></d:t></d:pt><d:pt modelId="4" type="pres"/></d:ptLst>
+<d:cxnLst><d:cxn modelId="5" srcId="0" destId="2" srcOrd="1"/><d:cxn modelId="6" srcId="0" destId="1" srcOrd="0"/><d:cxn modelId="7" srcId="2" destId="3" srcOrd="0"/><d:cxn modelId="8" type="presOf" srcId="1" destId="4" srcOrd="0"/></d:cxnLst></d:dataModel>"#;
 
 /// One dark dot.
 const PNG: &[u8] = &[
@@ -110,6 +122,8 @@ fn commented(body: &str, comments: &str, answers: &str) -> Vec<u8> {
             part("commentsEx", answers).as_bytes(),
         ),
         ("word/media/quay.png", PNG),
+        ("word/charts/chart1.xml", CHART.as_bytes()),
+        ("word/diagrams/data1.xml", SMART_ART.as_bytes()),
         ("word/media/old.emf", b"\x01\0\0\0 not really"),
         (
             "word/footer1.xml",
@@ -2324,6 +2338,10 @@ fn sections_that_count_their_pages_from_the_start_again() {
     assert!(main.contains("numbering: \"i\""), "{main}");
     let words = "One.\n\n#pagebreak()\n#set page(numbering: \"1\")\n#counter(page).update(1)\n#pagebreak(weak: true)\n\nTwo.\n\n#pagebreak(to: \"odd\")\n\nThree.\n";
     assert!(main.ends_with(words), "{main}");
+    // The cover is page 0, so the page after it is page 1 (issue #554).
+    let main = read([r#"<w:pgNumType w:start="0"/>"#, "", ""], number);
+    let words = "One.\n\n#pagebreak()\n#counter(page).update(1)\n#pagebreak(weak: true)\n\nTwo.\n\n#pagebreak()\n\nThree.\n";
+    assert!(main.ends_with(words), "{main}");
     // No page has a number.
     let main = read([front, start, ""], "");
     let words = "One.\n\n#pagebreak()\n\nTwo.\n\n#pagebreak()\n\nThree.\n";
@@ -3022,4 +3040,119 @@ fn lines_in_the_middle_with_one_colour_behind_them_are_in_one_box() {
     let slip = p("", &t("Name: ……………… Class: ............"));
     let line = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
     assert_eq!(body(&slip).0, format!("Name: {line} Class: {line}"));
+}
+
+/// Issue #553.
+#[test]
+fn a_picture_in_the_middle_of_a_cell_stays_there() {
+    let middle =
+        |inner: &str| format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{inner}</w:p>"#);
+    let picture = picture("pic", "The quay");
+    let cell = |words: &str| format!("<w:tc>{}{}</w:tc>", middle(&picture), middle(&t(words)));
+    let row = format!("<w:tr>{}{}</w:tr>", cell("Mug"), cell("Clock"));
+    let text = body(&format!("<w:tbl><w:tblPr/>{row}</w:tbl>")).0;
+    assert!(text.contains("  align: (center, center),\n"), "{text}");
+    assert!(!text.contains("#align("), "{text}");
+}
+
+/// Issue #553.
+#[test]
+fn two_empty_lines_after_the_end_of_a_letter_are_room_to_sign() {
+    let letter =
+        |close: &str| body(&(p("", &t(close)) + &"<w:p/>".repeat(2) + &p("", &t("J. Marsh")))).0;
+    let signed = "Yours sincerely,\n\n#v(3em)\n\nJ. Marsh";
+    assert_eq!(letter("Yours sincerely,"), signed);
+    assert_eq!(letter("The end"), "The end\n\nJ. Marsh");
+}
+
+/// Issue #553.
+#[test]
+fn words_under_the_picture_of_a_step_are_in_it_too() {
+    let set_in = r#"<w:pPr><w:ind w:left="720"/></w:pPr>"#;
+    let shown = format!("<w:p>{set_in}{}</w:p>", picture("pic", "The quay"));
+    let under = format!("<w:p>{set_in}{}</w:p>", t("Seen from the pier"));
+    let steps = item(1, 0, "Open") + &shown + &under + &item(1, 0, "Pay");
+    let text = body(&steps).0;
+    assert!(
+        text.ends_with("width: 5cm)\n\n  Seen from the pier\n+ Pay"),
+        "{text}"
+    );
+}
+
+/// Issue #554.
+#[test]
+fn a_chart_is_one_of_quoins_own_and_smart_art_a_list() {
+    let drawn = |inside: &str| {
+        let about = r#"<wp:docPr id="1" name="Chart 2"/>"#;
+        format!(
+            "<w:r><w:drawing><wp:inline>{about}<a:graphic>{inside}</a:graphic></wp:inline></w:drawing></w:r>"
+        )
+    };
+    let (chart, smart) = (
+        drawn(r#"<c:chart xmlns:c="x" r:id="chart"/>"#),
+        drawn(r#"<d:relIds xmlns:d="x" r:dm="smart"/>"#),
+    );
+    let caption = p(
+        "Caption",
+        &(t("Figure ") + &field("SEQ Figure", &t("1")) + &t(": By branch")),
+    );
+    let all = p("", &(t("Before.") + &chart + &t("After."))) + &p("", &chart) + &caption;
+    let all = all + &p("", &smart);
+    let imported = read(&document(&all)).unwrap();
+    let call = |file: &str| {
+        format!(
+            "  data-chart(\"/data/{file}.csv\", kind: \"column\", x: \"Branch\", y: (\"2025\", \"Series 2\"), x-title: \"Branch\"),"
+        )
+    };
+    let title = "#align(center)[*Visits*]";
+    let alt = "  alt: \"Column chart: Visits\",\n)";
+    let expected = format!(
+        "Before.\n\n{title}\n\n#figure(\n{}\n  numbering: none,\n{alt}\n\nAfter.\n\n{title}\n\n#figure(\n{}\n  caption: [By branch],\n{alt}\n\n- Ask\n- Count\n  - Twice\n",
+        call("chart1"),
+        call("chart1-2")
+    );
+    assert!(imported.main.ends_with(&expected), "{}", imported.main);
+    let file = |name: &str| {
+        let found = imported.files.iter().find(|(path, _)| path == name);
+        String::from_utf8(found.unwrap().1.clone()).unwrap()
+    };
+    assert_eq!(
+        file("data/chart1.csv"),
+        "Branch,2025,Series 2\n\"Hillside, old\",4.4,\nQuay,3,5\n"
+    );
+    assert!(file("quoin-data.typ").contains("#let data-chart("));
+    assert_eq!(imported.notes.len(), 2, "{:?}", imported.notes);
+}
+
+/// Issue #554.
+#[test]
+fn the_heading_over_a_table_of_contents_is_its_title() {
+    let list = p("TOC1", &field("TOC \\o", &t("One 1")));
+    let over = |style: &str, words: &str| {
+        let text = body(&(p(style, &t(words)) + &list + &p("H1", &t("One")))).0;
+        text.split("\n\n").take(2).collect::<Vec<_>>().join("|")
+    };
+    assert_eq!(over("H1", "Contents"), "#outline()|= One");
+    assert_eq!(
+        over("", "Table of contents"),
+        "#outline(title: [Table of contents])|= One"
+    );
+    assert_eq!(over("H1", "Report"), "= Report|#outline()");
+}
+
+/// Issue #554.
+#[test]
+fn captions_of_tables_stay_above_them() {
+    let caption = p(
+        "Caption",
+        &(t("Table ") + &field("SEQ Table", &t("1")) + &t(": Tides")),
+    );
+    let table = format!(
+        "<w:tbl><w:tblPr/><w:tr>{0}{0}</w:tr></w:tbl>",
+        format!("<w:tc>{}</w:tc>", p("", &t("1.2")))
+    );
+    let rule = quoin_source::CAPTIONS_ABOVE;
+    let main = |body: String| read(&document(&body)).unwrap().main;
+    assert!(main(caption.clone() + &table).contains(rule));
+    assert!(!main(table + &caption).contains(rule));
 }

@@ -104,7 +104,7 @@ pub fn read(
         }
     }
     if front.contents {
-        first.push(Block::Outline(None));
+        first.push(Block::contents());
     }
     let mut works = std::mem::take(&mut reader.works);
     let missing = std::mem::take(&mut reader.missing);
@@ -876,6 +876,7 @@ impl<'a> Reader<'a> {
                 alt: alt.to_string(),
                 width: None,
                 side: Align::Auto,
+                chart: None,
             }),
             None => {
                 self.notes.add(Kind::PictureUnreadable, name);

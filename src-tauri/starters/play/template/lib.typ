@@ -4,7 +4,7 @@
 // grid are in look.toml; the slots are listed in typst.toml, with the styles
 // below and which of them comes after which.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, new-pages, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -35,6 +35,23 @@
         put(slots, "people")
       }
       pagebreak()
+      put(slots, "body")
+    },
+    word: {
+      show heading: it => align(center, it)
+      v(7cm)
+      align(center, {
+        title(put(slots, "title"))
+        part("author")
+      })
+      v(9cm)
+      part("contact")
+      if shows(slots, "people") {
+        pagebreak()
+        put(slots, "people")
+      }
+      // The pages count from the first act.
+      new-pages(if look.page.numbers { "1" } else { "" })
       put(slots, "body")
     },
     pages: {

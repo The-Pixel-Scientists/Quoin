@@ -806,6 +806,7 @@ describe('the visual editor (issue #12)', () => {
     'heading font': 'Change the font of the headings…',
     'reading level': 'How many words…',
     autocorrect: 'Put words right as you type…',
+    'table caption above': 'Put the captions of tables above them…',
     'line under heading': 'Draw a line under each main heading…',
     'date on the right': 'Put the rest of the line at the right',
     poem: 'Start a new line in the same paragraph',

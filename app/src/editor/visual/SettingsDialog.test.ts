@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', headingFill: '', ruled: '', bullet: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', beside: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', headingFill: '', ruled: '', captionsAbove: '', bullet: '', leading: '', indent: '', justify: '', hyphenate: '', fill: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', behind: '', behindFirst: '', bareFirst: '', chapter: '', beside: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -114,6 +114,12 @@ describe('document settings as a form (#124)', () => {
     const line = (value: string | null) => [{ op: 'setDocSetting', rule: 'heading', name: 'line under', value }];
     expect(settingEdits(was, { ...was, ruled: 'true' })).toEqual(line('true'));
     expect(settingEdits({ ...was, ruled: 'true' }, was)).toEqual(line(null));
+  });
+
+  it('puts the captions of tables above them (#554)', () => {
+    const above = (value: string | null) => [{ op: 'setDocSetting', rule: 'table', name: 'captions above', value }];
+    expect(settingEdits(was, { ...was, captionsAbove: 'true' })).toEqual(above('true'));
+    expect(settingEdits({ ...was, captionsAbove: 'true' }, was)).toEqual(above(null));
   });
 
   it('puts the main heading in the header (#445)', () => {

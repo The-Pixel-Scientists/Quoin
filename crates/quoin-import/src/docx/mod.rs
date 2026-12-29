@@ -10,6 +10,7 @@
 
 mod behind;
 mod blocks;
+mod charts;
 mod cite;
 mod clauses;
 mod columns;
@@ -153,6 +154,8 @@ fn read_with(
         centred_title: false,
         heading_sides: BTreeMap::new(),
         ruled: None,
+        captions_above: None,
+        after_cover: None,
         title_across: false,
         works,
         signs,
@@ -211,6 +214,7 @@ fn read_with(
         apart: apart(&word.apart),
         language,
         index: word.index.is_some(),
+        charts: word.pictures.has_numbers(),
         ..Default::default()
     };
     if let Some(core) = word.package.part("docProps/core.xml")
@@ -431,6 +435,10 @@ struct Word<'a> {
     heading_sides: BTreeMap<u8, Option<Align>>,
     /// Whether each main heading has a line under it, where all of them do.
     ruled: Option<bool>,
+    /// Whether the captions of tables are above them, where all are.
+    captions_above: Option<bool>,
+    /// The number of the page after the cover, which Word counts from none.
+    after_cover: Option<usize>,
     /// The title is in a section with one column, over those of the rest.
     title_across: bool,
     /// The document is in a language that runs from the right.
@@ -634,6 +642,9 @@ impl Word<'_> {
     /// they do.
     fn starts_again(&mut self, sections: &[Node]) -> bool {
         let mut look = sections.first().map_or("1", |s| figures(*s));
+        let starts = sections.first().and_then(|s| child(*s, "pgNumType"));
+        let starts = starts.and_then(|n| attr(n, "start")?.parse().ok());
+        self.after_cover = starts.filter(|n: &usize| *n == 0).map(|n| n + 1);
         let mut same = true;
         let mut side = self.sections.first().is_some_and(|s| s.side);
         for (section, node) in self.sections.iter_mut().zip(sections).skip(1) {
@@ -905,6 +916,14 @@ impl Word<'_> {
         let sides = std::mem::take(&mut self.heading_sides).into_iter();
         doc.heading_sides = sides.filter_map(|(level, a)| Some((level, a?))).collect();
         doc.ruled = self.ruled == Some(true);
+        doc.captions_above = self.captions_above == Some(true);
+        if let Some(from) = self.after_cover {
+            let breaks = |b: &&mut Block| matches!(b, Block::PageBreak | Block::NewPage(..));
+            if let Some(first @ Block::PageBreak) = doc.blocks.iter_mut().find(breaks) {
+                let count = Restart { from, look: None };
+                *first = Block::NewPage(NextPage::Any, Some(count));
+            }
+        }
         doc.page.title_across = self.title_across;
         title_by_its_words(doc);
         // Only the first title is one.

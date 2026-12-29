@@ -313,6 +313,20 @@ fn a_mark_is_on_a_bare_first_page_too() {
     }
 }
 
+/// Issue #554.
+#[test]
+fn captions_above_the_tables_stay_there() {
+    let rule = quoin_source::CAPTIONS_ABOVE;
+    let table =
+        "#figure(\n  table(\n    columns: 2,\n    [Port], [Tide],\n  ),\n  caption: [Tides],\n)";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, &format!("{rule}\n{table}\n")).main;
+        assert!(main.contains(rule), "{main}");
+        let main = by_way_of(&format, &format!("{table}\n")).main;
+        assert!(!main.contains(rule), "{main}");
+    }
+}
+
 #[test]
 fn a_line_under_the_main_headings_stays() {
     let rule = quoin_source::HEADING_LINES;

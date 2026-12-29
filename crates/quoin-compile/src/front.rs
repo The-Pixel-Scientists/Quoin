@@ -21,6 +21,7 @@ use crate::laid_out;
 use crate::look::{self, Look};
 use crate::own_styles;
 use crate::panels::{self, Panel};
+use crate::rows;
 
 const SLOT: &str = "data-slot";
 const LAST: &str = "data-ends";
@@ -196,15 +197,28 @@ fn back_in_side(body: &mut HtmlElement, mut side: HtmlElement, how: As) {
 
 fn settle_in(body: &mut HtmlElement, world: &dyn World, slots: &[Slot], looks: &Looks, how: As) {
     let mut pieces: Vec<(usize, Option<&Slot>)> = Vec::new();
+    let mut held = Vec::new();
     for (n, child) in body.children.iter().enumerate() {
         let HtmlNode::Element(e) = child else {
             continue;
         };
+        // Words that the template itself has in the middle, or next to
+        // others, are from more than one.
+        if how == As::Boxes && holds_slots(e, world, slots) {
+            pieces.push((n, None));
+            held.push(n);
+            continue;
+        }
         let from = first_place(e, world).and_then(|at| {
             let holds = |s: &&Slot| s.marker.is_some() && s.content.contains(&at);
             slots.iter().find(holds)
         });
         pieces.push((n, from));
+    }
+    for n in held {
+        if let HtmlNode::Element(e) = &mut body.children.make_mut()[n] {
+            style_within(e, world, slots, looks);
+        }
     }
     // A heading of the template's own goes with what is under it.
     for n in (1..pieces.len()).rev() {
@@ -227,14 +241,8 @@ fn settle_in(body: &mut HtmlElement, world: &dyn World, slots: &[Slot], looks: &
         .collect();
     let children = body.children.make_mut();
     for (n, name) in &names {
-        if let HtmlNode::Element(e) = &mut children[*n]
-            && matches!(tag(e).as_str(), "p" | "div")
-            && let Some(style) = looks.style(name)
-        {
-            match how {
-                As::Panels => own_styles::dress(e, style, looks.points),
-                _ => *e = own_styles::named(e, style),
-            }
+        if let HtmlNode::Element(e) = &mut children[*n] {
+            in_style(e, name, looks, how);
         }
     }
     if how != As::Panels {
@@ -242,6 +250,54 @@ fn settle_in(body: &mut HtmlElement, world: &dyn World, slots: &[Slot], looks: &
     }
     if !looks.panels.is_empty() {
         stand(body, &names, looks, how);
+    }
+}
+
+/// Gives `e`, which the slot `name` holds, the template's style for that.
+fn in_style(e: &mut HtmlElement, name: &str, looks: &Looks, how: As) {
+    if matches!(tag(e).as_str(), "p" | "div")
+        && let Some(style) = looks.style(name)
+    {
+        match how {
+            As::Panels => own_styles::dress(e, style, looks.points),
+            _ => *e = own_styles::named(e, style),
+        }
+    }
+}
+
+/// The slot that the first words in `e` come from.
+fn slot_of<'a>(e: &HtmlElement, world: &dyn World, slots: &'a [Slot]) -> Option<&'a Slot> {
+    let at = first_place(e, world)?;
+    let holds = |s: &&Slot| s.marker.is_some() && s.content.contains(&at);
+    slots.iter().find(holds)
+}
+
+/// Whether `e` is a row of the template's parts, or a block that it has at
+/// one side with whole parts of it inside.
+fn holds_slots(e: &HtmlElement, world: &dyn World, slots: &[Slot]) -> bool {
+    let is_main = |e: &HtmlElement| slot_of(e, world, slots).is_some_and(|s| s.main);
+    rows::is(e)
+        || laid_out::side(e).is_some()
+            && !is_main(e)
+            // One in the document's own words is in the source as they are.
+            && e.span.id() != Some(world.main())
+}
+
+/// Gives the parts of slots in `e` the template's styles.
+fn style_within(e: &mut HtmlElement, world: &dyn World, slots: &[Slot], looks: &Looks) {
+    for child in e.children.make_mut() {
+        let HtmlNode::Element(child) = child else {
+            continue;
+        };
+        let holds = |c: &HtmlNode| match c {
+            HtmlNode::Element(e) => tag(e) == "p" || tag(e) == "div" || is_heading(e),
+            _ => false,
+        };
+        if tag(child) == "div" && child.children.iter().any(holds) {
+            style_within(child, world, slots, looks);
+        } else if let Some(slot) = slot_of(child, world, slots).filter(|s| !s.main) {
+            in_style(child, &slot.name, looks, As::Boxes);
+        }
     }
 }
 

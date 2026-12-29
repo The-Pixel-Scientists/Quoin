@@ -14,7 +14,7 @@ use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 mod beside;
 mod blanks;
 mod by_hand;
-pub use by_hand::{ByHand, Meant};
+pub use by_hand::{ByHand, CONTENTS, Meant};
 mod captions;
 mod cases;
 mod cell_lists;
@@ -112,7 +112,9 @@ pub use papers::{MOST_PAPERS, Papers, papers_markup};
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Behind, Frame, Running, Side};
-pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, HEADING_LINES, LONG_TABLES, quote};
+pub use settings::{
+    CAPTIONS_ABOVE, CHAPTERS, CHAPTERS_RIGHT, DocSettings, HEADING_LINES, LONG_TABLES, quote,
+};
 pub use styles::{Style, Styles};
 mod table;
 pub use table::{

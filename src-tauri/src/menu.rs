@@ -109,8 +109,8 @@ pub struct OpenPath {
     pub path: PathBuf,
 }
 
-/// File types the Open dialog offers, as (name, extensions).
-pub const OPEN_FILTERS: &[(&str, &[&str])] = &[("Quoin and Typst documents", &["typ", "quoin"])];
+/// The documents that Quoin opens as they are.
+const OWN: &[&str] = &["typ", "quoin"];
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item =
@@ -399,11 +399,12 @@ pub async fn pick_document<R: Runtime>(window: &WebviewWindow<R>) -> Option<Path
         Pick::File,
         Start::BesideLast,
         "Open document",
-        |mut dialog| {
-            for (name, extensions) in OPEN_FILTERS {
-                dialog = dialog.add_filter(*name, extensions);
-            }
+        |dialog| {
+            // The interface asks to import those from elsewhere (issue #554).
+            let all = [OWN, quoin_import::EXTENSIONS].concat();
             dialog
+                .add_filter("Documents", &all)
+                .add_filter("Quoin and Typst documents", OWN)
         },
     )
     .await

@@ -6,8 +6,8 @@ original is only read, never changed.
 1. Choose **Import** on the start screen or in the File menu, and pick the file.
 2. Pick where the new document should go.
 
-You can also drop the file on Quoin's window, and Quoin asks before it imports
-it. A dropped file comes without the pictures and chapters kept beside it, so
+You can also choose the file in **Open**, or drop it on Quoin's window, and Quoin asks before it
+imports it. A dropped file comes without the pictures and chapters kept beside it, so
 use **Import** for a document that has them.
 
 If something could not come across, Quoin lists it when the document opens.
@@ -43,6 +43,9 @@ These come across:
   nobody filled in, such as "[Company name]", stay out, and so do its shapes
 - what Quoin's own Word files keep together on one page
 - part of a document in two or three columns, where the rest is in one
+- charts, as [charts of Quoin's own](data.md) in Quoin's colours, with their numbers in the
+  `data` folder. A pie or a ring becomes bars. The words of SmartArt come in as a list
+- captions above the tables, where all of them are there
 - pictures, with their alt text, and those that stand side by side in a table of
   their own. One between two steps of a numbered list is in the first of them, so the
   numbers go on. One that the words go round stands on its own before them, at the same side

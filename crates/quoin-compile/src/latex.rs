@@ -55,7 +55,7 @@ use crate::turns::{self, Count, Turn};
 
 /// Typst's library for a LaTeX file.
 pub(crate) fn library(row: Option<usize>) -> Library {
-    let mut library = crate::html_library(row);
+    let mut library = crate::html_library(None, row);
     crate::docx_cites::keep(&mut library);
     turns::keep(&mut library);
     library

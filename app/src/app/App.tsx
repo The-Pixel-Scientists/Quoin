@@ -281,6 +281,8 @@ function Window() {
   const [importNotes, setImportNotes] = useState<{ from: string; notes: string[]; byHand: boolean } | null>(null);
   /** The window that makes real headings of those made by hand is to open (issue #528). */
   const [tidy, setTidy] = useState(false);
+  /** A document that was dropped, or the path of one to open, while Quoin asks whether to import it (#187). */
+  const [importing, setImporting] = useState<File | string | null>(null);
   const importFile = useCallback(async (given?: File | string) => {
     try {
       const source = given ?? (await pickImportFile());
@@ -300,7 +302,15 @@ function Window() {
     }
   }, [importAt, say, failed]);
   /** Opens what is there. A document sent as one file is unpacked first (issue #279). */
-  const openAt = useCallback(async (path: string) => (isParcel(path) ? importFile(path) : openPath(path)), [importFile, openPath]);
+  const openAt = useCallback(
+    async (path: string) => {
+      if (isParcel(path)) return importFile(path);
+      // People who come from Word look for their files in Open (issue #554).
+      if (desktop && dropKind(path) === 'document') return setImporting(path);
+      return openPath(path);
+    },
+    [importFile, openPath, desktop],
+  );
   const open = useCallback(() => void pickDocument().then((p) => (p ? openAt(p) : undefined), failed), [openAt, failed]);
   const [sending, setSending] = useState(false);
   const send = useCallback(() => {
@@ -482,8 +492,6 @@ function Window() {
     [workspace],
   );
 
-  /** A dropped document, while Quoin asks whether to import it (#187). */
-  const [importing, setImporting] = useState<File | null>(null);
   const drops = useRef<TakeFiles | null>(null);
   const onDropFiles = useCallback(
     (data: DataTransfer, at: number | null) => {
@@ -777,7 +785,8 @@ function Window() {
       />
       {printing && <PrintPages pages={printing} onReady={(width, height) => void printPages(width, height).catch(failed)} />}
       <ImportDropped
-        name={importing?.name ?? null}
+        name={typeof importing === 'string' ? (importing.split(/[\\/]/).pop() ?? importing) : (importing?.name ?? null)}
+        dropped={typeof importing !== 'string'}
         onClose={() => setImporting(null)}
         onImport={() => {
           setImporting(null);

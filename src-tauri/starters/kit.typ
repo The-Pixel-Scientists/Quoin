@@ -133,10 +133,48 @@
 }
 
 /// Lays a document out on pages with `pages`, or as one plain run of text
-/// with `flow` where there are no pages: a web page, Word and LaTeX.
-#let lay-out(pages: none, flow: none) = context {
-  if target() == "html" { flow } else { pages }
+/// with `flow` where there are no pages: a web page and LaTeX. Word lays its
+/// pages out itself. `word` says what goes where on them, with page breaks,
+/// `v`, `align` and the three helpers after this one. Without it Word has the
+/// plain run of text.
+#let lay-out(pages: none, flow: none, word: none) = context {
+  if target() != "html" { pages } else if word != none and sys.inputs.at("quoin", default: none) == "word" { word } else { flow }
 }
+
+#let _line(line) = {
+  let line = stroke(line)
+  str(line.thickness.pt()) + " " + line.paint.to-hex()
+}
+
+// Only where it is shown, as Typst has no `html` where there are pages.
+#let _said(name, attrs: (:), ..body) = context std.html.elem(name, attrs: attrs, ..body)
+
+/// For `word`: parts next to each other, each as wide as its share in
+/// `widths`. A part is what it holds, or a dictionary of that as `body` with
+/// a `fill`, a line over it (`top`), one round it (`frame`) or an `align`
+/// (`horizon` or `bottom`). With `page: true` they are as high as the page.
+#let in-a-row(widths, gutter: 0mm, page: false, ..parts) = {
+  let part(it) = {
+    let it = if type(it) == dictionary { it } else { (body: it) }
+    let look = (:)
+    if "fill" in it { look.insert("data-fill", it.fill.to-hex()) }
+    if "top" in it { look.insert("data-top", _line(it.top)) }
+    if "frame" in it { look.insert("data-frame", _line(it.frame)) }
+    if "align" in it { look.insert("data-down", repr(it.align)) }
+    _said("div", attrs: look, it.body)
+  }
+  let look = (class: "quoin-row", data-shares: widths.map(str).join(" "), data-gutter: str(gutter.pt()))
+  if page { look.insert("data-high", "page") }
+  _said("div", attrs: look, parts.pos().map(part).join())
+}
+
+/// For `word`: a line across the text, or under the heading `it`.
+#let line-across(line) = _said("hr", attrs: (data-line: _line(line)))
+#let line-under(line, it) = _said("div", attrs: (class: "quoin-under", data-line: _line(line)), it)
+
+/// For `word`: a new page, from where the pages count from `from` again, with
+/// their numbers as in `numbering`.
+#let new-pages(numbering, from: 1) = _said("div", attrs: (class: "q-count-in any " + str(from) + " " + numbering))
 
 /// Page settings from a template's look.toml, for `set page(..sheet(look))`.
 #let sheet(look) = (

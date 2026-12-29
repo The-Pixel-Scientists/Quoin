@@ -11,8 +11,13 @@ pub const TAB: &str = "\\u{9}";
 /// Typst has no stops. So in a paragraph the words before each tab get a box
 /// as wide as the stops they take up, which are 1.27 cm apart as in Word.
 /// Words that take up more than a few may go on to another line, which a box
-/// does not. Everywhere else a tab is a space of one stop.
-const TABS: &str = "#show \"\\t\": h(1.27cm)\n#show par: it => { let tab(c) = c.fields().at(\"child\", default: c) == h(1.27cm); let all = it.body.fields().at(\"children\", default: (it.body,)); if not all.any(tab) { return it }; let (out, words) = ((), ()); for c in all { if tab(c) { let held = words.join(); out.push(context { let w = measure(held).width; if w > 8cm { held + h(1.27cm) } else { box(width: calc.ceil((w + 3pt) / 1.27cm) * 1.27cm, held) } }); words = () } else if c.func() == linebreak { out += words + (c,); words = () } else { words.push(c) } }; par((out + words).join()) }\n";
+/// does not. Where the other lines of a paragraph hang, the first stop is where
+/// they start, as in a list of terms (issue #553). Everywhere else a tab is a
+/// space of one stop.
+const TABS: &str = "#show \"\\t\": h(1.27cm)\n#show par: it => { let tab(c) = c.fields().at(\"child\", default: c) == h(1.27cm); let all = it.body.fields().at(\"children\", default: (it.body,)); if not all.any(tab) { return it }; let (out, words) = ((), ()); for c in all { if tab(c) { let held = words.join(); let first = out == (); out.push(context { let w = measure(held).width; let hang = it.hanging-indent.to-absolute(); if first and w + 3pt < hang { box(width: hang, held) } else if w > 8cm { held + h(1.27cm) } else { box(width: calc.ceil((w + 3pt) / 1.27cm) * 1.27cm, held) } }); words = () } else if c.func() == linebreak { out += words + (c,); words = () } else { words.push(c) } }; par((out + words).join()) }\n";
+
+/// How the second line of it starts, whichever version of Quoin wrote it.
+const RULE: &str = "#show par: it => { let tab(c) = ";
 
 /// `text` with the rule that lines up what follows a tab, where it has any.
 pub fn with_tabs(text: String) -> String {
@@ -36,8 +41,20 @@ impl Document {
     /// Patch that has the pages line up what follows a tab, or nothing where
     /// there are none or the document says so already.
     pub fn ready_tabs(&self) -> Option<Patch> {
-        let ready = self.tabs() == 0 || self.source().contains(TABS.trim_end());
-        (!ready).then(|| self.settings_patch(TABS.to_string()))
+        let s = self.source();
+        if self.tabs() == 0 || s.contains(TABS.trim_end()) {
+            return None;
+        }
+        // One from before takes the place of it.
+        if let Some(from) = s.find(RULE) {
+            let long = s[from..].find('\n').unwrap_or(s.len() - from);
+            let rule = TABS.trim_end().split_once('\n').map_or("", |(_, r)| r);
+            return Some(Patch {
+                range: from..from + long,
+                text: rule.to_string(),
+            });
+        }
+        Some(self.settings_patch(TABS.to_string()))
     }
 
     /// Patch to put a tab at `at`, and where the writing goes on. Spaces

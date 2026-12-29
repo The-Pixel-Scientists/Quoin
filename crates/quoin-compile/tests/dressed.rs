@@ -372,3 +372,68 @@ fn an_abstract_of_a_heading_alone_ends_too() {
         "{tex}"
     );
 }
+
+/// Issue #556.
+#[test]
+fn a_thesis_has_its_title_page_and_two_sorts_of_numbers_in_word() {
+    let files = template("thesis", &ExportFormat::Docx);
+    let document = text(&files, "word/document.xml");
+    let title = "<w:pStyle w:val=\"Title\"/><w:jc w:val=\"center\"/>";
+    assert!(document.contains(title), "{document}");
+    let sections: Vec<&str> = document.split("<w:sectPr>").collect();
+    let [_, front, chapters, end] = sections[..] else {
+        panic!("{} sections", sections.len());
+    };
+    let settings = |after: &str| after.split("</w:sectPr>").next().unwrap().to_owned();
+    let (cover, front, chapters) = (settings(front), settings(chapters), settings(end));
+    assert!(!cover.contains("w:footerReference"), "{cover}");
+    let roman = "<w:pgNumType w:fmt=\"lowerRoman\" w:start=\"1\"/>";
+    assert!(front.contains(roman), "{front}");
+    assert!(front.contains("w:footerReference"), "{front}");
+    assert!(chapters.contains("w:start=\"1\"") && !chapters.contains(roman));
+    let new_page = |words: &str| {
+        // Not where the contents have them.
+        let before = &document[..document.rfind(words).unwrap()];
+        before[before.rfind("<w:p>").unwrap()..].contains("<w:pageBreakBefore/>")
+    };
+    assert!(new_page("Acknowledgements") && new_page("Methods"));
+}
+
+/// Issue #556.
+#[test]
+fn parts_of_a_template_stand_next_to_each_other_in_word() {
+    let row = |name: &str, first: &str, last: &str| {
+        let document = text(&template(name, &ExportFormat::Docx), "word/document.xml");
+        let rows = document.split("<w:tr>").skip(1);
+        let mut rows = rows.map(|r| r.split("</w:tr>").next().unwrap());
+        let row = rows.find(|r| r.contains(first));
+        let row = row.unwrap_or_else(|| panic!("no {first} in {name}"));
+        let cells: Vec<&str> = row.split("<w:tc>").skip(1).collect();
+        assert!(cells.last().unwrap().contains(last), "{row}");
+        cells.iter().map(|c| (*c).to_owned()).collect::<Vec<_>>()
+    };
+    row("invoice", "Invoice", "Ashdown Joinery");
+    row("invoice", "The Harbour Office", "Invoice number");
+    let briefing = row("briefing", "Key points", "What is needed");
+    assert!(briefing[0].contains("w:fill="), "{}", briefing[0]);
+    let framed = briefing.last().unwrap();
+    assert!(framed.contains("<w:tcBorders><w:top"), "{framed}");
+    // A place to sign has a line over it.
+    let signed = row("certificate", "Rosa Vale", "4 March 2026");
+    assert!(signed[0].contains("<w:tcBorders><w:top"), "{}", signed[0]);
+    let leaflet = row("leaflet", "Did you know?", "Walk the");
+    assert!(leaflet.concat().contains("<w:vAlign w:val=\"bottom\"/>"));
+}
+
+/// Issue #556.
+#[test]
+fn words_headings_look_as_a_template_has_them() {
+    let cv = template("cv", &ExportFormat::Docx);
+    let heading = style(&cv, "Heading1");
+    assert!(heading.contains("<w:pBdr><w:bottom"), "{heading}");
+    let play = template("play", &ExportFormat::Docx);
+    let heading = style(&play, "Heading1");
+    assert!(heading.contains("<w:jc w:val=\"center\"/>"), "{heading}");
+    // Its numbers are at the top.
+    assert!(play.keys().any(|name| name.starts_with("word/header")));
+}

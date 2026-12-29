@@ -94,7 +94,7 @@ impl Compiler {
     /// The copy for row `row`, from 1.
     fn copy(&self, row: usize) -> Result<PagedDocument, Vec<Diagnostic>> {
         let library = Library::builder()
-            .with_inputs(inputs(false, Some(row)))
+            .with_inputs(inputs(None, Some(row)))
             .build();
         let library = LazyHash::new(library);
         let world = ExportWorld {

@@ -4,7 +4,7 @@
 // the slots are listed in typst.toml. It is one column with nothing beside
 // anything else, so that software that sorts applications reads it in order.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, line-under, pour, prompt, put, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -19,6 +19,13 @@
   set document(title: held(slots, "title"))
   lay-out(
     flow: {
+      title(put(slots, "title"))
+      part("role")
+      part("contact")
+      put(slots, "body")
+    },
+    word: {
+      show heading.where(level: 1): line-under.with(0.7pt + colour(look, "rule"))
       title(put(slots, "title"))
       part("role")
       part("contact")

@@ -85,6 +85,9 @@ pub struct DocSettings {
     /// Whether each main heading has a line under it (issue #507).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ruled: bool,
+    /// Whether the captions of tables are above them (issue #554).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub captions_above: bool,
     /// Whether the words of a dark cell are white (issue #549).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub light: bool,
@@ -130,6 +133,14 @@ pub const HEADING_LINES: &str = "#show heading.where(level: 1): set block(width:
 /// The name the form gives that rule.
 pub(crate) const RULED: (&str, &str) = ("heading", "line under");
 
+/// Puts the caption of each table above it, as Word and most house styles
+/// have them (#554).
+pub const CAPTIONS_ABOVE: &str =
+    "#show figure.where(kind: table): set figure.caption(position: top)\n";
+
+/// The name the form gives that rule.
+const ABOVE: (&str, &str) = ("table", "captions above");
+
 /// The side of the title. An `#align` round the title would hide it from the
 /// writing, so it is a rule.
 const TITLE_SIDE: (&str, &str) = ("title", "align");
@@ -150,6 +161,7 @@ pub(crate) fn heading_align(level: u8) -> String {
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
     RULED,
+    ABOVE,
     ("document", "title"),
     ("document", "author"),
     ("page", "paper"),
@@ -321,7 +333,12 @@ impl Document {
 
     /// Where the rule is that draws a line under each main heading.
     pub(crate) fn ruled(&self) -> Option<Range<usize>> {
-        let rule = HEADING_LINES.trim_start_matches('#').trim_end();
+        self.rule_of(HEADING_LINES)
+    }
+
+    /// Where `rule` is, which begins with a `#`, among the document's own.
+    fn rule_of(&self, rule: &str) -> Option<Range<usize>> {
+        let rule = rule.trim_start_matches('#').trim_end();
         let found = self.show_rule(|text| (text == rule).then_some(()))?;
         Some(found.0)
     }
@@ -394,6 +411,7 @@ impl Document {
         let mut d = DocSettings {
             chapters: self.chapters().map(|(_, name)| name.to_string()),
             ruled: self.ruled().is_some(),
+            captions_above: self.rule_of(CAPTIONS_ABOVE).is_some(),
             light: self.source().contains(LIGHT_WORDS.trim_end()),
             title_side: self.title_side().map(|(_, side)| side.into()),
             heading_sides: (1..=6)
@@ -497,10 +515,11 @@ impl Document {
                 _ => Err(EditError::WrongKind),
             };
         }
-        if (func, name) == RULED {
-            return match (value, self.ruled()) {
+        let whole = [(RULED, HEADING_LINES), (ABOVE, CAPTIONS_ABOVE)];
+        if let Some((_, rule)) = whole.iter().find(|(name_of, _)| *name_of == (func, name)) {
+            return match (value, self.rule_of(rule)) {
                 (None, Some(range)) => Ok(self.without_rule(range)),
-                (Some("true"), None) => Ok(self.settings_patch(HEADING_LINES.to_string())),
+                (Some("true"), None) => Ok(self.settings_patch((*rule).to_string())),
                 _ => Err(EditError::WrongKind),
             };
         }

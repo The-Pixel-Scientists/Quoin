@@ -40,7 +40,7 @@ const BULLETS: &str = "•·▪▫◦●○■□‣⁃∙➢➤✓✔";
 /// Signs that start other lines too, such as a line of a play.
 const DASHES: &str = "-–—*";
 /// What people write over a table of contents.
-const CONTENTS: &[&str] = &[
+pub const CONTENTS: &[&str] = &[
     "contents",
     "table of contents",
     "content",

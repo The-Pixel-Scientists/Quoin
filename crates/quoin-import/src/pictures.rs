@@ -18,15 +18,27 @@ impl Pictures {
         if let Some((path, _)) = self.files.iter().find(|(_, b)| *b == bytes) {
             return Some(path.clone());
         }
-        let stem = slug(name);
-        let mut path = format!("assets/{stem}.{ext}");
+        Some(self.keep(&format!("assets/{}", slug(name)), ext, bytes))
+    }
+
+    /// Keeps the numbers of a chart, and answers their path.
+    pub fn add_numbers(&mut self, name: &str, csv: String) -> String {
+        self.keep(&format!("data/{}", slug(name)), "csv", csv.into_bytes())
+    }
+
+    pub fn has_numbers(&self) -> bool {
+        self.files.iter().any(|(path, _)| path.starts_with("data/"))
+    }
+
+    fn keep(&mut self, stem: &str, ext: &str, bytes: Vec<u8>) -> String {
+        let mut path = format!("{stem}.{ext}");
         let mut n = 2;
         while self.files.iter().any(|(p, _)| *p == path) {
-            path = format!("assets/{stem}-{n}.{ext}");
+            path = format!("{stem}-{n}.{ext}");
             n += 1;
         }
         self.files.push((path.clone(), bytes));
-        Some(path)
+        path
     }
 }
 
