@@ -397,7 +397,7 @@ fn fields_that_stay_as_they_were_are_said() {
     assert_eq!(
         made.notes,
         [
-            "Text that Word works out for itself (dates, headings and file names) is kept as it last read, and no longer updates."
+            "Text that worked itself out (dates, headings and file names) is kept as it last read, and no longer updates."
         ]
     );
     pages(&made, |l| l);

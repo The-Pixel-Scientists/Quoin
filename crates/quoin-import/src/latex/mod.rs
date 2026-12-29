@@ -34,7 +34,9 @@ use crate::model::{
     each_run, each_runs, index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
-use crate::pictures::Pictures;
+use quoin_compile::crop::size;
+
+use crate::pictures::{PictureShown, Pictures};
 use crate::tex_math;
 use crate::works::Works;
 
@@ -924,7 +926,7 @@ impl Reader<'_> {
             "includegraphics" | "includesvg" => self.picture(),
             "epsfbox" | "epsfig" | "plotone" => {
                 let name = self.input.group();
-                self.show_picture(&name, String::new(), None);
+                self.show_picture(&name, String::new(), None, &[]);
             }
             "caption" | "captionof" => {
                 // Only in a figure, which reads its own.
@@ -2989,10 +2991,16 @@ impl Reader<'_> {
                 Width::Cm(w) => (0.1..100.0).contains(w),
                 Width::Percent(w) => (1.0..=200.0).contains(w),
             });
-        self.show_picture(&name, alt, width);
+        self.show_picture(&name, alt, width, &options);
     }
 
-    fn show_picture(&mut self, name: &str, alt: String, width: Option<Width>) {
+    fn show_picture(
+        &mut self,
+        name: &str,
+        alt: String,
+        width: Option<Width>,
+        options: &[(String, String)],
+    ) {
         if !self.body {
             return;
         }
@@ -3003,11 +3011,16 @@ impl Reader<'_> {
             self.link(url.clone(), vec![Inline::Text(url)]);
             return;
         }
-        let shown = match self.find_picture(name) {
-            Some(path) => Inline::Picture(Picture {
+        let shown = match self.find_picture(name, options) {
+            Some((path, shape)) => Inline::Picture(Picture {
                 path,
                 alt,
-                width,
+                // One that was turned after its width was set.
+                width: width.map(|w| match (w, shape) {
+                    (Width::Cm(w), Some(shape)) => Width::Cm(w * shape),
+                    (Width::Percent(w), Some(shape)) => Width::Percent(w * shape),
+                    (w, None) => w,
+                }),
                 side: Align::Auto,
                 chart: None,
             }),
@@ -3017,8 +3030,13 @@ impl Reader<'_> {
     }
 
     /// Where the picture `name` is in the document now. One that is not
-    /// there, or is of no kind Quoin knows, is noted.
-    fn find_picture(&mut self, name: &str) -> Option<String> {
+    /// there, or is of no kind Quoin knows, is noted. `options` may crop it and
+    /// turn it, and the answer has its shape where that changes its width.
+    fn find_picture(
+        &mut self,
+        name: &str,
+        options: &[(String, String)],
+    ) -> Option<(String, Option<f64>)> {
         let mut found = false;
         for folder in &self.picture_folders {
             let slash = if folder.is_empty() { "" } else { "/" };
@@ -3028,8 +3046,11 @@ impl Reader<'_> {
                     continue;
                 };
                 found = true;
-                if let Some(path) = self.pictures.add(&path, bytes) {
-                    return Some(path);
+                let shown = shown_by(options, &bytes);
+                if let Some((path, shape)) = self.pictures.add_shown(&path, bytes, shown) {
+                    let at = |name| options.iter().position(|(k, _)| k == name);
+                    let after = at("angle") > at("width");
+                    return Some((path, shape.filter(|_| after)));
                 }
             }
         }
@@ -3075,7 +3096,7 @@ impl Reader<'_> {
         }
         let behind = self.running.behind.take();
         let behind = behind.and_then(|(name, first)| {
-            let path = self.find_picture(&name)?;
+            let (path, _) = self.find_picture(&name, &[])?;
             Some(Behind { path, first })
         });
         Running {
@@ -3509,6 +3530,41 @@ fn without(text: &str, words: &[&str]) -> Option<String> {
         })
     })?;
     Some(trimmed[..trimmed.len() - word.len()].to_string())
+}
+
+/// What the options of a picture leave of it, and how they turn it.
+fn shown_by(options: &[(String, String)], bytes: &[u8]) -> PictureShown {
+    let said = |name: &str| {
+        options
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.trim())
+    };
+    // Without "clip", what is outside shows too.
+    let clip = said("clip").is_some_and(|v| v != "false");
+    let area = said("trim").filter(|_| clip).and_then(|cuts| {
+        // Lengths without a unit are in points of 1/72 inch.
+        let cuts: Vec<f64> = cuts
+            .split_whitespace()
+            .map(|c| {
+                c.parse()
+                    .ok()
+                    .or_else(|| Some(centimetres(c)? / 2.54 * 72.0))
+            })
+            .collect::<Option<_>>()?;
+        let [left, bottom, right, top] = cuts[..] else {
+            return None;
+        };
+        let (wide, high) = size(bytes, 72.0)?;
+        PictureShown::cut([left / wide, top / high, right / wide, bottom / high])
+    });
+    let angle = said("angle").and_then(|a| a.parse::<f64>().ok());
+    PictureShown {
+        area,
+        // LaTeX turns to the left.
+        quarters: angle.map_or(0, |a| (-a / 90.0).round().rem_euclid(4.0) as u8),
+        round: false,
+    }
 }
 
 /// `tex` with its pictures taken out, and whether there were any.

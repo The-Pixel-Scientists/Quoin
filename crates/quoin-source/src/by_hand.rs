@@ -652,6 +652,13 @@ impl Document {
         Ok(())
     }
 
+    /// Whether `line` is the title of a chart in the block `under` it, which
+    /// an import has there in the middle.
+    fn names_a_chart(&self, under: Option<&usize>, line: Option<&Line>) -> bool {
+        let under = under.map(|n| &self.source()[self.blocks()[*n].range.clone()]);
+        line.is_some_and(|l| l.look.centred) && under.is_some_and(|b| b.contains("data-chart("))
+    }
+
     fn headings_by_hand(
         &self,
         solid: &[usize],
@@ -674,7 +681,9 @@ impl Document {
         let mut likely: Vec<usize> = (0..lines.len())
             .filter(|n| {
                 let line = lines[*n].as_ref();
-                !taken[*n] && line.is_some_and(|l| like(l) || of_works(l))
+                !taken[*n]
+                    && line.is_some_and(|l| like(l) || of_works(l))
+                    && !self.names_a_chart(solid.get(n + 1), line)
             })
             .collect();
         let look = |n: usize| lines[n].as_ref().map(|l| l.look);

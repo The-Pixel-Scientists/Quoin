@@ -644,7 +644,7 @@ function Window() {
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
-        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'open word docx google docs markdown md latex tex quarto obsidian convert bring in', run: () => void importFile() },
+        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'open word docx libreoffice openoffice odt google docs markdown md latex tex quarto obsidian convert bring in', run: () => void importFile() },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
       );
     }

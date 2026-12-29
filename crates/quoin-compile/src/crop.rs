@@ -18,7 +18,7 @@ const QUALITY: u8 = 93;
 const ACROSS: u32 = 1200;
 /// The part of a picture to keep, each side as a share of its width or its
 /// height from the top left.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Area {
     pub left: f64,
     pub top: f64,
@@ -27,6 +27,17 @@ pub struct Area {
 }
 
 impl Area {
+    /// The same part of the picture once that is turned to the right by
+    /// `quarters` of a full turn.
+    pub fn turned(self, quarters: u8) -> Self {
+        (0..quarters % 4).fold(self, |a, _| Self {
+            left: 1.0 - a.bottom,
+            top: a.left,
+            right: 1.0 - a.top,
+            bottom: a.right,
+        })
+    }
+
     /// Where it starts and how large it is, in the pixels of a picture that
     /// is `wide` by `high`.
     fn pixels(self, wide: u32, high: u32) -> Option<(u32, u32, u32, u32)> {
@@ -104,6 +115,31 @@ pub fn turn(bytes: &[u8], quarters: u8) -> Result<(Vec<u8>, &'static str, f64), 
     let (file, kind) = save(bytes, &whole, &turned)
         .map_err(|e| format!("The picture could not be turned: {e}"))?;
     Ok((file, kind, wider))
+}
+
+/// By how many quarters to the right the photo in `bytes` says that it is to
+/// be turned, which Typst does and most other programs don't.
+pub fn turns_itself(bytes: &[u8]) -> u8 {
+    match crate::fewer::turn(bytes) {
+        Some(5 | 6) => 1,
+        Some(3 | 4) => 2,
+        Some(7 | 8) => 3,
+        _ => 0,
+    }
+}
+
+/// How wide and high the picture in `bytes` is by its dots, in points, before
+/// it turns itself. One that doesn't say how close they are has `usual` in an
+/// inch.
+pub fn size(bytes: &[u8], usual: f64) -> Option<(f64, f64)> {
+    let whole = read(bytes, "crop").ok()?;
+    let point = 72.0 / whole.dpi().unwrap_or(usual);
+    let sides = (f64::from(whole.width()), f64::from(whole.height()));
+    let (wide, high) = match turns_itself(bytes) % 2 {
+        1 => (sides.1, sides.0),
+        _ => sides,
+    };
+    Some((wide * point, high * point))
 }
 
 /// The picture in `bytes`, to `change` in some way.
@@ -305,6 +341,13 @@ mod tests {
         assert_eq!((kind, made.dimensions()), ("jpg", (20, 20)));
         let Rgba([r, _, b, _]) = made.get_pixel(10, 5);
         assert!(r > 180 && b < 60, "{r} {b}");
+
+        // Other programs crop it as it is in the file.
+        let turns = turns_itself(&photo);
+        assert_eq!((turns, size(&photo, 72.0)), (1, Some((40.0, 20.0))));
+        let left = LEFT_HALF.turned(turns);
+        assert_eq!([left.left, left.top], [0.0, 0.0]);
+        assert_eq!([left.right, left.bottom], [1.0, 0.5]);
     }
 
     #[test]

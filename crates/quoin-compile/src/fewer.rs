@@ -119,8 +119,12 @@ fn reader(file: &[u8]) -> Option<ImageReader<Cursor<&[u8]>>> {
 }
 
 fn on_its_side(file: &[u8]) -> bool {
-    let turn = said(file, Tag::Orientation).and_then(|value| value.get_uint(0));
-    turn.is_some_and(|turn| (5..=8).contains(&turn))
+    turn(file).is_some_and(|turn| (5..=8).contains(&turn))
+}
+
+/// How the camera was held, by the numbers that photos have for it.
+pub(crate) fn turn(file: &[u8]) -> Option<u32> {
+    said(file, Tag::Orientation)?.get_uint(0)
 }
 
 /// What the camera wrote in `file` for `tag`.

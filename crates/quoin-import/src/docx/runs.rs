@@ -19,7 +19,7 @@ use crate::model::{
 };
 use crate::notes::Kind;
 use crate::omml;
-use crate::pictures::MAX_PICTURE_BYTES;
+use crate::pictures::{MAX_PICTURE_BYTES, PictureShown};
 use crate::xml::{attr, child, elements, is_on};
 use quoin_source::{DOTS, StyleLook, TO_RIGHT};
 
@@ -652,6 +652,9 @@ impl Word<'_> {
             let sharp = blip
                 .descendants()
                 .find(|n| n.tag_name().name() == "svgBlip");
+            let shown = shown_of(*blip);
+            // Quoin crops and turns pictures of dots only.
+            let sharp = sharp.filter(|_| shown == PictureShown::default());
             let ids: Vec<String> = sharp
                 .into_iter()
                 .chain([*blip])
@@ -666,7 +669,7 @@ impl Word<'_> {
                 .and_then(|x| child(x, "ext"))
                 .and_then(length);
             let whole = find("extent").and_then(length);
-            let width = if one && boxes.is_empty() {
+            let width = if one && boxes.is_empty() && shown.quarters == 0 {
                 whole
             } else {
                 own.or(whole)
@@ -675,7 +678,7 @@ impl Word<'_> {
                 true => floats(node, width, self.text_width),
                 false => Align::Auto,
             };
-            self.picture(&ids, alt.clone(), width, side, line);
+            self.picture(&ids, alt.clone(), width, shown, side, line);
         }
         let found = !pictures.is_empty() || !boxes.is_empty();
         if !found && self.is_made_here(node, &alt, line) {
@@ -769,7 +772,8 @@ impl Word<'_> {
                 let points: f64 = value.trim().strip_suffix("pt")?.parse().ok()?;
                 Some(points / 72.0 * 2.54)
             });
-            self.picture(&[id.to_string()], alt.to_string(), width, Align::Auto, line);
+            let (shown, side) = (PictureShown::default(), Align::Auto);
+            self.picture(&[id.to_string()], alt.to_string(), width, shown, side, line);
         } else if let Some(text) = find("txbxContent") {
             self.text_box(text);
         } else if find("shape").is_some() || find("group").is_some() {
@@ -783,6 +787,7 @@ impl Word<'_> {
         ids: &[String],
         alt: String,
         width: Option<f64>,
+        shown: PictureShown,
         side: Align,
         line: &mut Line,
     ) {
@@ -808,9 +813,11 @@ impl Word<'_> {
             let path = self
                 .package
                 .bytes(&name, MAX_PICTURE_BYTES)
-                .and_then(|b| self.pictures.add(&name, b));
+                .and_then(|b| self.pictures.add_shown(&name, b, shown));
             match path {
-                Some(path) => {
+                Some((path, shape)) => {
+                    // The file says how wide it was before it was turned.
+                    let width = width.map(|w| w * shape.unwrap_or(1.0));
                     line.push(Inline::Picture(Picture {
                         path,
                         alt,
@@ -1091,6 +1098,29 @@ fn to_draw_in(drawing: Node) -> Option<f64> {
     let high: f64 = attr(child(inside, "extent")?, "cy")?.parse().ok()?;
     let high = high / 360_000.0;
     (rect && line && quoin_source::BOX_HIGH.contains(&high)).then_some(high)
+}
+
+/// The part of a picture that Word shows, and how it lies there.
+fn shown_of(blip: Node) -> PictureShown {
+    let Some(picture) = blip.ancestors().find(|n| n.tag_name().name() == "pic") else {
+        return PictureShown::default();
+    };
+    let cut = blip.parent().and_then(|fill| child(fill, "srcRect"));
+    let share = |side: &str| {
+        let said = cut.and_then(|c| attr(c, side)?.parse::<f64>().ok());
+        said.unwrap_or(0.0) / 100_000.0
+    };
+    let looks = child(picture, "spPr");
+    let degrees = looks
+        .and_then(|l| attr(child(l, "xfrm")?, "rot")?.parse::<f64>().ok())
+        .map(|r| r / 60_000.0);
+    let form = looks.and_then(|l| attr(child(l, "prstGeom")?, "prst"));
+    PictureShown {
+        area: PictureShown::cut(["l", "t", "r", "b"].map(share)),
+        // One at a slant is as it would be without that.
+        quarters: degrees.map_or(0, |d| (d / 90.0).round().rem_euclid(4.0) as u8),
+        round: form == Some("ellipse"),
+    }
 }
 
 /// Where across the page a picture is that Word has the words go round, and
