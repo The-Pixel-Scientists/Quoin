@@ -206,6 +206,8 @@ interface Form {
   font: string;
   headingFont: string;
   headingFill: string;
+  /** `true` where each main heading has a line under it. */
+  ruled: string;
   bullet: string;
   leading: string;
   indent: string;
@@ -236,7 +238,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -263,6 +265,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   if (was.headingFont !== now.headingFont) set('heading text', 'font', str(now.headingFont));
   if (was.bullet !== now.bullet) set('list', 'marker', now.bullet || null);
   if (was.headingFill !== now.headingFill) set('heading text', 'fill', now.headingFill || null);
+  if (was.ruled !== now.ruled) set('heading', 'line under', now.ruled || null);
   if (was.leading !== now.leading) set('par', 'leading', now.leading || null);
   if (was.indent !== now.indent) set('par', 'first-line-indent', now.indent || null);
   if (was.leading !== now.leading || was.indent !== now.indent) {
@@ -616,6 +619,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             {!templated && <Choice label="Between paragraphs" value={form.indent} onChange={put('indent')} options={STARTS} none="A space" />}
             {!templated && (
               <div className="flex flex-col self-end">
+                <Tick label="Line under each main heading" on={form.ruled !== ''} onChange={(on) => put('ruled')(on ? 'true' : '')} />
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
                 <Tick label="Break long words at the ends of lines" on={breaksWords(form)} onChange={(on) => put('hyphenate')(on === (form.justify !== '') ? '' : String(on))} />
                 {counted}

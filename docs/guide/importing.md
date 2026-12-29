@@ -45,6 +45,7 @@ These come across:
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - the clauses of an agreement, which count under their headings, and references to them
   by number
+- a line under each main heading, where all of them have one
 - heading numbers, also when they were typed by hand, and words such as
   "Section 2.1" or "Figure 3" that point to one. They keep up from then on
 - citations made with Zotero, Mendeley, EndNote or Word itself, with their page

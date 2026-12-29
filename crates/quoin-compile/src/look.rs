@@ -25,6 +25,8 @@ pub(crate) struct Look {
     heading_font: Option<String>,
     /// The colour of the headings that the document asks for, as six digits.
     heading_fill: Option<String>,
+    /// Whether each main heading has a line under it (#507).
+    pub(crate) ruled: bool,
     /// The sign of every bulleted list.
     bullet: Option<char>,
     /// In points.
@@ -217,6 +219,7 @@ impl Look {
             font: name(s.font),
             heading_font: name(s.heading_font),
             heading_fill: s.heading_fill.as_deref().and_then(digits),
+            ruled: s.ruled,
             bullet: s.bullet.as_deref().and_then(bullet),
             size: number(size, "pt"),
             line: s_leading.map(|l| l + LETTERS),
@@ -282,6 +285,10 @@ impl Look {
             }
             let title = line.contains("w:styleId=\"Title\"");
             let mut line = self.worn(line);
+            let main = ["Heading1", "TOCHeading"].map(|s| format!("w:styleId=\"{s}\""));
+            if self.ruled && main.iter().any(|s| line.contains(s)) {
+                line = line.replacen("<w:keepNext/>", &format!("<w:keepNext/>{UNDER}"), 1);
+            }
             let level = (1..=6).find(|n| line.contains(&format!("w:styleId=\"Heading{n}\"")));
             let side = match title {
                 true => self.title_side.as_ref(),
@@ -448,7 +455,8 @@ impl Look {
             "\\color{headings}"
         });
         let colour = colour.unwrap_or_default();
-        if !colour.is_empty() || self.heading_font.is_some() || !self.heading_sides.is_empty() {
+        let own = self.heading_font.is_some() || !self.heading_sides.is_empty() || self.ruled;
+        if own || !colour.is_empty() {
             out.push_str("\\usepackage{sectsty}\n");
         }
         if !colour.is_empty() {
@@ -461,7 +469,10 @@ impl Look {
             );
         }
         // After those for all of them, which it adds to.
-        for (level, side) in &self.heading_sides {
+        let ruled = self.ruled && !self.heading_sides.contains_key(&1);
+        let plain = ruled.then(|| (1, String::new()));
+        let sides = self.heading_sides.iter().map(|(n, s)| (*n, s.clone()));
+        for (level, side) in plain.into_iter().chain(sides) {
             let name = match level {
                 1 => "section",
                 2 => "subsection",
@@ -472,13 +483,18 @@ impl Look {
             let way = match side.as_str() {
                 "center" => "\\centering",
                 "right" => "\\raggedleft",
+                "" => "",
                 _ => "\\raggedright",
             };
             let font = match self.heading_font {
                 Some(_) => "\\ifdefined\\headingfont\\headingfont\\fi",
                 None => "",
             };
-            let _ = writeln!(out, "\\{name}font{{{colour}{font}{way}}}");
+            let line = match level {
+                1 if self.ruled => "\\sectionrule{0pt}{0pt}{-0.8ex}{0.4pt}",
+                _ => "",
+            };
+            let _ = writeln!(out, "\\{name}font{{{colour}{font}{way}{line}}}");
         }
         if let Some(ems) = self.line {
             let _ = writeln!(out, "\\linespread{{{:.2}}}", ems / 1.2);
@@ -496,6 +512,10 @@ impl Look {
         out
     }
 }
+
+/// A line under a paragraph in Word.
+const UNDER: &str =
+    "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"auto\"/></w:pBdr>";
 
 /// The font `name`, as Word sets it.
 pub(crate) fn fonts(name: &str) -> String {

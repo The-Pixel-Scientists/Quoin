@@ -37,6 +37,18 @@ it('says what the words are in, and takes a limit', async () => {
   expect(keep).toHaveBeenCalledWith({ most: 2000, alone: true });
 });
 
+it('says how easy the writing is to read, where it can (#511)', () => {
+  const longest = { words: 34, text: 'We went over the hill and down to the sea again.' };
+  const shown = (words: number) => <WordsDialog open length={here} limit={null} ease={{ score: 64, each: 17, longest: { ...longest, words } }} keep={() => {}} onClose={() => {}} />;
+  const { rerender } = render(shown(34));
+  expect(screen.getByText('Reading ease:').parentElement!.textContent).toBe('Reading ease: 64 of 100, plain English');
+  expect(screen.getByText(/^Sentences have/).textContent).toBe('Sentences have about 17 words. The longest has 34: “We went over the hill and down to…”');
+  rerender(shown(25));
+  expect(screen.getByText(/^Sentences have/).textContent).toBe('Sentences have about 17 words. ');
+  rerender(<WordsDialog open length={here} limit={null} ease={null} keep={() => {}} onClose={() => {}} />);
+  expect(screen.queryByText('Reading ease:')).toBeNull();
+});
+
 it('keeps the limit of each document', () => {
   localStorage.removeItem('quoin.wordLimits');
   keepLimit('/a/main.typ', { most: 500, alone: true });

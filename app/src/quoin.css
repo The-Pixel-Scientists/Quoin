@@ -231,6 +231,10 @@
 .q-visual h1.q-heading {
   font-size: 1.6em;
 }
+.q-ruled .q-visual h1.q-heading:not(.q-title) {
+  padding-block-end: 0.2em;
+  border-block-end: 1px solid;
+}
 .q-visual .q-title {
   font-size: 1.95em;
   font-weight: 650;
@@ -1030,6 +1034,9 @@
 .q-crop-shade > div {
   position: absolute;
   box-shadow: 0 0 0 200vmax rgb(10 11 13 / 0.6);
+}
+.q-crop-round > div {
+  border-radius: 50%;
 }
 .q-crop-frame {
   position: absolute;

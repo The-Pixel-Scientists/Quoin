@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Cuts a part out of a picture (issue #410), or turns it (issue #496), into a
-//! file of its own that is as large on the page and in the same colours.
+//! Cuts a part out of a picture (issue #410), in a circle if asked for (issue
+//! #508), or turns it (issue #496), into a file of its own that is as large on the page and in the same colours.
 
 use image::codecs::jpeg::{JpegEncoder, PixelDensity};
 use image::codecs::png::PngEncoder;
+use image::imageops::FilterType;
 use image::{DynamicImage, ExtendedColorType, ImageEncoder};
 use serde::Deserialize;
 use typst::foundations::Bytes;
@@ -12,6 +13,9 @@ use typst::visualize::{ExchangeFormat, RasterFormat, RasterImage};
 /// How well a photo is kept, of 100. At this nobody sees that it was saved
 /// again.
 const QUALITY: u8 = 93;
+/// The most dots across a circle. A PNG of all that a camera has would be many
+/// times as heavy as the photo, and this many are sharp at 10 cm.
+const ACROSS: u32 = 1200;
 /// The part of a picture to keep, each side as a share of its width or its
 /// height from the top left.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -51,6 +55,38 @@ pub fn crop(bytes: &[u8], area: Area) -> Result<(Vec<u8>, &'static str), String>
         .ok_or("That leaves nothing of the picture.")?;
     save(bytes, &whole, &whole.dynamic().crop_imm(x, y, w, h))
         .map_err(|e| format!("The picture could not be cropped: {e}"))
+}
+
+/// The circle that fits in the `area` of the picture in `bytes`, as a PNG that
+/// has nothing round it.
+pub fn round(bytes: &[u8], area: Area) -> Result<Vec<u8>, String> {
+    let whole = read(bytes, "crop")?;
+    let (x, y, w, h) = area
+        .pixels(whole.width(), whole.height())
+        .ok_or("That leaves nothing of the picture.")?;
+    let part = whole.dynamic().crop_imm(x, y, w, h);
+    let part = match w.max(h) > ACROSS {
+        true => part.resize(ACROSS, ACROSS, FilterType::Lanczos3),
+        false => part,
+    };
+    let mut part = part.into_rgba8();
+    let half = [part.width(), part.height()].map(|n| f64::from(n) / 2.0);
+    for (x, y, dot) in part.enumerate_pixels_mut() {
+        let off = |n: u32, half: f64| (f64::from(n) + 0.5 - half) / half;
+        let far = off(x, half[0]).hypot(off(y, half[1]));
+        // Those on the edge are partly in it, so that it looks smooth.
+        let inside = ((1.0 - far) * half[0].min(half[1]) + 0.5).clamp(0.0, 1.0);
+        dot[3] = (f64::from(dot[3]) * inside).round() as u8;
+    }
+    let share = f64::from(part.width()) / f64::from(w);
+    let mut out = Vec::new();
+    write(PngEncoder::new(&mut out), whole.icc(), &part.into())
+        .map_err(|e| format!("The picture could not be cropped: {e}"))?;
+    // As large on the page as that part of it was.
+    let dots = dots_in_a_metre(bytes).map(f64::from);
+    let dots = dots.unwrap_or(whole.dpi().unwrap_or(72.0) / 0.0254);
+    set_size(&mut out, (dots * share).round() as u32);
+    Ok(out)
 }
 
 /// The picture in `bytes` turned to the right by `quarters` of a full turn,
@@ -254,6 +290,34 @@ mod tests {
         assert_eq!((kind, made.dimensions()), ("jpg", (20, 20)));
         let Rgba([r, _, b, _]) = made.get_pixel(10, 5);
         assert!(r > 180 && b < 60, "{r} {b}");
+    }
+
+    #[test]
+    fn a_circle_has_nothing_round_it() {
+        let made = round(&png(two_sided().into()), LEFT_HALF).unwrap();
+        let circle = image::load_from_memory(&made).unwrap();
+        assert_eq!(circle.dimensions(), (20, 20));
+        assert_eq!(circle.get_pixel(10, 10), Rgba([220, 20, 20, 255]));
+        assert!(circle.get_pixel(0, 10)[3] > 240);
+        assert_eq!(circle.get_pixel(0, 0)[3], 0);
+        let edge = circle.pixels().filter(|(_, _, p)| (1..255).contains(&p[3]));
+        assert!(edge.count() > 8);
+        // 72 to the inch, as Typst takes one that does not say.
+        assert_eq!(dots_in_a_metre(&made), Some(2835));
+        // One of a camera has fewer dots, and is as large on the page.
+        let photo = RgbImage::from_pixel(2400, 2400, Rgb([90, 90, 90]));
+        let made = round(
+            &png(photo.into()),
+            Area {
+                right: 1.0,
+                ..LEFT_HALF
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (width(&made), dots_in_a_metre(&made)),
+            (Some(1200), Some(1417))
+        );
     }
 
     #[test]

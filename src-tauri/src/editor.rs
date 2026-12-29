@@ -59,11 +59,15 @@ pub enum Edit {
         held: Held,
     },
     /// Replaces the plain word at `from..to` with `text`: a spelling
-    /// correction.
+    /// correction, or what a few letters stand for.
     ReplaceText {
         from: usize,
         to: usize,
         text: String,
+        /// Where the cursor is, past letters just typed (issue #510). It
+        /// stays on its words, as with an address.
+        #[serde(default)]
+        typed: Option<usize>,
     },
     /// One of the document's settings in its form (#124): an argument of
     /// `#set document`, `#set page` or `#set text`, as Typst, or none.
@@ -1756,7 +1760,20 @@ impl EditorDoc {
                     Err(_) => return Err(ONLY_WORDS.into()),
                 }
             }
-            Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
+            Edit::ReplaceText {
+                from,
+                to,
+                text,
+                typed,
+            } => {
+                let made = d.replace_text(range(*from, *to), text);
+                if let (Ok(patch), Some(at)) = (&made, typed) {
+                    let after = (at + patch.text.len()).saturating_sub(patch.range.len());
+                    moved = Some((*at, after));
+                    set_caret = Some(after);
+                }
+                made
+            }
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
             }
@@ -4648,6 +4665,36 @@ mod tests {
 
     /// Select all starts at the bracket of a title or of centred words, where
     /// the settings are above it.
+    /// What a few letters stand for is a step of its own (issue #510).
+    #[test]
+    fn letters_become_words_and_undo_gives_them_back() {
+        let mut doc = EditorDoc::open("All of teh day.\n", None);
+        let was = edit(
+            &mut doc,
+            Edit::InsertText {
+                at: 15,
+                text: " So wrt ".into(),
+            },
+        );
+        let from = was.source.find("wrt").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::ReplaceText {
+                from,
+                to: from + 3,
+                text: "with regard to".into(),
+                typed: was.caret,
+            },
+        );
+        let now = "All of teh day. So with regard to ";
+        assert_eq!(
+            (v.source.trim_end(), v.caret),
+            (now.trim_end(), Some(now.len()))
+        );
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source, v.caret), (was.source, was.caret));
+    }
+
     #[test]
     fn words_typed_over_everything_stay_in_the_title() {
         for (source, left) in [

@@ -144,6 +144,7 @@ fn read_with(
         equations: equations::Counted::default(),
         centred_title: false,
         heading_sides: BTreeMap::new(),
+        ruled: None,
         title_across: false,
         works,
         signs,
@@ -403,6 +404,8 @@ struct Word<'a> {
     centred_title: bool,
     /// Where the headings of each level stand, when all of it do.
     heading_sides: BTreeMap<u8, Option<Align>>,
+    /// Whether each main heading has a line under it, where all of them do.
+    ruled: Option<bool>,
     /// The title is in a section with one column, over those of the rest.
     title_across: bool,
     /// The document is in a language that runs from the right.
@@ -840,6 +843,7 @@ impl Word<'_> {
         doc.centred_title = self.centred_title;
         let sides = std::mem::take(&mut self.heading_sides).into_iter();
         doc.heading_sides = sides.filter_map(|(level, a)| Some((level, a?))).collect();
+        doc.ruled = self.ruled == Some(true);
         doc.page.title_across = self.title_across;
         title_by_its_words(doc);
         // Only the first title is one.

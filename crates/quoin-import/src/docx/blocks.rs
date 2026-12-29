@@ -534,6 +534,12 @@ impl Word<'_> {
                         let same = self.heading_sides.entry(level).or_insert(align);
                         *same = same.filter(|_| *same == align);
                     }
+                    if level == 1 {
+                        let own = settings.and_then(|s| Look::read(None, Some(s)).lines);
+                        let lines = own.or_else(|| self.styles.look(style?).lines);
+                        let under = lines.is_some_and(|(_, under)| under);
+                        self.ruled = Some(under && self.ruled != Some(false));
+                    }
                 }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));

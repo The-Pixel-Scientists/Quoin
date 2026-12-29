@@ -267,6 +267,21 @@ fn a_mark_is_on_a_bare_first_page_too() {
 }
 
 #[test]
+fn a_line_under_the_main_headings_stays() {
+    let rule = quoin_source::HEADING_LINES;
+    let text = format!(
+        "{rule}\n#title[Jo]\n\n= Work\n\nTeacher.\n\n== Leeds\n\nMaths.\n\n= School\n\nHull.\n"
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, &text).main;
+        assert!(main.contains(rule), "{main}");
+        assert!(!main.contains("#line("), "{main}");
+        let main = by_way_of(&format, &text.replace(rule, "")).main;
+        assert!(!main.contains(rule), "{main}");
+    }
+}
+
+#[test]
 fn a_title_across_the_columns_still_is() {
     let text = "#set page(paper: \"a4\", columns: 2)\n#show title: place.with(top, scope: \"parent\", float: true, clearance: 2em)\n\n#title[Tides]\n\nBefore them.\n\n= One\n\nAfter them.\n";
     for format in [ExportFormat::Docx, ExportFormat::Latex] {

@@ -305,6 +305,8 @@ export interface DocSettings {
   lines?: string;
   /** Each main heading starts a page (issue #383), or one on the right (issue #445). */
   chapters?: 'true' | 'right';
+  /** Each main heading has a line under it (issue #507). */
+  ruled?: boolean;
   /** Where the title stands, if not where lines start (issue #430). */
   titleSide?: Side;
   /** The same for the headings of each level that say (issue #438). */
@@ -415,7 +417,7 @@ export type Edit =
   | { op: 'pasteHeld'; at: number; held: HeldCopy }
   /** Refused when what is about to be cut could not be pasted whole. */
   | { op: 'canPaste'; held: HeldCopy }
-  | { op: 'replaceText'; from: number; to: number; text: string }
+  | { op: 'replaceText'; from: number; to: number; text: string; /** Where the cursor is, past letters just typed. */ typed?: number }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
@@ -781,6 +783,32 @@ export function codeBefore(doc: PMNode, pos: number): { from: number; to: number
   const found = /(?:^|[^`\\])`([^`\ufffc\s](?:[^`\ufffc]*[^`\ufffc\s])?)`$/.exec(words);
   if (!found) return null;
   return { from: pos - found[1]!.length - 2, to: pos, text: found[1]! };
+}
+
+/** What a few letters stand for, once they are typed (issue #510). */
+export interface Swap {
+  typed: string;
+  becomes: string;
+}
+
+/** What ends a word as it is typed. */
+export const ENDS = /[\s.,;:!?)\]”"]/g;
+
+/** The letters before `pos` that stand for something, and what. With a capital at their start it gets one too. */
+export function swapBefore(doc: PMNode, pos: number, swaps: readonly Swap[]): { from: number; to: number; text: string } | null {
+  if (swaps.length === 0) return null;
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.inlineContent) return null;
+  const words = $pos.parent.textBetween(0, $pos.parentOffset, undefined, '\ufffc');
+  const last = /[^\s\ufffc]*$/.exec(words)![0].replace(/^[([“‘"']+/, '');
+  if (!last) return null;
+  const from = pos - last.length;
+  if (doc.rangeHasMark(from, pos, schema.marks['link']!)) return null;
+  const same = swaps.find((s) => s.typed === last);
+  if (same) return { from, to: pos, text: same.becomes };
+  const small = last[0]!.toLowerCase() + last.slice(1);
+  const found = small === last ? undefined : swaps.find((s) => s.typed === small);
+  return found ? { from, to: pos, text: found.becomes[0]!.toUpperCase() + found.becomes.slice(1) } : null;
 }
 
 /** What a chip is in a copy as plain words. */

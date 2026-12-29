@@ -114,6 +114,9 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
                 style.push_str(" font-style: italic;");
             }
         }
+        if look.ruled && part == Part::Heading(1) {
+            style.push_str(" padding-bottom: 0.3em; border-bottom: 1px solid;");
+        }
         let side = match part {
             Part::Heading(level) => look.heading_sides.get(&(level as u8)),
             _ => look.title_side.as_ref(),
