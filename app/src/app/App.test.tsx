@@ -787,6 +787,9 @@ describe('the visual editor (issue #12)', () => {
     for (const [words, title] of Object.entries({
       bullets: 'Bulleted item',
       'numbered list': 'Numbered item',
+      'roman list': 'Count in letters or Roman numerals',
+      'heading font': 'Change the font of the headings…',
+      poem: 'Start a new line in the same paragraph',
       'heading 2': 'Heading 2',
       undo: 'Undo',
       'move section': 'Move the section up',

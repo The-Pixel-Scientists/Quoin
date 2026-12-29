@@ -22,6 +22,8 @@ import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
+import { CodeDialog } from '../editor/visual/CodeDialog.tsx';
+import type { CodeTarget } from '../editor/visual/CodeDialog.tsx';
 import { SizeDialog } from '../editor/visual/SizeDialog.tsx';
 import { WordsLanguageDialog } from '../editor/visual/WordsLanguageDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
@@ -225,15 +227,16 @@ const DEEP = 3;
 /** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
 const SETTINGS = [
   ['Turn the pages on their side, or upright…', 'landscape portrait sideways orientation rotate wide horizontal which way up', 'Which way up'],
-  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height 2.5 2.54 cm inch', 'Paper'],
+  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal margin book 6 x 9 paperback custom trim size page size width height 2.5 2.54 cm inch narrow wide', 'Paper'],
   ['Make address labels, name badges or cards…', 'label sticker badge business card place card paper size small', 'Paper'],
   ['Make an envelope…', 'envelopes dl c5 c6 paper size letter post mail', 'Paper'],
   ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
-  ['Put a header or a footer on the pages…', 'running head top bottom of every page x of y your name student number candidate', 'Header'],
+  ['Put a header or a footer on the pages…', 'running head top bottom of every page x of y your name student number candidate skip leave off the first page', 'Header'],
   ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page odd and even pages', 'Put the main heading that each page is under in the header'],
   ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book page break before each heading', 'Main headings'],
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
   ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller 11 12 pt points times new roman arial calibri large print', 'Text font'],
+  ['Change the font of the headings…', 'heading titles typeface', 'Heading font'],
   ['Change the sign of bulleted lists…', 'bullet style sign symbol dash square tick arrow points marker list', 'Bulleted lists'],
   ['Change the colour of the headings…', 'color of headings heading colour titles brand', 'Colour of the headings'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
@@ -395,8 +398,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   }, [shown]);
   /** The equation open in the maths editor (issue #20). */
   const [mathAt, setMathAt] = useState<MathTarget | null>(null);
+  const [codeAt, setCodeAt] = useState<CodeTarget | null>(null);
   const doneMath = useCallback(() => {
     setMathAt(null);
+    focusWriting();
+  }, [focusWriting]);
+  const doneCode = useCallback(() => {
+    setCodeAt(null);
     focusWriting();
   }, [focusWriting]);
   const root = doc?.root;
@@ -617,6 +625,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       // nowhere.
       pane.current?.focus();
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
+      if (what === 'code') {
+        // Words that are selected are the code, and need no window.
+        const made = pane.current?.makeCode();
+        if (made) void made.then((why) => why && say(why, 'neutral'));
+        else setCodeAt({ at: sel.to, lines: sel.blank });
+        return;
+      }
       if (what === 'math') {
         setMathAt({ at: sel.to, alone: sel.blank });
         return;
@@ -2034,7 +2049,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials sign off approval add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move height higher taller borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze fill down series carry on days dates', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove copy duplicate repeat merge split join row column cell above below before after sort order header repeat heading at the top of each page move height higher taller borders lines gridlines shading banded colour color table style design sum total add up formula multiply times quantity by price vat percentage average mean freeze fill down series carry on days dates', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page', addPageBreak],
@@ -2063,6 +2078,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a footnote…', 'note insert endnote foot of the page', () => ask('footnote'), 'footnote'],
       ['Add a cross-reference…', 'link see heading figure insert bookmark jump to', () => ask('reference'), 'reference'],
       ['Add a citation…', 'source reference bibliography cite doi zotero insert reference list of references works cited apa harvard vancouver chicago mla ieee style', () => ask('citation'), 'citation'],
+      [chosenWords > 0 ? 'Make the selected words code' : 'Add code…', 'program script command terminal snippet listing source monospace fixed width typewriter courier verbatim console output programming', () => ask('code')],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
       backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table insert', () => ask('data')],
       backend.data && ['A copy for each person, from a list…', 'mail merge letters certificates invitations each row names addresses csv spreadsheet column insert', () => ask('copies')],
@@ -2073,11 +2089,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !inItem && ['Make a list with more than one level', 'increase decrease indent sub bullet sublist nested multilevel', () => say('Start a list, then press Tab in an item to put it under the one above, and Shift+Tab to bring it back out.')],
       counting !== null && counting.form !== CLAUSES && ['Count the clauses under their heading', 'legal contract agreement policy rules multilevel 1.1 1.2 numbered paragraphs section', () => countAs(CLAUSES)],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
+      ...(counting === null
+        ? [['Count in letters or Roman numerals', 'list a b c i ii iii 1 2 3 brackets style of numbers alphabetical roman list', () => say('Start a numbered list first. How it counts is then chosen above the page, and here.'), undefined, 'With the cursor in the list'] as Entry]
+        : ([['1.', 'numbers, 1, 2, 3'], ['a.', 'letters, a, b, c'], ['i.', 'Roman numerals, i, ii, iii']] as const).filter(([form]) => form !== counting.form).map(([form, how]): Entry => [`Count the list with ${how}`, 'numbered style of numbers alphabetical roman list numbering', () => countAs(form)])),
       ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert euro pound yen em dash en dash hyphen ellipsis copyright registered trademark fraction half quarter tick cross section sign paragraph sign pilcrow', () => ask('symbol')],
       ['A space that keeps two words on one line', 'non breaking nonbreaking space hard nbsp insert add', () => pane.current?.type('\u00a0'), FIRM_SPACE_KEYS],
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
       ['Paste without the formatting', 'only words plain text unformatted match', () => say(`Press ${chordKeys('Mod+Shift+V').join('+')} to paste only the words.`), chordKeys('Mod+Shift+V')],
-      ['Start a new line in the same paragraph', 'line break soft return shift enter', () => pane.current?.breakLine(), chordKeys('Shift+Enter')],
+      ['Start a new line in the same paragraph', 'line break soft return shift enter poem verse hymn song lyrics address responses keep lines together', () => pane.current?.breakLine(), chordKeys('Shift+Enter')],
       ['Comment on the words here…', 'selected remark note review reviewer', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace find and replace', () => setFinding(true), 'find-text'],
@@ -2326,6 +2345,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           onClose={doneAsking}
         />
       )}
+      <CodeDialog target={codeAt} apply={(e, over) => pane.current?.apply(e, true, over) ?? Promise.resolve('The visual editor is not open.')} onClose={doneCode} />
       <SizeDialog open={asking === 'size'} at={askedAt} now={place?.size ?? null} apply={applyReference} onClose={doneAsking} />
       <WordsLanguageDialog open={asking === 'language'} at={askedAt} now={place?.language ?? null} apply={applyReference} onClose={doneAsking} />
       <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
@@ -2563,7 +2583,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} onCode={setCodeAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

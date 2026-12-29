@@ -221,6 +221,17 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             let next = *dice.of(&[NextPage::Any, NextPage::Odd, NextPage::Even]);
             (over(Edit::InsertPageBreak { at, next, restart }), !selected)
         }
+        4 if dice.upto(5) == 0 => {
+            let text = (*dice.of(&["ls -l", "a `b`", "x = 1\n\n  y = 2\n"])).to_string();
+            let code = Edit::InsertCode {
+                at,
+                text,
+                language: (dice.upto(2) == 0).then(|| "python".into()),
+                lines: dice.upto(2) == 0,
+            };
+            // Its letters are new ones.
+            (over(code), false)
+        }
         4 => (over(Edit::SplitBlock { at }), !selected),
         5 if dice.upto(4) == 0 => (vec![Edit::LeaveList { at }], true),
         5 if dice.upto(3) == 0 => {
@@ -424,6 +435,7 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
     let change = *dice.of(&[
         Table::RowAbove,
         Table::RowBelow,
+        Table::CopyRow,
         Table::DeleteRow,
         Table::RowUp,
         Table::RowDown,
@@ -448,7 +460,10 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
         column,
         change,
     };
-    let keeps = !matches!(change, Table::DeleteRow | Table::DeleteColumn);
+    let keeps = !matches!(
+        change,
+        Table::DeleteRow | Table::DeleteColumn | Table::CopyRow
+    );
     (edit, keeps)
 }
 

@@ -22,7 +22,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, rowsOf, saidBeside } from './cells.ts';
 import { isAnother, isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, partColumns, inColumns, roundLabel, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, codeBefore, codeIn, partColumns, inColumns, roundLabel, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -43,7 +43,7 @@ import { givesWay, productsOf, sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks, PictureChange } from './pictures.ts';
 import { dragCorner } from './pictureDrag.ts';
-import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
+import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, Code, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
 import { nextSize, shareOf } from './sizes.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -203,6 +203,8 @@ export interface VisualEditorHandle {
   setStyle: (style: string | null, round?: boolean) => Promise<string | null>;
   /** Keeps what is selected on one page, or lets what the cursor is in run over two (issue #455). */
   keepTogether: (on: boolean) => Promise<string | null>;
+  /** Makes code of the words that are selected, or answers false when none are (issue #506). */
+  makeCode: () => Promise<string | null> | false;
   /** Puts what is selected, or the block or list the cursor is in, in `count` columns while the rest of the page is not, or with 0 takes it out of them (issue #501). */
   putInColumns: (count: number) => Promise<string | null>;
   /** Sets what is selected in the middle or on the right, or back. Answers whether some of it stays where it is, such as a table. */
@@ -397,6 +399,8 @@ interface Props {
   misspelt?: ReadonlySet<string>;
   /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
   onMath?: (math: { range: SourceRange; source: string; alt: string }) => void;
+  /** The person asked to change code, or to write some in place of the fence they typed (issue #506). */
+  onCode?: (code: Code | { fence: { from: number; to: number }; language: string }) => void;
   /** Source byte ranges with a comment on them, to mark (issue #28). */
   commented?: readonly { from: number; to: number }[];
   /** Tab, or Shift+Tab, is about to move the keyboard out of the writing. */
@@ -773,6 +777,20 @@ function acrossCells(view: PMView, key: string): Selection | null {
   return TextSelection.create(doc, at + Math.min($head.parentOffset, size));
 }
 
+/** Three backticks, and perhaps a language, that are all there is on the line before the cursor: Enter asks for the code (issue #506). */
+function fenceAt(b: Built, state: EditorState): { fence: { from: number; to: number }; language: string } | null {
+  const { from } = state.selection;
+  const block = blockAt(b, from);
+  if (block?.role !== 'block' || (block.kind.type !== 'paragraph' && !isItem(block.kind)) || from !== block.pmTo) return null;
+  // The line it is on may be one of several (Shift+Enter).
+  let start = block.pmFrom;
+  state.doc.nodesBetween(start, from, (n, pos) => void (n.attrs['kind'] === 'linebreak' && pos >= start && (start = pos)));
+  const line = start === block.pmFrom ? start : start + 1;
+  const found = /^```\s*([\w+#-]*)$/.exec(state.doc.textBetween(line, from, undefined, '\ufffc').trim());
+  const fence = found && toSourceRange(b, start, from);
+  return fence ? { fence, language: found[1]! } : null;
+}
+
 /** Three hyphens or stars that are all there is before the cursor in a paragraph with nothing else: Enter makes a line of them (issue #374). */
 function lineAt(b: Built, state: EditorState): { from: number; to: number } | null {
   const { from } = state.selection;
@@ -947,7 +965,7 @@ const NO_SIDES: HeadingSides = {};
 /** Where the headings of each level stand, for the style sheet. */
 const sidesOf = (sides: HeadingSides) => Object.fromEntries(Object.entries(sides).map(([level, side]) => [`--h${level}-side`, side])) as CSSProperties;
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, headingSides = NO_SIDES, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, headingSides = NO_SIDES, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -997,12 +1015,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const escaped = useRef(false);
   /** Whether the key just pressed goes to the start of a line. */
   const homing = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides });
+  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
     const range = { start: node.attrs['from'] as number, end: node.attrs['to'] as number };
     latest.current.onMath({ range, source: node.attrs['label'] as string, alt: (node.attrs['target'] as string | null) ?? '' });
+    return true;
+  }, []);
+  /** Opens code for changing. */
+  const openCode = useCallback((node: PMNode) => {
+    const code = codeIn(node);
+    if (!code || !latest.current.onCode) return false;
+    latest.current.onCode(code);
     return true;
   }, []);
   /** Opens a footnote, reference, citation or bare address for changing. */
@@ -1030,7 +1055,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides };
+  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -1294,6 +1319,34 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     },
     [run],
   );
+
+  /** Has words between two backticks be code, once the second is typed. */
+  const codeTyped = useCallback(
+    (b: Built, code: ReturnType<typeof codeBefore>) => {
+      const r = code && toSourceRange(b, code.from, code.to);
+      if (!r) return;
+      const written = () => new TextDecoder().decode(new TextEncoder().encode(shownSource.current).subarray(r.from, r.to));
+      const was = written();
+      void run(() => (written() === was ? [{ op: 'deleteRange', ...r }, { op: 'insertCode', at: r.from, text: code.text, lines: false }] : []), true);
+    },
+    [run],
+  );
+
+  /** Makes code of what is selected, on lines of its own where that is whole paragraphs. False when nothing is. */
+  const makeCode = useCallback((): Promise<string | null> | false => {
+    const { doc, selection } = pm.current!.state;
+    if (selection.empty || !(selection instanceof TextSelection)) return false;
+    const { from, to } = selection;
+    const chosen = heldIn(built.current, selection);
+    const words = chosen.length > 0 && chosen.every((b) => b.role === 'block' && b.editable);
+    const text = doc.textBetween(from, to, '\n', (n) => (n.attrs['kind'] === 'linebreak' ? '\n' : '\ufffc'));
+    if (!words || !text.trim() || text.includes('\ufffc')) return Promise.resolve('Only plain words can be made code. Leave out what is not, such as an equation or a footnote.');
+    const whole = chosen[0]!.kind.type === 'paragraph' && from === chosen[0]!.pmFrom && to === chosen.at(-1)!.pmTo;
+    return run((b, state) => {
+      const r = toSourceRange(b, state.selection.from, state.selection.to);
+      return r ? [{ op: 'deleteRange', ...r }, { op: 'insertCode', at: r.from, text, lines: whole || text.includes('\n') }] : [];
+    }, true);
+  }, [run]);
 
   // Edits at the selection: what is selected goes first, then the new text.
   const replaceSelection = useCallback(
@@ -1766,6 +1819,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (refused !== null || view.isDestroyed) return;
           const { doc, selection } = view.state;
           const start = selection.head - typed.text.length;
+          if (typed.text.endsWith('`')) codeTyped(built.current, codeBefore(doc, selection.head));
           for (const space of typed.text.matchAll(/\s/g)) if (start + space.index > 0) linkAddress(built.current, addressBefore(doc, start + space.index));
         });
         if (!first) waiting.current = typed;
@@ -1833,7 +1887,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         const open = (node: PMNode): boolean => {
-          if (openMath(node) || openChip(node)) return true;
+          if (openMath(node) || openCode(node) || openChip(node)) return true;
           if (openPiece(node)) return true;
           // A card has buttons; one click selects it. A chip opens.
           if (node.type.name === 'chip' && openData(node)) return true;
@@ -2136,7 +2190,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             void run(() => [{ op: 'startAfter', block }]);
             return true;
           }
-          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node) || openPiece(sel.node))) return true;
+          if (sel instanceof NodeSelection && (openMath(sel.node) || openCode(sel.node) || openData(sel.node) || openChip(sel.node) || openPiece(sel.node))) return true;
           if (sel instanceof NodeSelection && (sel.node.type.name === 'picture' || sel.node.type.name === 'shot')) {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
@@ -2220,6 +2274,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const address = addressBefore(state.doc, state.selection.from);
             ended = () => linkAddress(bb, address);
             if (end > at) return [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }];
+            const fence = fenceAt(bb, state);
+            if (fence && latest.current.onCode) {
+              latest.current.onCode(fence);
+              return [];
+            }
             const drawn = lineAt(bb, state);
             if (drawn) return [{ op: 'deleteRange', from: drawn.from, to: drawn.to }, { op: 'insertLine', at: drawn.from }];
             // An empty item comes out a level, and then out of the list.
@@ -2731,6 +2790,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       setStyle,
       keepTogether,
       putInColumns,
+      makeCode,
       toggleSide: (side) => {
         const done = toggleSide(side);
         pm.current?.focus();

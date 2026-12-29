@@ -508,7 +508,11 @@ impl Document {
     /// was put in front of, or in an empty paragraph made after it. Anywhere
     /// else the next words typed would join a heading or paragraph that has
     /// nothing to do with them (#217).
-    fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
+    pub(crate) fn insert_piece(
+        &self,
+        at: usize,
+        markup: &str,
+    ) -> Result<(Patch, usize), EditError> {
         let at = self.past_label(at);
         let split = match self.before_heading(at, markup) {
             Some(before) => Some(before),
@@ -594,10 +598,11 @@ impl Document {
         let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
         let made = format!("{before}{}{after}", patch.text);
         let made = Document::open(made, self.config.clone());
-        let start = patch.range.start + patch.text.find('#')?;
+        let start = patch.range.start + patch.text.find(['#', '`'])?;
         let block = made.blocks().iter().position(|b| b.range.start == start)?;
         let one = made.only_call(block).is_some()
             || made.is_chapter(block)
+            || made.is_code(block)
             || made.restart(block).is_some();
         one.then_some(PutIn {
             patch,

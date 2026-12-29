@@ -1005,6 +1005,50 @@ fn pasted_lines_keep_apart_as_lists_tables_and_paragraphs() {
 }
 
 #[test]
+fn pasted_verses_keep_their_lines() {
+    // #503. The lines are all about as long, as if they had been wrapped.
+    let pasted = |text: &str| {
+        let mut doc = open("Sing:\n\n\n");
+        doc.apply(&doc.paste_text(7, text).unwrap()).unwrap();
+        let (_, made) = doc.source().split_once("Sing:\n\n").unwrap();
+        made.trim_end().to_string()
+    };
+    let first = [
+        "In the bleak midwinter, frosty wind made moan,",
+        "Earth stood hard as iron, water like a stone;",
+        "Snow had fallen, snow on snow, snow on snow,",
+        "In the bleak midwinter, long ago.",
+    ];
+    let second = [
+        "2. Our God, heaven cannot hold him, nor earth sustain;",
+        "Heaven and earth shall flee away when he comes to reign.",
+    ];
+    let (one, two) = (first.join(" \\ "), second.join(" \\ "));
+    let two = two.replace("2.", "2\\.");
+    let both = format!("{}\n\n{}\n", first.join("\n"), second.join("\n"));
+    assert_eq!(pasted(&both), format!("{one}\n\n{two}"));
+    assert_eq!(pasted(&first.join("\n")), one);
+
+    // Numbered verses, with lines that no wrapping would leave so short.
+    let away =
+        "1. Away in a manger,\nno crib for a bed,\nthe little Lord Jesus\nlaid down his sweet head";
+    let made = pasted(&format!("{away}.\n\n{away}."));
+    assert_eq!(made.matches(" \\ ").count(), 6, "{made}");
+    assert!(made.starts_with("1\\. Away"), "{made}");
+
+    // Prose that was wrapped, with a name at the start of a line.
+    let prose = "The tide turned at four and the boats went out past the point to\n\
+        Anglesey, where the wind was, and nobody on the quay said anything of\n\
+        it. The harbour master wrote it in the book, as they always did, and\n\
+        went home.\n\nNext day was worse.";
+    assert!(!pasted(prose).contains('\\'), "{}", pasted(prose));
+    // A number over words that were wrapped is no verse.
+    let heading = "1. Introduction\nThe tide turned at four and the boats went out\n\
+        past the point, where the wind was.\n\nNext.";
+    assert!(!pasted(heading).contains(" \\ "), "{}", pasted(heading));
+}
+
+#[test]
 fn bold_and_italic_twice_turn_off_again() {
     // #119.
     for (src, word, once) in [

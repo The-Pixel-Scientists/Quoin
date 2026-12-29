@@ -18,7 +18,8 @@ is which. The code that applies it is `crates/quoin-source`.
 - Text, spaces, line breaks (`\`), escapes, shorthands (`--`, `...`, `~`)
   and smart quotes.
 - Strong (`*...*`) and emphasis (`_..._`).
-- Raw text and code blocks (`` `...` `` and fenced).
+- Raw text and code blocks (`` `...` `` and fenced), edited as a whole in a window
+  of their own. A fence is longer than any run of backticks in the code.
 - Links, labels (`<name>`) and references (`@name`, with a supplement).
 - Symbols written as `#sym.name` or `#emoji.name`.
 - Maths (`$...$`), edited as a whole in the maths editor, as long as it holds

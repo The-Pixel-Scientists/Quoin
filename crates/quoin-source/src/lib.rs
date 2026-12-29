@@ -20,6 +20,7 @@ mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 pub use blanks::{BLANK, BOX_HIGH, DOTS, MOST_BLANKS, TO_RIGHT, empty_box, is_dots};
 mod clip;
+mod code;
 pub use clip::is_plain_equation;
 mod counting;
 mod cut;
@@ -39,6 +40,7 @@ mod steps;
 mod stories;
 pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod groups;
+pub use code::{code_lines, code_words};
 pub use groups::{COLUMNS, EVEN_COLUMNS, TOGETHER, TOGETHER_FITS, round_blocks};
 mod held;
 pub use held::{Named, files_named, named_in, names_used};
@@ -1055,8 +1057,8 @@ impl Document {
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
     /// (or new items, in a list). A single line break that only wrapped the
-    /// words becomes a space; one that was meant, as in an address, stays
-    /// (issue #244). Text with no blank lines keeps each line apart instead
+    /// words becomes a space; one that was meant, as in an address or a verse,
+    /// stays (issues #244 and #503). Text with no blank lines keeps each line apart instead
     /// (#115), as paragraphs. Lines that start with a list marker become
     /// list items, and rows of tab-separated cells a table.
     pub fn paste_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
@@ -2734,9 +2736,31 @@ fn tabbed(lines: &[&str]) -> Option<Pasted> {
 /// Text narrower than this may not have been wrapped at its longest line.
 const NARROW: usize = 40;
 
+/// Whether the lines in `groups` are those of verse, or of what several
+/// people say in turn, however alike their lengths (issue #503). Next to all
+/// of them start with a capital, where wrapping leaves that to chance, and
+/// half of those before them end in a stop of some sort.
+fn is_verse<'a>(groups: impl Iterator<Item = &'a [&'a str]>) -> bool {
+    let (mut breaks, mut capitals, mut stops) = (0, 0, 0);
+    for pair in groups.flat_map(|g| g.windows(2)) {
+        let starts = pair[1].trim_start_matches(|c: char| !c.is_alphanumeric());
+        let ended = pair[0]
+            .trim_end()
+            .trim_end_matches(['"', '\'', '”', '’', ')']);
+        breaks += 1;
+        capitals += usize::from(starts.starts_with(char::is_uppercase));
+        stops += usize::from(ended.ends_with([',', '.', ';', ':', '!', '?', '–', '—', '-']));
+    }
+    breaks >= 3 && capitals * 10 >= breaks * 9 && stops * 2 >= breaks
+}
+
+/// The most letters in a line of a verse that has no other beside it.
+const LONGEST_VERSE: usize = 60;
+
 /// The lines between two blank lines. A line that had room for the next
-/// one's first word was ended on purpose; wrapping would have filled it.
-fn pasted_group(lines: &[&str], widest: usize, out: &mut Vec<Pasted>) {
+/// one's first word was ended on purpose; wrapping would have filled it. So
+/// was each in `verse`.
+fn pasted_group(lines: &[&str], widest: usize, verse: bool, out: &mut Vec<Pasted>) {
     if lines.len() > 1
         && let Some(table) = tabbed(lines)
     {
@@ -2749,9 +2773,20 @@ fn pasted_group(lines: &[&str], widest: usize, out: &mut Vec<Pasted>) {
     let width = width.max(widest.min(NARROW));
     let had_room = |i: usize| {
         let word = lines[i].split_whitespace().next().unwrap_or("");
-        long(lines[i - 1]) + 1 + word.chars().count() <= width
+        verse || long(lines[i - 1]) + 1 + word.chars().count() <= width
     };
     let clean = |l: &str| l.trim().replace('\t', " ");
+    // The number of a verse goes in its first line.
+    let ended = (1..lines.len()).filter(|&i| had_room(i)).count();
+    if numbered(lines[0]).is_some()
+        && ended >= if verse { 1 } else { 2 }
+        && ended * 2 >= lines.len() - 1
+        && !lines[1..]
+            .iter()
+            .any(|l| starts_item(l) || l.starts_with([' ', '\t']))
+    {
+        return out.push(Pasted::Lines(lines.iter().map(|l| clean(l)).collect()));
+    }
     // The lines of the paragraph being read, wrapped ones joined up.
     let mut prose: Vec<String> = Vec::new();
     let flush = |prose: &mut Vec<String>, out: &mut Vec<Pasted>| match prose.len() {
@@ -2810,7 +2845,8 @@ fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
     if groups.clone().count() > 1 || text.contains("\n\n") {
         let widest = lines.iter().map(|l| l.trim_end().chars().count()).max()?;
         let mut out = Vec::new();
-        groups.for_each(|g| pasted_group(g, widest, &mut out));
+        let verse = is_verse(groups.clone());
+        groups.for_each(|g| pasted_group(g, widest, verse, &mut out));
         // One number on its own is no list: "1. Introduction" over words.
         let is_number = |p: Option<&Pasted>| matches!(p, Some(Pasted::Numbered(..)));
         let alone: Vec<usize> = (0..out.len())
@@ -2824,6 +2860,15 @@ fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
         }
         let prose = out.iter().all(|p| matches!(p, Pasted::Paragraph(_)));
         return (!prose).then_some(out);
+    }
+    // One verse on its own. Longer lines are more likely paragraphs.
+    let short = |l: &&str| l.trim().chars().count() <= LONGEST_VERSE;
+    if lines.iter().all(short) && !lines.iter().skip(1).any(|l| starts_item(l)) {
+        let mut out = Vec::new();
+        if is_verse(std::iter::once(&lines[..])) {
+            pasted_group(&lines, 0, true, &mut out);
+            return Some(out);
+        }
     }
     Some(
         lines

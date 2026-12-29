@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Pictures in the items of a list: a screenshot belongs to its step, and
-//! the numbers go on after it (issue #420). One after the list ends it, and
+//! Pictures and lines of code in the items of a list: a screenshot or a
+//! command belongs to its step, and the numbers go on after it (issue #420). One after the list ends it, and
 //! the next item is number 1 again.
 
 use std::ops::Range;
 
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
+use crate::code::has_own_lines;
 use crate::pictures::{arguments, call_of};
 use crate::wide::UNCOUNTED;
 use crate::{
@@ -29,7 +30,7 @@ pub(crate) fn is_cell(node: &LinkedNode) -> bool {
 }
 
 impl Document {
-    /// Patch to put `markup`, a picture as a block, in the item of a list that
+    /// Patch to put `markup`, a picture or code as a block, in the item of a list that
     /// `at` is in, under the paragraph there, and where the writing goes on.
     /// `None` where `at` is not in an item.
     pub fn insert_in_item(&self, at: usize, markup: &str) -> Option<(Patch, usize)> {
@@ -42,7 +43,12 @@ impl Document {
         let text = &s[item.range.clone()];
         let end = item.range.start + text.trim_end().len();
         let indent = self.indent_in(item.range.start);
-        let markup = markup.replace('\n', &format!("\n{indent}"));
+        let lines = markup.split('\n').map(|line| match line {
+            "" => String::new(),
+            _ => format!("{indent}{line}"),
+        });
+        let markup = lines.collect::<Vec<_>>().join("\n");
+        let markup = markup.trim_start();
         if text[sign_len(text).min(text.len())..].trim().is_empty() {
             // Nothing else is in it.
             let text = format!(" {markup}");
@@ -53,7 +59,9 @@ impl Document {
         let end = self.paragraph_end(&item.range, at).unwrap_or(end);
         let text = format!("\n\n{indent}{markup}");
         let caret = end + text.len();
-        let range = end..end;
+        // Spaces after the words would come after it.
+        let spaces = s[end..].len() - s[end..].trim_start_matches(' ').len();
+        let range = end..end + spaces;
         Some((Patch { range, text }, caret))
     }
 
@@ -103,15 +111,19 @@ impl Document {
             .filter(|end| *end < item.end)
     }
 
-    /// The figure or picture in an item that ends at `at`.
+    /// The figure, picture or lines of code in an item that end at `at`.
     fn figure_before(&self, at: usize) -> Option<LinkedNode<'_>> {
         let root = LinkedNode::new(self.syntax());
         let mut node = root.leaf_at(at, Side::Before)?;
-        while node.kind() != SyntaxKind::FuncCall || node.parent_kind() != Some(SyntaxKind::Markup)
-        {
+        let whole = [SyntaxKind::FuncCall, SyntaxKind::Raw];
+        while !whole.contains(&node.kind()) || node.parent_kind() != Some(SyntaxKind::Markup) {
             node = node.parent()?.clone();
         }
         item_kind(node.parent()?.parent()?.get())?;
+        if node.kind() == SyntaxKind::Raw {
+            let lines = has_own_lines(&self.source()[node.range()]);
+            return (lines && node.range().end == at).then_some(node);
+        }
         let name = callee_name(node.children().next()?.get())?;
         let one = ["figure", "image"].contains(&name.as_str());
         (one && node.range().end == at).then_some(node)
@@ -142,15 +154,18 @@ impl Document {
     /// line before it when it is a paragraph of its own.
     pub(crate) fn take_from_item(&self, range: &Range<usize>) -> Option<Patch> {
         let figure = self.figure_before(range.end)?;
-        let hash = figure.prev_sibling_kind()? == SyntaxKind::Hash;
-        if !hash || figure.offset() != range.start + 1 {
+        let code = figure.kind() == SyntaxKind::Raw;
+        let hash = usize::from(!code);
+        if !code && figure.prev_sibling_kind()? != SyntaxKind::Hash
+            || figure.offset() != range.start + hash
+        {
             return None;
         }
         let kids: Vec<_> = figure.parent()?.children().collect();
         let nth = kids.iter().position(|n| n.offset() == range.start)?;
         let gap = nth.checked_sub(1).map(|n| &kids[n])?;
         let alone = kids
-            .get(nth + 2)
+            .get(nth + 1 + hash)
             .is_none_or(|n| n.kind() == SyntaxKind::Parbreak);
         (gap.kind() == SyntaxKind::Parbreak && alone).then(|| Patch {
             range: gap.offset()..range.end,
@@ -228,10 +243,8 @@ mod tests {
     fn a_picture_goes_in_its_step() {
         let made = "+ Open\n+ Press\n\n  #figure(\n    image(\"/a.png\"),\n    numbering: none,\n  )|\n+ Pay\n";
         assert_eq!(put("+ Open\n+ Pre|ss\n+ Pay\n"), made);
-        assert_eq!(
-            put("+ Open\n+ Press |\n+ Pay\n"),
-            made.replace("|\n", "| \n")
-        );
+        // A space after the words is not left behind it.
+        assert_eq!(put("+ Open\n+ Press |\n+ Pay\n"), made);
         // At the end of the file, and further in.
         assert!(put("+ Open\n  - Press|").ends_with(
             "Press\n\n    #figure(\n      image(\"/a.png\"),\n      numbering: none,\n    )|"

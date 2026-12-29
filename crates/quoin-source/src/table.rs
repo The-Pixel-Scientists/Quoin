@@ -36,6 +36,8 @@ const BY_COLUMN: &[&str] = &["align", "fill", "stroke", "inset"];
 pub enum TableChange {
     RowAbove,
     RowBelow,
+    /// Puts the same row again under it (issue #504).
+    CopyRow,
     DeleteRow,
     RowUp,
     RowDown,
@@ -265,6 +267,32 @@ impl Draft {
             at,
             added: true,
         });
+    }
+
+    /// Puts the row `row` in once more under itself. Those of a header or a
+    /// footer are there once.
+    fn copy_row(&mut self, shape: &Shape, n: usize, row: usize) -> Result<(), EditError> {
+        if n != 1 {
+            return Err(EditError::NoNeighbour);
+        }
+        let on = |c: &&New| c.row <= row && row < c.row + c.rows;
+        let mut again: Vec<New> = self.part(n).iter().filter(on).cloned().collect();
+        if again.iter().any(|c| c.rows > 1) {
+            return Err(EditError::Merged);
+        }
+        for c in &mut again {
+            c.row += 1;
+            let old = c.old.map(|i| &shape.body.cells[i]);
+            c.text = old.and_then(|old| {
+                let body = without_labels(&old.body)?;
+                Some(old.written(&shape.name, c.columns, 1, &body))
+            });
+        }
+        let left = self.to.2;
+        self.add_row(shape, n, row + 1);
+        self.part(n).extend(again);
+        self.to = (n, row + 1, left);
+        Ok(())
     }
 
     fn delete_row(&mut self, shape: &Shape, n: usize, row: usize) -> Result<(), EditError> {
@@ -733,6 +761,7 @@ impl Document {
             C::Header => return self.change_header(&shape, left),
             C::RowAbove => draft.add_row(&shape, n, top),
             C::RowBelow => draft.add_row(&shape, n, top + rows),
+            C::CopyRow => draft.copy_row(&shape, n, top)?,
             C::DeleteRow => draft.delete_row(&shape, n, top)?,
             C::RowUp => draft.move_rows(&shape, n, top..top + rows, true)?,
             C::RowDown => draft.move_rows(&shape, n, top..top + rows, false)?,
@@ -1600,6 +1629,26 @@ fn alike(widths: &[String]) -> Option<(Vec<f64>, &str)> {
 
 fn written(n: f64, unit: &str) -> String {
     format!("{}{unit}", (n * 100.0).round() / 100.0)
+}
+
+/// `body`, the words of a cell, without the labels in it, or nothing where
+/// it has none. Two things of one name could not be pointed at.
+fn without_labels(body: &str) -> Option<String> {
+    let whole = format!("#{body}");
+    let mut left = String::new();
+    let mut at = 0;
+    let mut nodes = vec![typst_syntax::parse(&whole)];
+    while let Some(node) = nodes.pop() {
+        if node.kind() != SyntaxKind::Label && node.children().len() > 0 {
+            nodes.extend(node.children().rev().cloned());
+            continue;
+        }
+        if node.kind() != SyntaxKind::Label {
+            left.push_str(&whole[at..at + node.len()]);
+        }
+        at += node.len();
+    }
+    (left.len() < whole.len()).then(|| left[1..].to_string())
 }
 
 /// Adds the width of a new column at `at`. Where all the others share the

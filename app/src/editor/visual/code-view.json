@@ -1,0 +1,621 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 12,
+                    "start": 7
+                  },
+                  "text": "Files",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 13,
+                "start": 6
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "title",
+          "range": {
+            "end": 13,
+            "start": 0
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 13,
+        "start": 0
+      },
+      "style": "title"
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 15,
+        "start": 13
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 19,
+            "start": 15
+          },
+          "text": "Use ",
+          "type": "text"
+        },
+        {
+          "block": false,
+          "lang": null,
+          "range": {
+            "end": 26,
+            "start": 19
+          },
+          "text": "ls -l",
+          "type": "raw"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 32,
+            "start": 26
+          },
+          "text": " now, ",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 34,
+            "start": 32
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 37,
+            "start": 34
+          },
+          "text": "so.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 37,
+        "start": 15
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 39,
+        "start": 37
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "block": true,
+          "lang": "sh",
+          "range": {
+            "end": 62,
+            "start": 39
+          },
+          "text": "ls -l\n  cd ..",
+          "type": "raw"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 62,
+        "start": 39
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 64,
+        "start": 62
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 69,
+            "start": 64
+          },
+          "text": "x = 1",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 69,
+        "start": 64
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 71,
+        "start": 69
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 77,
+            "start": 71
+          },
+          "text": "y = 2 ",
+          "type": "text"
+        },
+        {
+          "block": false,
+          "range": {
+            "end": 80,
+            "start": 77
+          },
+          "source": "$z$",
+          "type": "math"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 80,
+        "start": 71
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 82,
+        "start": 80
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 87,
+            "start": 84
+          },
+          "text": "One",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 90,
+            "start": 87
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "block": true,
+          "lang": "python",
+          "range": {
+            "end": 109,
+            "start": 90
+          },
+          "text": "a",
+          "type": "raw"
+        }
+      ],
+      "kind": {
+        "type": "list_item"
+      },
+      "range": {
+        "end": 109,
+        "start": 82
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 111,
+        "start": 109
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 128,
+                "start": 127
+              },
+              "source": "1",
+              "type": "value"
+            },
+            {
+              "name": null,
+              "range": {
+                "end": 136,
+                "start": 130
+              },
+              "type": "chip"
+            },
+            {
+              "inlines": [
+                {
+                  "block": false,
+                  "lang": null,
+                  "range": {
+                    "end": 142,
+                    "start": 139
+                  },
+                  "text": "b",
+                  "type": "raw"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 143,
+                "start": 138
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 144,
+            "start": 111
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 144,
+        "start": 111
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 146,
+        "start": 144
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 148,
+            "start": 146
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 150,
+            "start": 148
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 152,
+            "start": 150
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 156,
+            "start": 152
+          },
+          "text": "para",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 156,
+        "start": 146
+      }
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 158,
+        "start": 156
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 162,
+            "start": 160
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 164,
+            "start": 162
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 166,
+            "start": 164
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 170,
+            "start": 166
+          },
+          "text": "item",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "list_item"
+      },
+      "range": {
+        "end": 170,
+        "start": 158
+      }
+    },
+    {
+      "depth": 0,
+      "index": 17,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 171,
+        "start": 170
+      }
+    },
+    {
+      "depth": 0,
+      "index": 18,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 176,
+            "start": 173
+          },
+          "text": "Do ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 180,
+            "start": 176
+          },
+          "type": "linebreak"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 182,
+            "start": 180
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 184,
+            "start": 182
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 186,
+            "start": 184
+          },
+          "text": "`",
+          "type": "text"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 190,
+            "start": 186
+          },
+          "text": "line",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "list_item"
+      },
+      "range": {
+        "end": 190,
+        "start": 171
+      }
+    },
+    {
+      "depth": 0,
+      "index": 19,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 191,
+        "start": 190
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "apart": {
+      "headings": 1,
+      "notes": 0,
+      "tables": 0
+    },
+    "blocks": 10,
+    "characters": 60,
+    "words": 16
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#title[Files]\n\nUse `ls -l` now, \\`so.\n\n```sh\nls -l\n  cd ..\n```\n\nx = 1\n\ny = 2 $z$\n\n- One\n  ```python\n  a\n  ```\n\n#table(columns: 1, str(2), [`b`])\n\n\\`\\`\\`para\n\n- \\`\\`\\`item\n- Do \\\n  \\`\\`\\`line\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

@@ -170,7 +170,10 @@ class Reader {
     const { target, words, entry, form } = el.dataset;
     const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
     if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), ...(form === 'year' || form === 'prose' ? { form } : {}), shown });
-    else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
+    else if (el.classList.contains('q-code-lines') && !around.small) {
+      this.flush();
+      this.blocks.push({ type: 'code', text: shown });
+    } else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
     else if (is('link')) this.text(shown, { ...around, link: shown });
     else if (is('math')) this.runs.push({ math: shown });
     else if (is('linebreak')) this.runs.push({ break: true });
