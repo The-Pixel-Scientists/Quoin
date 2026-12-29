@@ -121,6 +121,17 @@ function chosenAt(built: Built, spot: Spot): Selection {
   return whole === undefined ? range(built.doc, toPm(built, spot.from), toPm(built, spot.to)) : near(built.doc, whole);
 }
 
+/** How long letters may be on their way before they show at the cursor. In most documents they are in by then. */
+const COMING_MS = 40;
+/** Letters that are on their way. A screen reader hears them once they are in. */
+function comingLetters(letters: string): HTMLElement {
+  const el = document.createElement('span');
+  el.setAttribute('aria-hidden', 'true');
+  el.className = 'q-coming';
+  el.textContent = letters;
+  return el;
+}
+
 /**
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
@@ -1173,10 +1184,26 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
    * something else comes after them.
    */
   const waiting = useRef<{ text: string } | { key: string; times: number } | null>(null);
+  /**
+   * Letters typed that are not in the document yet, where nothing else is on
+   * its way. In a very long file that takes a while, so they show at the
+   * cursor until then (issue #526).
+   */
+  const coming = useRef<readonly { text: string }[]>([]);
+  /** Those that show now. */
+  const shownComing = useRef('');
+  const showing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const redrawComing = useCallback(() => {
+    showing.current ??= setTimeout(() => {
+      showing.current = null;
+      const v = pm.current;
+      if (v && !v.isDestroyed && coming.current.map((c) => c.text).join('') !== shownComing.current) v.updateState(v.state);
+    }, COMING_MS);
+  }, []);
 
   /** Queues an intent: it runs after the edits before it, against their answer. */
   const run = useCallback(
-    (intent: Intent, quiet = false, more: () => boolean = () => false): Promise<string | null> => {
+    (intent: Intent, quiet = false, more: () => boolean = () => false, /** The letters it puts in. */ typed: { text: string } | null = null): Promise<string | null> => {
       waiting.current = null;
       const once = async (): Promise<string | null> => {
         const v = pm.current;
@@ -1238,6 +1265,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           for (const aim of aims.current) Object.assign(aim, movedWith(before, answer.source, aim, true));
+          coming.current = coming.current.filter((c) => c !== typed);
           show(answer, { ...movedWith(was, answer.source, keep), whole, ...chosen });
           if (v.hasFocus() && edits.some((e) => MAY_LEAVE_SIGHT.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
           // What a dialog puts in shows once the dialog gives the keyboard back.
@@ -1257,7 +1285,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           while (refused === null && more()) refused = await once();
           return refused;
         })
-        .finally(() => (behind.current -= 1));
+        .finally(() => {
+          behind.current -= 1;
+          if (!typed || !coming.current.includes(typed)) return;
+          coming.current = coming.current.filter((c) => c !== typed);
+          redrawComing();
+        });
       queue.current = done.catch(() => null);
       return done;
     },
@@ -1747,6 +1780,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           sp.set = DecorationSet.create(state.doc, marks);
         }
         const { selection } = state;
+        const letters = coming.current.map((c) => c.text).join('');
+        shownComing.current = letters;
+        if (letters && selection instanceof TextSelection && selection.empty) return sp.set.add(state.doc, [Decoration.widget(selection.head, () => comingLetters(letters), { side: -1, key: letters, raw: true, marks: state.storedMarks ?? selection.$head.marks() })]);
         if (selection instanceof CellsSelection) return sp.set.add(state.doc, selection.cells.map((c) => Decoration.node(c.pos, c.pos + c.node.nodeSize, { class: 'q-cell-chosen', 'aria-selected': 'true' })));
         // The browser shows no selection over what has its own look, so a
         // name from a list seemed not to be selected.
@@ -1830,13 +1866,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const last = waiting.current;
         if (!first && last && 'text' in last && goesWith(last.text, text)) {
           last.text += text;
+          if (coming.current.includes(last)) redrawComing();
           return true;
         }
         const typed = { text };
-        void run((bb, state) => {
+        // Not after a new paragraph, say, that is still to come.
+        if (!first && view.state.selection instanceof TextSelection && view.state.selection.empty && behind.current === coming.current.length) {
+          coming.current = [...coming.current, typed];
+          redrawComing();
+        }
+        const put: Intent = (bb, state) => {
           if (waiting.current === typed) waiting.current = null;
           return replaceSelection(typed.text)(bb, state);
-        }).then((refused) => {
+        };
+        void run(put, false, undefined, typed).then((refused) => {
           if (refused !== null || view.isDestroyed) return;
           const { doc, selection } = view.state;
           const start = selection.head - typed.text.length;
@@ -2019,6 +2062,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         },
         // Autocorrect and dictation replace a word in place.
         beforeinput: (view, e) => {
+          // Letters go straight to the shell. Otherwise the browser first puts
+          // them in the page, and has to lay it all out twice before
+          // ProseMirror has seen them and taken them out again (issue #526).
+          if (e.inputType === 'insertText') {
+            const { selection } = view.state;
+            const { data } = e;
+            const target = e.getTargetRanges?.()[0];
+            if (!data || !target || e.isComposing || view.composing || composing.current || !(selection instanceof TextSelection)) return false;
+            // An accent chosen for the letter before, say, goes in its place.
+            const here = view.dom.contains(target.startContainer) && view.dom.contains(target.endContainer) && view.posAtDOM(target.startContainer, target.startOffset) === selection.from && view.posAtDOM(target.endContainer, target.endOffset) === selection.to;
+            if (!here || !view.someProp('handleTextInput', (f) => f(view, selection.from, selection.to, data, () => view.state.tr))) return false;
+            e.preventDefault();
+            return true;
+          }
           if (e.inputType !== 'insertReplacementText') return false;
           e.preventDefault();
           const text = e.dataTransfer?.getData('text/plain') ?? e.data;

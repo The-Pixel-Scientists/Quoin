@@ -61,6 +61,7 @@ function slow(source: string) {
   });
   return {
     ref,
+    box,
     edits,
     onView,
     unmount,
@@ -86,6 +87,24 @@ it('starts a paragraph with Enter after a word that is not on the page yet', asy
   answer();
   await done();
   expect(text()).toBe('One\n\ntwo');
+});
+
+it('shows letters at the cursor while they are on their way (issue #526)', async () => {
+  const { type, press, answer, done, text, box } = slow('One');
+  const coming = () => box.querySelector('.q-coming')?.textContent ?? null;
+  type('ab');
+  expect(coming()).toBeNull();
+  await waitFor(() => expect(coming()).toBe('ab'));
+  expect(box.textContent).toBe('Oneab');
+  // What comes after a new paragraph is not at the cursor.
+  press('Enter');
+  type('c');
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(coming()).toBe('ab');
+  answer();
+  await done();
+  expect(coming()).toBeNull();
+  expect(text()).toBe('Oneab\n\nc');
 });
 
 it('moves with an arrow key only after the letters typed before it', async () => {

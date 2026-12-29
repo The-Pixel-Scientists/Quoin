@@ -607,6 +607,23 @@ describe('the visual editor', () => {
       await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: 31, text: 'é' }]));
     });
 
+    it('takes a letter before the browser puts it in the page (issue #526)', async () => {
+      const { ref, box, edits } = setup();
+      act(() => ref.current!.reveal(31));
+      const typed = (data: string | null, from: number, to: number, more: InputEventInit = {}) => {
+        const { anchorNode: startContainer, anchorOffset } = getSelection()!;
+        const event = new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true, ...more });
+        Object.defineProperty(event, 'getTargetRanges', { value: () => [{ startContainer, startOffset: anchorOffset + from, endContainer: startContainer, endOffset: anchorOffset + to }] });
+        fireEvent(box, event);
+        return event.defaultPrevented;
+      };
+      // One in place of the letter before, as for an accent, or of a word that
+      // is still being composed is the browser's to put in.
+      expect([typed('é', -1, 0), typed('n', 0, 0, { isComposing: true }), typed(null, 0, 0)]).toEqual([false, false, false]);
+      expect(typed('x', 0, 0)).toBe(true);
+      await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: 31, text: 'x' }]));
+    });
+
     it('replaces a word that autocorrect or dictation changes', async () => {
       const { box, edits } = setup();
       const word = [...box.querySelectorAll('em')].find((e) => e.textContent === 'soft')!.firstChild!;

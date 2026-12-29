@@ -11,6 +11,7 @@ import type { RefObject } from 'react';
 
 import type { Backend } from '../app/backend.ts';
 import type { Toast } from '../app/store.tsx';
+import { bytesOf } from '../editor/visual/bytes.ts';
 import type { Edit } from '../editor/visual/model.ts';
 
 /** The visual editor on screen: its file, and its queue of edits. */
@@ -43,9 +44,7 @@ const NEARBY = 256;
  * the words that are selected.
  */
 export function movedWith(before: string, after: string, keep: { from: number; to: number }, past = false): { from: number; to: number } {
-  const encoder = new TextEncoder();
-  const a = encoder.encode(before);
-  const b = encoder.encode(after);
+  const [a, b] = [bytesOf(before), bytesOf(after)];
   const most = Math.min(a.length, b.length);
   let head = 0;
   while (head < most && a[head] === b[head]) head++;
