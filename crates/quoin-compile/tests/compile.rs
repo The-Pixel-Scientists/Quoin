@@ -1037,6 +1037,19 @@ mod export {
         let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
         assert!(web.contains("p + p { text-indent: 1.5em; }"), "{web}");
 
+        // Every one of them, also under a heading (#551).
+        let all = text.replace("1.5em", "(amount: 1.5em, all: true)");
+        let folder = Folder::new("all-first-lines", &[("main.typ", &all)]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        assert!(!word.contains("w:firstLine=\"0\""), "{word}");
+        let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        assert!(tex.contains("\\usepackage{indentfirst}"), "{tex}");
+        assert!(!tex.contains("\\noindent "), "{tex}");
+        let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
+        assert!(web.contains("body > p { text-indent: 1.5em; }"), "{web}");
+
         // One with a space between them says so.
         let folder = Folder::new("spaced", &[("main.typ", "Alpha.\n\nBeta.\n")]);
         let mut compiler = open(&folder);

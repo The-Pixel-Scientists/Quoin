@@ -33,7 +33,7 @@ These come across:
   or underscores, empty boxes, and empty cells with their height. "Click or tap here to
   enter text." is a line to write on, and a list to choose from is a row of boxes to tick
 - which lines a table has, rows high enough to write in, words on their side, and the
-  colours behind its cells. A table in one of Word's own designs gets the look of tables in your document
+  colours behind its cells, with white words on the dark ones. A table in one of Word's own designs gets the look of tables in your document
   instead
 - boxes with a colour behind them, lines round them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them. Text boxes are among them,
@@ -45,7 +45,7 @@ These come across:
 - part of a document in two or three columns, where the rest is in one
 - pictures, with their alt text, and those that stand side by side in a table of
   their own. One between two steps of a numbered list is in the first of them, so the
-  numbers go on
+  numbers go on. One that the words go round stands on its own before them, at the same side
 - words that are clearly larger or smaller than those round them, and a large first letter,
   which goes back to its word
 - words in another language than the rest, where the file says which
@@ -66,12 +66,13 @@ These come across:
 - page size, margins, columns and text size
 - the language, from the letters it is in where the file says English of a document
   that is not. One in Arabic or Hebrew still runs from the right
-- indented first lines, where most of the text has them, and lines that are one and a half
+- indented first lines, where most of the text has them, also under headings, and lines that are one and a half
   or double as far apart in most of the text
 - numbers for the lines
 - where the page numbers start again or change to i, ii, iii, and pages that have to be on
   the right or the left
-- the lines of an address, with no space between them
+- the lines of an address, with no space between them, and what is right under a name with
+  a price or a year at the side, as in a menu or a CV
 - long quotations that are set in from both sides, or from the left with where they are
   from in brackets at the end
 - the header, the footer and the page number, with "Page 1" as it was, which you can change in **Settings**, and
@@ -122,6 +123,8 @@ You see what it found, and take the tick off what should stay as it is:
   right number when the clause moves
 - a heading with a colour behind it stays in its box
 - a line such as "Table 1: Budget" beside a table or picture becomes its caption
+- the places that say "Table 1" or "Fig. 2" follow that table or figure, so they stay right
+  when another goes before it
 - headings that all have the same colour, a line under them or their place in the middle
   have it from then on as one setting
 - a table of contents with typed dots and page numbers becomes one that Quoin keeps

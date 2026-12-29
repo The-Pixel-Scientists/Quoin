@@ -9,6 +9,17 @@ use serde::Deserialize;
 
 use super::{CellBlock, Document, Draft, EditError, Patch, Shape, arguments, inside, named};
 
+/// Has the words of a cell be white where the colour behind it is a dark one,
+/// as they are in Word (issue #549). Words with a colour of their own keep it,
+/// and headings go without the one that they have in the document.
+pub const LIGHT_WORDS: &str = "#show table.cell: it => if type(it.fill) == color and luma(it.fill).components().first() < 46% { set text(fill: white); show heading: set text(fill: white); it } else { it }\n";
+
+/// Whether white words are easier to read on a colour than black ones.
+pub fn is_dark(colour: [u8; 3]) -> bool {
+    let [r, g, b] = colour.map(|part| (f64::from(part) / 255.0).powf(2.2));
+    0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179
+}
+
 /// Which lines a table has.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

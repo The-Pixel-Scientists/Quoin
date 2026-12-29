@@ -29,6 +29,7 @@ const STANDS: HtmlAttr = HtmlAttr::constant("data-stands");
 const CELLS: HtmlAttr = HtmlAttr::constant("data-cells");
 const LINES: HtmlAttr = HtmlAttr::constant("data-lines");
 const FILL: HtmlAttr = HtmlAttr::constant("data-fill");
+const LIGHT: HtmlAttr = HtmlAttr::constant("data-light");
 const TURNED: HtmlAttr = HtmlAttr::constant("data-turned");
 
 /// A line at one side of a cell.
@@ -339,16 +340,17 @@ fn digits(paint: &Paint) -> String {
 }
 
 /// Takes the boxes away, and gives each table and cell what they say.
-pub(crate) fn settle(document: &mut HtmlDocument) {
-    settle_in(document.root_mut());
+/// Where `light`, the words of dark cells are white.
+pub(crate) fn settle(document: &mut HtmlDocument, light: bool) {
+    settle_in(document.root_mut(), light);
 }
 
-fn settle_in(el: &mut HtmlElement) {
+fn settle_in(el: &mut HtmlElement, light: bool) {
     for child in el.children.make_mut() {
         let HtmlNode::Element(e) = child else {
             continue;
         };
-        settle_in(e);
+        settle_in(e, light);
         let Some(columns) = attr(e, "data-columns").map(str::to_owned) else {
             continue;
         };
@@ -360,7 +362,7 @@ fn settle_in(el: &mut HtmlElement) {
         let Some(mut table) = held else { continue };
         table.attrs.push(COLUMNS, columns);
         if let Some(cells) = cells {
-            give(&mut table, &mut cells.split('|'));
+            give(&mut table, &mut cells.split('|'), light);
         }
         if let Some(rows) = attr(e, "data-rows").map(str::to_owned) {
             heighten(&mut table, &mut rows.split(' '));
@@ -383,13 +385,13 @@ fn settle_in(el: &mut HtmlElement) {
 }
 
 /// Gives the cells of a table, which are in order, what each is `told`.
-fn give<'a>(el: &mut HtmlElement, told: &mut impl Iterator<Item = &'a str>) {
+fn give<'a>(el: &mut HtmlElement, told: &mut impl Iterator<Item = &'a str>, light: bool) {
     for child in el.children.make_mut() {
         let HtmlNode::Element(e) = child else {
             continue;
         };
         if !matches!(&*tag(e), "td" | "th") {
-            give(e, told);
+            give(e, told, light);
             continue;
         }
         let Some(told) = told.next() else { return };
@@ -406,6 +408,9 @@ fn give<'a>(el: &mut HtmlElement, told: &mut impl Iterator<Item = &'a str>) {
             if !it.is_empty() {
                 e.attrs.push(name, it);
             }
+        }
+        if light && fill(e).is_some_and(|f| quoin_source::is_dark(parts(f))) {
+            e.attrs.push(LIGHT, "yes");
         }
         if !way.is_empty() {
             // The cell says it, so that its words are as those of any other.
@@ -504,6 +509,18 @@ pub(crate) fn fill(cell: &HtmlElement) -> Option<&str> {
     attr(cell, "data-fill")
 }
 
+/// Whether the words of `cell` are white, as what is behind them is dark.
+pub(crate) fn is_on_dark(cell: &HtmlElement) -> bool {
+    attr(cell, "data-light").is_some()
+}
+
+/// The red, green and blue of a colour of six digits.
+fn parts(digits: &str) -> [u8; 3] {
+    let n = u32::from_str_radix(digits, 16).unwrap_or(0xffffff);
+    let [_, r, g, b] = n.to_be_bytes();
+    [r, g, b]
+}
+
 /// How wide the columns of a table are. Nothing when all of them only fit
 /// their words.
 pub(crate) fn widths(table: &HtmlElement) -> Option<Vec<Width>> {
@@ -591,7 +608,9 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
         if let Some(fill) = fill(el) {
             css.push(format!("background: #{}", fill.to_lowercase()));
             // The page may be dark, and this is not.
-            if is_light(fill) {
+            if is_on_dark(el) {
+                css.push("color: #ffffff".into());
+            } else if is_light(fill) {
                 css.push("color: #1f2328".into());
             }
             css.push("print-color-adjust: exact".into());
@@ -610,7 +629,7 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
         }
         el.attrs
             .0
-            .retain(|(n, _)| ![LINES, FILL, STANDS, TURNED].contains(n));
+            .retain(|(n, _)| ![LINES, FILL, STANDS, TURNED, LIGHT].contains(n));
         if !css.is_empty() {
             style(el, &css.join("; "));
         }
@@ -643,8 +662,7 @@ fn has_lines(el: &HtmlElement) -> bool {
 
 /// Whether black words are easy to read on a colour.
 fn is_light(digits: &str) -> bool {
-    let n = u32::from_str_radix(digits, 16).unwrap_or(0xffffff);
-    let [_, r, g, b] = n.to_be_bytes().map(f64::from);
+    let [r, g, b] = parts(digits).map(f64::from);
     0.299 * r + 0.587 * g + 0.114 * b > 140.0
 }
 

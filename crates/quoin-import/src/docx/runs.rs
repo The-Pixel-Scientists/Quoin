@@ -657,7 +657,11 @@ impl Word<'_> {
             } else {
                 own.or(whole)
             };
-            self.picture(&ids, alt.clone(), width, line);
+            let side = match one && boxes.is_empty() && self.depth <= 3 {
+                true => floats(node, width, self.text_width),
+                false => Align::Auto,
+            };
+            self.picture(&ids, alt.clone(), width, side, line);
         }
         let found = !pictures.is_empty() || !boxes.is_empty();
         if let Some(high) = to_draw_in(node).filter(|_| pictures.is_empty()) {
@@ -704,7 +708,7 @@ impl Word<'_> {
                 let points: f64 = value.trim().strip_suffix("pt")?.parse().ok()?;
                 Some(points / 72.0 * 2.54)
             });
-            self.picture(&[id.to_string()], alt.to_string(), width, line);
+            self.picture(&[id.to_string()], alt.to_string(), width, Align::Auto, line);
         } else if let Some(text) = find("txbxContent") {
             self.text_box(text);
         } else if find("shape").is_some() || find("group").is_some() {
@@ -718,6 +722,7 @@ impl Word<'_> {
         ids: &[String],
         alt: String,
         width: Option<f64>,
+        side: Align,
         line: &mut Line,
     ) {
         let mut missed = None;
@@ -749,7 +754,7 @@ impl Word<'_> {
                         path,
                         alt,
                         width: width.map(Width::Cm),
-                        side: Align::Auto,
+                        side,
                     }));
                     return;
                 }
@@ -1024,4 +1029,35 @@ fn to_draw_in(drawing: Node) -> Option<f64> {
     let high: f64 = attr(child(inside, "extent")?, "cy")?.parse().ok()?;
     let high = high / 360_000.0;
     (rect && line && quoin_source::BOX_HIGH.contains(&high)).then_some(high)
+}
+
+/// Where across the page a picture is that Word has the words go round, and
+/// automatic for one that is among them.
+fn floats(drawing: Node, width: Option<f64>, text: i64) -> Align {
+    let find = |n: Node, name: &str| -> Option<String> {
+        let found = n.descendants().find(|n| n.tag_name().name() == name)?;
+        Some(found.text()?.trim().to_string())
+    };
+    // A smaller one is a sign beside some words.
+    let Some(width) = width.filter(|w| *w > 1.0) else {
+        return Align::Auto;
+    };
+    let across = child(drawing, "anchor").and_then(|a| child(a, "positionH"));
+    let Some(across) = across else {
+        return Align::Auto;
+    };
+    if let Some(side) = find(across, "align") {
+        return match side.as_str() {
+            "right" | "outside" => Align::Right,
+            "center" => Align::Centre,
+            _ => Align::Left,
+        };
+    }
+    let start: Option<f64> = find(across, "posOffset").and_then(|o| o.parse().ok());
+    let middle = start.unwrap_or(0.0) / 360_000.0 + width / 2.0;
+    match middle * 567.0 / text.max(1) as f64 {
+        at if at < 0.4 => Align::Left,
+        at if at > 0.6 => Align::Right,
+        _ => Align::Centre,
+    }
 }

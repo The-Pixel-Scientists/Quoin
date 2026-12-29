@@ -11,9 +11,9 @@ use std::fmt::Write as _;
 
 use quoin_source::{
     APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, Document, EVEN_COLUMNS,
-    HEADING_LINES, INDEX_FILE, ITEMS, LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS,
-    TOGETHER, TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks, unnumbered_rule,
-    with_tabs, with_ticks,
+    HEADING_LINES, INDEX_FILE, ITEMS, LIGHT_WORDS, LONG_TABLES, NextPage, STYLES_FILE, TAB,
+    TITLE_ACROSS, TOGETHER, TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks,
+    unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -91,11 +91,17 @@ pub fn write(doc: &Doc) -> String {
     if doc.blocks.iter().any(columns) {
         out.push_str(EVEN_COLUMNS);
     }
+    if doc.dark_cells {
+        out.push_str(LIGHT_WORDS);
+    }
     let mut paragraphs = Vec::new();
     if let Some(ems) = doc.indent.filter(|e| (0.1..10.0).contains(e)) {
         // No more between them than between lines, which is Typst's own.
         let ems = number((ems * 10.0).round() / 10.0);
-        paragraphs.push(format!("first-line-indent: {ems}em"));
+        paragraphs.push(match doc.all_indented {
+            true => format!("first-line-indent: (amount: {ems}em, all: true)"),
+            false => format!("first-line-indent: {ems}em"),
+        });
     }
     let lines = doc.apart.ems();
     if let Some((leading, _)) = lines {

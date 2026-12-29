@@ -81,7 +81,7 @@ it('says that lines are written by hand, and leaves them unless others are chose
   await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setTableLook', from: cell.table.start, to: cell.table.end, shades: 'rows' }));
 });
 
-it('puts a colour behind the cells, and warns of one too dark for black words', async () => {
+it('puts a colour behind the cells, with white words on a dark one', async () => {
   const user = userEvent.setup();
   const { edits, apply } = sent();
   const cell = cells.find((c) => c.behind) as CellPlace;
@@ -89,9 +89,10 @@ it('puts a colour behind the cells, and warns of one too dark for black words', 
   const at = { from: 5, to: 9, block: null };
   render(<ColourDialog open at={at} behind={block} now={cell.behind} template={{ headings: '#12263a' }} apply={apply} onClose={() => {}} />);
   await user.click(screen.getByRole('button', { name: 'Headings' }));
-  expect(screen.getByText(/Black words are hard to read/)).toBeTruthy();
+  expect(screen.getByText('Like this').style.color).toBe('rgb(255, 255, 255)');
   await user.click(screen.getByRole('button', { name: 'Blue' }));
-  expect(screen.queryByText(/hard to read/)).toBeNull();
+  expect(screen.getByText('Like this').style.color).toBe('rgb(0, 0, 0)');
+  expect(screen.queryByText(/easy to read/)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Use this colour' }));
   await waitFor(() => expect(edits).toEqual([{ op: 'fillCells', from: 5, to: 9, block, colour: [219, 233, 251] }]));
   await user.click(screen.getByRole('button', { name: 'Take the colour off' }));

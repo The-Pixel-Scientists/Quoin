@@ -62,3 +62,15 @@ it('leaves clauses typed where the headings keep their typed numbers', async () 
   await user.click(screen.getByRole('checkbox', { name: /^Keep them dry/ }));
   expect(ticks()).toEqual([true, true, false, false]);
 });
+
+it('leaves mentions of a table typed where its caption stays typed (#552)', async () => {
+  const onTidy = vi.fn();
+  render(<TidyDialog found={[one(0, 'caption', 'Boats by port', 1), one(1, 'figures', 'Table 1', 2)]} refused={null} onTidy={onTidy} onClose={() => {}} />);
+  const [caption, figures] = screen.getAllByRole('checkbox') as HTMLInputElement[];
+  expect(screen.getByText(/2 places say the number of one, such as Table 1/)).toBeTruthy();
+  await userEvent.click(caption!);
+  expect(figures!.checked).toBe(false);
+  await userEvent.click(caption!);
+  await userEvent.click(figures!);
+  expect(figures!.checked).toBe(true);
+});

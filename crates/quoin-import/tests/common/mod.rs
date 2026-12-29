@@ -105,6 +105,7 @@ pub fn check(imported: &Imported) {
                 && *t != quoin_source::LONG_TABLES.trim_end()
                 && *t != quoin_source::TOGETHER_FITS.trim_end()
                 && *t != quoin_source::EVEN_COLUMNS.trim_end()
+                && *t != quoin_source::LIGHT_WORDS.trim_end()
                 && *t != quoin_source::CHAPTERS.trim_end()
                 && !quoin_source::ITEMS.lines().any(|rule| rule == *t)
                 && !(t.starts_with("#show <") && t.ends_with(">: set heading(numbering: none)"))

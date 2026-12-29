@@ -1449,6 +1449,7 @@ impl Reader<'_> {
                 let options = settings(&options);
                 match package.trim() {
                     "geometry" => self.margins(&options),
+                    "indentfirst" => self.doc.all_indented = true,
                     // The last language is the one it starts in.
                     "babel" => {
                         for (key, _) in &options {

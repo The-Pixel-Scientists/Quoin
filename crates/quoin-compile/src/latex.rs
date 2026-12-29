@@ -113,7 +113,9 @@ pub(crate) fn latex(
         edges,
         sure_room: SURE_ROOM,
         all_in_columns: look.columns > 1,
-        indented: look.is_indented(),
+        indented: look.is_indented() && !look.all_indented,
+        all_indented: look.all_indented,
+        spaced: look.between() > 0.0,
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -231,6 +233,10 @@ struct Writer<'a> {
     /// Whether the first line of a paragraph after another starts further in,
     /// and where the last paragraph ended in `out`.
     indented: bool,
+    /// Whether every one starts further in, but for words in a block (#551).
+    all_indented: bool,
+    /// Whether there is space between two paragraphs.
+    spaced: bool,
     flowed: Option<usize>,
 }
 
@@ -467,7 +473,11 @@ impl<'a> Writer<'a> {
             // It does nothing at the start of one.
             let before = self.out.trim_end();
             let starts = [" &", "\\\\", "\\hline", "{"];
-            if !self.out.ends_with("\\par ") && !starts.iter().any(|s| before.ends_with(s)) {
+            let first = self.out.len() == self.cell_starts;
+            if !first
+                && !self.out.ends_with("\\par ")
+                && !starts.iter().any(|s| before.ends_with(s))
+            {
                 self.out.push_str("\\par ");
             }
             return;
@@ -800,6 +810,10 @@ impl<'a> Writer<'a> {
         self.paragraph_break();
         self.anchor(attr(el, "id"));
         let _ = writeln!(self.out, "\\begin{{{env}}}");
+        if let Some(light) = look.on_dark().filter(|_| has_heading(el)) {
+            let light = light.trim_start_matches('#').to_uppercase();
+            let _ = writeln!(self.out, "\\definecolor{{headings}}{{HTML}}{{{light}}}");
+        }
         // A box starts afresh inside.
         self.out.push_str(match self.to_a_side {
             Some("center") => "\\centering\n",
@@ -1332,6 +1346,9 @@ impl<'a> Writer<'a> {
             // What a template sets apart, such as the lines of a title page.
             "div" => {
                 self.paragraph_break();
+                if self.all_indented && !self.in_cell && ends_in_words(el) && !contains(el, "p") {
+                    self.out.push_str("\\noindent ");
+                }
                 self.anchor(id);
                 self.children(el);
                 self.paragraph_break();
@@ -1996,6 +2013,7 @@ impl<'a> Writer<'a> {
                     self.children(c.cell);
                     let end = self.out.trim_end_matches("\\par ").len();
                     self.out.truncate(end);
+                    self.space_in_cell();
                 }
                 // Large letters would be cut by the top edge of the colour.
                 if let Some(share) = largest(&self.out[self.cell_starts..])
@@ -2004,6 +2022,13 @@ impl<'a> Writer<'a> {
                 {
                     let high = format!("\\rule{{0pt}}{{{:.1}em}}", share * 0.8 + 0.2);
                     self.out.insert_str(self.cell_starts, &high);
+                }
+                if table_look::is_on_dark(c.cell) {
+                    // A colour by itself would be a line of its own.
+                    let block = self.out[self.cell_starts..].starts_with("\\begin{");
+                    let start = if block { "" } else { "\\leavevmode" };
+                    let light = format!("{start}\\color[HTML]{{FFFFFF}}");
+                    self.out.insert_str(self.cell_starts, &light);
                 }
                 if way.is_some() {
                     // Several lines need something to end them in.
@@ -2032,6 +2057,21 @@ impl<'a> Writer<'a> {
         self.in_cell = before;
         self.sure_room = outer_room;
         let _ = write!(self.out, "\\end{{{name}}}");
+    }
+
+    /// Puts space between the paragraphs of the cell just written. The first
+    /// has none over it, or it would not be level with the next cell's.
+    fn space_in_cell(&mut self) {
+        let cell = &self.out[self.cell_starts..];
+        if self.spaced
+            && !cell.contains("\\ttfamily")
+            && !cell.contains("\\begin{tabular")
+            && let Some(at) = cell.find("\\par ")
+        {
+            let at = self.cell_starts + at + "\\par".len();
+            let space = "\\setlength{\\parskip}{0.5\\baselineskip}";
+            self.out.insert_str(at, space);
+        }
     }
 
     /// The side `el` is set to, as LaTeX says it: there, left is the side
@@ -2232,13 +2272,52 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// A line that is all of one size with what says so round the rest of it, as
+/// a paragraph can end in that but not in bold or a colour.
+fn size_outside(line: &str) -> Option<String> {
+    let mut rest = line;
+    let mut round = 0;
+    loop {
+        rest = match rest.strip_prefix("\\textcolor[HTML]{") {
+            Some(coloured) => coloured.split_once("}{")?.1,
+            None => match ["\\textbf{", "\\emph{"].map(|m| rest.strip_prefix(m)) {
+                [Some(inside), _] | [_, Some(inside)] => inside,
+                _ => break,
+            },
+        };
+        round += 1;
+    }
+    let before = &line[..line.len() - rest.len()];
+    let (size, words) = rest.strip_prefix("\\sized{")?.split_once("}{")?;
+    let words = words.strip_suffix(&"}".repeat(round + 1))?;
+    // The last sign of the words may be a brace of their own.
+    let mut depth = 0;
+    let mut escaped = false;
+    let inside = words.chars().all(|c| {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        depth >= 0
+    });
+    let ends = "}".repeat(round);
+    (round > 0 && inside && depth == 0 && !escaped)
+        .then(|| format!("\\sized{{{size}}}{{{before}{words}{ends}}}"))
+}
+
 /// `tex` with each paragraph that is all of one size ended inside of it, as
 /// LaTeX has the lines of one as far apart as its end says.
 fn own_lines(tex: &str) -> Cow<'_, str> {
     const START: &str = "\n\\sized{";
-    if !tex.contains(START) {
+    if !tex.contains("\\sized{") {
         return Cow::Borrowed(tex);
     }
+    let lines = tex.split('\n');
+    let lines = lines.map(|l| size_outside(l).map_or(Cow::Borrowed(l), Cow::Owned));
+    let tex: &str = &lines.collect::<Vec<_>>().join("\n");
     let mut out = String::with_capacity(tex.len());
     let mut rest = tex;
     while let Some(at) = rest.find(START) {
@@ -2273,6 +2352,13 @@ fn own_lines(tex: &str) -> Cow<'_, str> {
     }
     out.push_str(rest);
     Cow::Owned(out)
+}
+
+/// Whether there is a heading in `el`.
+fn has_heading(el: &HtmlElement) -> bool {
+    ["h2", "h3", "h4", "h5", "h6"]
+        .iter()
+        .any(|h| contains(el, h))
 }
 
 /// How narrow the text of a page can be, in points.

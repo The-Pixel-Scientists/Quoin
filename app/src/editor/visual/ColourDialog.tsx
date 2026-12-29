@@ -9,12 +9,12 @@ import { useEffect, useId, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import { LOOK_COLOURS, READABLE, cleanColour, contrast, hardToRead } from '../../template/look.ts';
+import { LOOK_COLOURS, READABLE, cleanColour, contrast, hardToRead, isDark } from '../../template/look.ts';
 import type { LookValue } from '../../template/look.ts';
 import type { At } from './InsertTools.tsx';
 import type { CellBlock, Edit } from './model.ts';
 
-/** Light enough for black words in any print. */
+/** Light enough for black words in any print, and then dark enough for white ones. */
 const BEHIND = [
   ['Grey', '#e8e8e8'],
   ['Yellow', '#fff2b8'],
@@ -23,6 +23,10 @@ const BEHIND = [
   ['Pink', '#fbdfe2'],
   ['Green', '#d9f0dd'],
   ['Blue', '#dbe9fb'],
+  ['Dark grey', '#3d4148'],
+  ['Dark red', '#8f1d18'],
+  ['Dark green', '#1b5e3a'],
+  ['Dark blue', '#1f3864'],
 ] as const;
 
 /** Dark enough to be read on white. */
@@ -62,8 +66,9 @@ export function ColourDialog({ open, at, behind = null, now, template, apply, on
 
   const colour = cleanColour(typed);
   const wrong = typed.trim() !== '' && colour === null;
-  const dark = colour !== null && contrast('#000000', colour) < READABLE;
-  const warning = behind ? (dark ? 'Black words are hard to read on this one. Give the words in the cells a light colour too.' : null) : colour && hardToRead({ text: colour }, 'text');
+  const words = colour !== null && isDark(colour) ? '#ffffff' : '#000000';
+  const poor = colour !== null && contrast(words, colour) < READABLE;
+  const warning = behind ? (poor ? 'Neither black nor white words are easy to read on this one.' : null) : colour && hardToRead({ text: colour }, 'text');
   // Two of a template's colours are often the same.
   const own = LOOK_COLOURS.flatMap(([key, name]): { name: string; value: string }[] => {
     const value = cleanColour(String(template[key] ?? ''));
@@ -141,7 +146,7 @@ export function ColourDialog({ open, at, behind = null, now, template, apply, on
           className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm"
         />
         {colour && (
-          <span aria-hidden className="rounded-md border border-divider px-2.5 py-1.5 text-sm whitespace-nowrap" style={behind ? { color: '#000', background: colour } : { color: colour, background: '#fff' }}>
+          <span aria-hidden className="rounded-md border border-divider px-2.5 py-1.5 text-sm whitespace-nowrap" style={behind ? { color: words, background: colour } : { color: colour, background: '#fff' }}>
             Like this
           </span>
         )}

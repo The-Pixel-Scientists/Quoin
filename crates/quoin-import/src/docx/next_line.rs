@@ -7,12 +7,17 @@ use roxmltree::Node;
 
 use super::blocks::split_caption;
 use super::styles::Look;
+use super::tabs::Tab;
 use super::{Word, words_in};
-use crate::model::{BOXES, Block, Inline, plain};
+use quoin_source::{DOTS, TO_RIGHT};
+
+use crate::model::{BOXES, Block, Inline, Mark, plain};
 use crate::xml::{attr, child, elements};
 
 /// The longest that one of them is.
 const SHORT: usize = 60;
+/// The longest that goes under a name with a price or a year at the side.
+const SMALL: usize = 240;
 /// How much space there may be between two, in centimetres.
 const CLOSE: f64 = 0.06;
 /// Signs that people type for a bullet.
@@ -25,7 +30,8 @@ impl Word<'_> {
         let Some(before) = before.filter(|b| b.tag_name().name() == "p") else {
             return false;
         };
-        if !is_line(node) || !is_line(before) {
+        let to_side = self.is_to_side(before);
+        if !is_words(node, if to_side { SMALL } else { SHORT }) || !to_side && !is_line(before) {
             return false;
         }
         let ends = words_in(before);
@@ -47,6 +53,20 @@ impl Word<'_> {
             && same(|l| l.first)
             && under.first.unwrap_or(0.0) <= 0.1
             && under.hang.unwrap_or(0.0) <= 0.1
+    }
+
+    /// Whether the paragraph `node` is some words and others at the side, as
+    /// a dish and its price are.
+    fn is_to_side(&self, node: Node) -> bool {
+        let runs = || elements(node).filter(|n| n.tag_name().name() == "r");
+        let tabs = runs().flat_map(elements);
+        let one = tabs.filter(|n| n.tag_name().name() == "tab").count() == 1;
+        let bare = |n: Node| n.tag_name().name() == "t" && n.text().is_some_and(|t| !t.is_empty());
+        let words = |n: Option<Node>| n.is_some_and(|r| elements(r).any(bare));
+        one && words(runs().next())
+            && words(runs().last())
+            && (self.tabs_in(node).values()).any(|t| matches!(t, Tab::Dots | Tab::Gap))
+            && is_words_with(node, SHORT, &["tab"])
     }
 
     /// Everything that is said of how a paragraph looks.
@@ -77,6 +97,24 @@ fn style_of<'a>(node: Node<'a, '_>) -> Option<&'a str> {
 /// Whether the paragraph `node` is a short line of nothing but words, and none
 /// that somebody typed a bullet or a number before.
 pub(super) fn is_line(node: Node) -> bool {
+    is_words(node, SHORT)
+}
+
+/// Whether the paragraph `node` is a name that starts with a letter for the
+/// first of it, such as "N. Okoro", which could be an answer A of several too.
+pub(super) fn is_name(node: Node) -> bool {
+    let words = words_in(node);
+    let words: Vec<&str> = words.split_whitespace().collect();
+    let capital = |w: &&str| w.starts_with(char::is_uppercase);
+    (2..=4).contains(&words.len()) && words.iter().all(capital)
+}
+
+fn is_words(node: Node, most: usize) -> bool {
+    is_words_with(node, most, &[])
+}
+
+/// The same for up to `most` letters, where `more` may be in its runs too.
+fn is_words_with(node: Node, most: usize, more: &[&str]) -> bool {
     const WORDS: [&str; 9] = [
         "r",
         "rPr",
@@ -88,7 +126,13 @@ pub(super) fn is_line(node: Node) -> bool {
         "bookmarkEnd",
         "lastRenderedPageBreak",
     ];
-    let inside = |n: Node| elements(n).any(|n| !WORDS.contains(&n.tag_name().name()));
+    let inside = |n: Node| {
+        elements(n).any(|n| {
+            let name = n.tag_name().name();
+            let next_line = name == "br" && attr(n, "type").is_none();
+            !next_line && !WORDS.contains(&name) && !more.contains(&name)
+        })
+    };
     let settings = child(node, "pPr");
     let has = |name| settings.is_some_and(|p| child(p, name).is_some());
     if inside(node)
@@ -105,7 +149,7 @@ pub(super) fn is_line(node: Node) -> bool {
     let counted = first.ends_with(['.', ')'])
         && (first.chars().count() < 3 || first.starts_with(|c: char| c.is_ascii_digit()));
     !words.is_empty()
-        && words.chars().count() <= SHORT
+        && words.chars().count() <= most
         && !counted
         && !first.starts_with(|c| BULLETS.contains(c))
         && !words.contains(['_', '…', '\t'])
@@ -134,7 +178,15 @@ pub(super) fn goes_on<'a>(
     };
     let start = words.iter().rposition(|r| *r == Inline::LineBreak);
     let line = &words[start.map_or(0, |n| n + 1)..];
-    let apart = !at_side && (stands_out(runs) || stands_out(line) && !room);
+    let to_side = |r: &Inline| matches!(r, Inline::Call(c) if c == DOTS || c == TO_RIGHT);
+    let apart = match line.iter().any(to_side) {
+        // What says more of it is often in italics.
+        true => runs.iter().all(|r| {
+            matches!(r, Inline::Text(t) if t.trim().is_empty())
+                || matches!(r, Inline::Marked(Mark::Strong, _))
+        }),
+        false => !at_side && (stands_out(runs) || stands_out(line) && !room),
+    };
     (!apart && !plain(line).trim().is_empty()).then_some(words)
 }
 

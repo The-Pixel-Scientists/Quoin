@@ -21,8 +21,13 @@ pub(super) struct Indents {
     /// starts than the paragraph itself, in centimetres, and how many letters
     /// it has.
     starts: Vec<(f64, usize)>,
+    /// The same of the others, such as the first under a heading, but for
+    /// short lines.
+    firsts: Vec<(f64, usize)>,
     /// The short lines that start where the others do.
     flush: HashSet<String>,
+    /// The words of every paragraph that does.
+    level: HashSet<String>,
     /// How many paragraphs were taken for quotations by where they are.
     quoted: usize,
     /// Whether the paragraph before is one to quote after: it ends in a colon
@@ -45,9 +50,14 @@ impl Indents {
         let letters = words.chars().count();
         if follows {
             self.starts.push((place.first, letters));
+        } else if letters >= SHORT {
+            self.firsts.push((place.first, letters));
         }
-        if place.first <= 0.1 && letters < SHORT {
-            self.flush.insert(words.trim().to_string());
+        if place.first <= 0.1 {
+            self.level.insert(words.trim().to_string());
+            if letters < SHORT {
+                self.flush.insert(words.trim().to_string());
+            }
         }
     }
 
@@ -68,18 +78,27 @@ impl Indents {
     }
 
     /// How far in the first line of a paragraph starts, in ems, where most of
-    /// the text that follows another paragraph has one further in.
+    /// the text that follows another paragraph has one further in, or most of
+    /// the rest where hardly any does.
     pub(super) fn first_line(&self, points: Option<f64>) -> Option<f64> {
-        let further = || self.starts.iter().filter(|(first, _)| *first > 0.1);
-        let whole: usize = self.starts.iter().map(|(_, letters)| letters).sum();
-        if further().map(|(_, letters)| letters).sum::<usize>() * 2 <= whole {
-            return None;
-        }
-        let mut further: Vec<f64> = further().map(|(first, _)| *first).collect();
+        let these = match mostly(&self.starts) {
+            true => &self.starts,
+            false if self.of_all() => &self.firsts,
+            false => return None,
+        };
+        let further = these.iter().filter(|(first, _)| *first > 0.1);
+        let mut further: Vec<f64> = further.map(|(first, _)| *first).collect();
         further.sort_by(f64::total_cmp);
         // Word's own size, where none is given.
         let em = points.unwrap_or(10.0) / 72.0 * 2.54;
         Some(further.get(further.len() / 2)? / em)
+    }
+
+    /// Whether the paragraphs that follow no other start further in too.
+    pub(super) fn of_all(&self) -> bool {
+        let letters = |these: &[(f64, usize)]| these.iter().map(|(_, n)| n).sum::<usize>();
+        let few = letters(&self.starts) < letters(&self.firsts);
+        mostly(&self.firsts) && (mostly(&self.starts) || (few && self.firsts.len() > 1))
     }
 
     /// Sees to what only the whole document shows. `indented` is whether its
@@ -91,6 +110,22 @@ impl Indents {
         if indented {
             self.join(blocks);
         }
+    }
+
+    /// Which of `blocks` start where the others do, where the paragraphs of
+    /// the document all start further in.
+    pub(super) fn level(&self, blocks: &[Block]) -> Vec<usize> {
+        let starts = |b: &Block| {
+            let Block::Paragraph(words) = b else {
+                return false;
+            };
+            let first = words.split(|i| *i == Inline::LineBreak).next();
+            let first = plain(first.unwrap_or_default());
+            let whole = plain(words);
+            !first.trim().is_empty()
+                && (self.level.contains(first.trim()) || self.level.contains(whole.trim()))
+        };
+        (0..blocks.len()).filter(|n| starts(&blocks[*n])).collect()
     }
 
     /// Makes short lines one after another those of one paragraph, or all but
@@ -113,6 +148,14 @@ impl Indents {
         }
         *blocks = out;
     }
+}
+
+/// Whether most of the text in paragraphs that start so far in, and have so
+/// many letters, has its first line further in.
+fn mostly(these: &[(f64, usize)]) -> bool {
+    let all: usize = these.iter().map(|(_, letters)| letters).sum();
+    let further = these.iter().filter(|(first, _)| *first > 0.1);
+    further.map(|(_, letters)| letters).sum::<usize>() * 2 > all
 }
 
 /// Whether `words` end with where they come from, such as `(Okoro 14)`.

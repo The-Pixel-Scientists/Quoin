@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use quoin_source::Lines;
 use roxmltree::Node;
 
-use crate::model::{Block, Inline, Table, known_shades};
+use crate::model::{Table, known_shades};
 use crate::xml::{attr, child};
 
 /// The lines at the top, right, bottom and left of a table or cell, and
@@ -24,8 +24,6 @@ const SIDES: [&[&str]; 6] = [
     &["insideH"],
     &["insideV"],
 ];
-
-const WHITE: &str = "ffffff";
 
 /// The lines of a style for tables.
 #[derive(Debug, Default, Clone)]
@@ -112,9 +110,6 @@ pub(super) fn settle(table: &mut Table, node: Node, styles: &TableStyles, cells:
     let all = table.header.iter_mut().chain(&mut table.rows).flatten();
     for (n, (cell, place)) in all.zip(cells).enumerate() {
         cell.fill = fills[n];
-        if cell.fill.is_some_and(is_dark) {
-            lighten(&mut cell.blocks);
-        }
         if table.lines == Lines::None
             && let Some(edges) = &edges
         {
@@ -127,37 +122,6 @@ pub(super) fn settle(table: &mut Table, node: Node, styles: &TableStyles, cells:
                 bottom,
                 left && place.column == 0,
             ];
-        }
-    }
-}
-
-/// Whether white words are easier to read on a colour than black ones.
-fn is_dark(colour: [u8; 3]) -> bool {
-    let [r, g, b] = colour.map(|part| (f64::from(part) / 255.0).powf(2.2));
-    0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179
-}
-
-/// Makes the words of a dark cell white, as Word does with those that have
-/// no colour of their own. White ones came in as plain.
-fn lighten(blocks: &mut [Block]) {
-    for block in blocks {
-        match block {
-            Block::Paragraph(runs) | Block::Heading { body: runs, .. } => {
-                let mut out: Vec<Inline> = Vec::new();
-                for run in std::mem::take(runs) {
-                    match (out.last_mut(), run) {
-                        (_, run @ Inline::Coloured(..)) => out.push(run),
-                        (Some(Inline::Coloured(c, light)), run) if c == WHITE => light.push(run),
-                        (_, run) => out.push(Inline::Coloured(WHITE.into(), vec![run])),
-                    }
-                }
-                *runs = out;
-            }
-            Block::List { items, .. } => items.iter_mut().for_each(|i| lighten(i)),
-            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
-                lighten(inner)
-            }
-            _ => {}
         }
     }
 }

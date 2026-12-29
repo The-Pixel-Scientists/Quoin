@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::columns::Columns;
 use super::indents::Place;
 use super::lines::shade;
-use super::next_line::{goes_on, is_line};
+use super::next_line::{goes_on, is_line, is_name};
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
 use super::{MAX_DEPTH, Target, Word, equations, forms, sizes, words_in};
@@ -18,8 +18,8 @@ use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
     Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, Style, boxed_item,
-    cross_boxes, named, own_name, plain, settle_gaps, settle_rules, settle_spaces, settle_tabs,
-    take_box, without_mark,
+    cross_boxes, named, own_name, plain, settle_addresses, settle_after_rules, settle_gaps,
+    settle_rules, settle_spaces, settle_tabs, take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -365,6 +365,7 @@ impl Word<'_> {
         line.close_to(0);
         settle_rules(&mut line.done);
         settle_gaps(&mut line.done);
+        settle_addresses(&mut line.done);
         let tab = |r: &&Inline| **r == Inline::Tab;
         line.set_in =
             line.done.first() == Some(&Inline::Tab) && line.done.iter().filter(tab).count() == 1;
@@ -375,6 +376,7 @@ impl Word<'_> {
         if keeps && matches!(role, Role::Body | Role::Own(_)) {
             settle_spaces(&mut line.done);
         }
+        settle_after_rules(&mut line.done);
         for f in &mut self.fields {
             f.wraps = 0;
         }
@@ -472,10 +474,6 @@ impl Word<'_> {
     /// beside it, which is empty when the line stands on its own.
     fn ruled(&self, node: Node, line: &Line, role: &Role, style: Option<&str>) -> (bool, bool) {
         const NONE: (bool, bool) = (false, false);
-        // A column that fits its words has no width to give a line.
-        if node.ancestors().any(|n| n.tag_name().name() == "tc") {
-            return NONE;
-        }
         let shape =
             |n: Node| n.tag_name().name() == "rect" && attr(n, "hr").is_some_and(|v| v != "f");
         if node.descendants().any(shape) {
@@ -603,6 +601,22 @@ impl Word<'_> {
             return;
         }
         self.count_among_words(&runs);
+
+        // A picture that the words go round is one of its own, before them.
+        let floats = |r: &Inline| matches!(r, Inline::Picture(p) if p.side != Align::Auto);
+        let heading = matches!(role, Role::Title | Role::Heading(_));
+        if runs.iter().any(floats)
+            && !only_pictures(&runs)
+            && (heading || self.list_of(style, settings).is_none())
+        {
+            let (floating, rest) = runs.into_iter().partition(floats);
+            runs = rest;
+            out.push(Piece::Pictures {
+                runs: floating,
+                bookmarks: Vec::new(),
+                set_in: false,
+            });
+        }
 
         match role {
             Role::Title | Role::Heading(_) => {
@@ -768,7 +782,9 @@ impl Word<'_> {
             // In a cell, it is the cell that has a side.
             let side = look.align.filter(|_| self.depth <= 3);
             for r in &mut runs {
-                if let (Inline::Picture(p), Some(side)) = (r, side) {
+                if let (Inline::Picture(p), Some(side)) = (r, side)
+                    && p.side == Align::Auto
+                {
                     p.side = side;
                 }
             }
@@ -1621,7 +1637,7 @@ fn space_of(node: Node) -> Option<Space> {
     // Room for a name to be signed is between two short lines.
     let mut upper = node.prev_siblings().filter(Node::is_element);
     let upper = upper.find(|n| !empty(n));
-    let short = |n: Option<Node>| n.is_some_and(is_line);
+    let short = |n: Option<Node>| n.is_some_and(|n| is_line(n) || is_name(n));
     let signed = lines > 2 && short(upper) && short(next);
     (signed && lines <= MANY || (SOME..=MANY).contains(&lines)).then_some(Space::Lines(lines))
 }

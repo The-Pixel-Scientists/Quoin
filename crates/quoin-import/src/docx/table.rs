@@ -8,7 +8,7 @@ use super::Word;
 use super::lines::{self, Placed};
 use super::sizes;
 use super::styles::twips;
-use crate::model::{Align, Block, Cell, Inline, Mark, Space, Table, shares, without_mark};
+use crate::model::{Align, Block, Cell, Inline, Mark, Space, Table, plain, shares, without_mark};
 use crate::notes::Kind;
 use crate::typst::is_row;
 use crate::xml::{attr, child, elements, is_on};
@@ -283,6 +283,12 @@ impl Word<'_> {
             let grid: Vec<f64> = grid.iter().map(|w| w - sides).collect();
             table.widths = shares(&grid);
         }
+        // A column that fits its words has no width to give a line.
+        if table.widths.is_empty() {
+            for cell in table.header.iter_mut().chain(&mut table.rows).flatten() {
+                cell.blocks.retain(|b| *b != Block::Rule);
+            }
+        }
         // A side every body cell of a column shares belongs to the column.
         lift_alignment(&mut table, columns);
         Block::Table(table)
@@ -323,7 +329,12 @@ pub(super) fn looks_like_header<'a>(
         return cells.any(|c| !c.blocks.is_empty());
     }
     let cells: Vec<&Cell> = cells.collect();
-    cells.iter().any(|c| !c.blocks.is_empty()) && cells.iter().all(|c| bold(c))
+    let words = || cells.iter().filter(|c| !c.blocks.is_empty());
+    // "Name:" has its answer beside it, and not under it.
+    let asks = |c: &&&Cell| matches!(c.blocks.last(), Some(Block::Paragraph(runs)) if plain(runs).trim_end().ends_with(':'));
+    words().next().is_some()
+        && cells.iter().all(|c| bold(c))
+        && words().filter(asks).count() * 2 < words().count()
 }
 
 /// Whether a table has a style with a look of its own.
@@ -337,44 +348,67 @@ pub(super) fn designed(table: Node) -> bool {
 /// Has a column whose cells are all at one side say so once, for all of them.
 /// An empty cell has no say, such as those beside the word Total.
 pub(super) fn lift_alignment(table: &mut Table, columns: usize) {
-    let simple = table
-        .rows
-        .iter()
-        .flatten()
-        .all(|c| c.columns == 1 && c.rows == 1);
-    if !simple || table.rows.is_empty() {
-        return;
-    }
+    let [heads, places] = [&table.header, &table.rows].map(|rows| starts(rows, columns));
     let sides: Vec<Align> = (0..columns)
         .map(|i| {
-            let column = table.rows.iter().filter_map(|r| r.get(i));
-            let mut column = column.filter(|c| !c.blocks.is_empty());
-            let first = column.next().map_or(Align::Auto, |c| c.align);
-            if column.all(|c| c.align == first) {
-                first
-            } else {
-                Align::Auto
+            let of = |rows: &[Vec<Cell>], places: &[Vec<usize>]| -> Vec<Align> {
+                let cells = rows.iter().flatten().zip(places.iter().flatten());
+                let here = cells.filter(|(c, at)| **at == i && !c.blocks.is_empty());
+                here.map(|(c, _)| c.align).collect()
+            };
+            let mut column = of(&table.rows, &places);
+            if column.is_empty() {
+                // One to fill in is as its heading is.
+                column = of(&table.header, &heads);
+            }
+            let first = column.first().copied().unwrap_or(Align::Auto);
+            match column.iter().all(|a| *a == first) {
+                true => first,
+                false => Align::Auto,
             }
         })
         .collect();
-    for row in &mut table.rows {
-        for (cell, side) in row.iter_mut().zip(&sides) {
-            if *side != Align::Auto {
-                cell.align = Align::Auto;
-            }
+    let rows = table.rows.iter_mut().flatten();
+    for (cell, at) in rows.zip(places.iter().flatten()) {
+        if sides[*at] != Align::Auto {
+            cell.align = Align::Auto;
         }
     }
     // Heading cells follow their column where they can.
-    for row in &mut table.header {
-        let mut at = 0;
-        for cell in row {
-            if sides.get(at) == Some(&cell.align) {
-                cell.align = Align::Auto;
-            }
-            at += cell.columns;
+    let rows = table.header.iter_mut().flatten();
+    for (cell, at) in rows.zip(heads.iter().flatten()) {
+        if sides[*at] == cell.align {
+            cell.align = Align::Auto;
         }
     }
     if sides.iter().any(|s| *s != Align::Auto) {
         table.align = sides;
     }
+}
+
+/// The column that each cell starts in.
+fn starts(rows: &[Vec<Cell>], columns: usize) -> Vec<Vec<usize>> {
+    // How many rows more a cell from above goes down each column.
+    let mut down = vec![0usize; columns];
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut at = 0;
+        let mut taken = vec![0; columns];
+        let place = |cell: &Cell| {
+            while down.get(at).is_some_and(|n| *n > 0) {
+                at += 1;
+            }
+            let start = at.min(columns.saturating_sub(1));
+            at += cell.columns;
+            for n in taken.iter_mut().take(at).skip(start) {
+                *n = cell.rows;
+            }
+            start
+        };
+        out.push(row.iter().map(place).collect());
+        for (left, new) in down.iter_mut().zip(taken) {
+            *left = (*left).max(new).saturating_sub(1);
+        }
+    }
+    out
 }

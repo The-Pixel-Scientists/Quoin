@@ -1424,7 +1424,10 @@ impl EditorDoc {
             | Edit::PasteHeld { .. } => self.doc.says_language().is_some(),
             _ => false,
         };
-        if needs.is_empty() && held.is_empty() && stray.is_empty() && !tabs && !kept && !speaks {
+        let dark =
+            matches!(edit, Edit::FillCells { colour: Some(c), .. } if quoin_source::is_dark(*c));
+        let others = tabs || kept || speaks || dark;
+        if needs.is_empty() && held.is_empty() && stray.is_empty() && !others {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
         let mut doc = self.doc.clone();
@@ -1451,6 +1454,10 @@ impl EditorDoc {
         }
         if speaks {
             let patch = doc.says_language();
+            add(&mut doc, patch);
+        }
+        if dark {
+            let patch = doc.lightens_cells();
             add(&mut doc, patch);
         }
         for need in needs {
@@ -3664,6 +3671,38 @@ mod tests {
         assert_eq!(v.source, "= Lemon cake\n");
         assert_eq!(v.caret, Some("= Lemon cake".len()));
         assert_eq!(edit(&mut doc, Edit::Undo).caret, Some(at));
+    }
+
+    #[test]
+    fn words_on_a_dark_cell_are_white() {
+        let text = "#table(\n  columns: 2,\n  [One], [Two],\n)\n";
+        let fill = |doc: &EditorDoc, colour| {
+            let from = doc.source().find("table(").unwrap();
+            Edit::FillCells {
+                from,
+                to: doc.source().trim_end().len(),
+                block: CellBlock {
+                    rows: [0, 0],
+                    columns: [0, 0],
+                },
+                colour: Some(colour),
+            }
+        };
+        let mut doc = EditorDoc::open(text, []);
+        let pale = fill(&doc, [0xdb, 0xe9, 0xfb]);
+        let v = edit(&mut doc, pale);
+        assert!(!v.source.contains("#show"), "{}", v.source);
+        for _ in 0..2 {
+            let dark = fill(&doc, [0x1f, 0x38, 0x64]);
+            let v = edit(&mut doc, dark);
+            let rule = quoin_source::LIGHT_WORDS;
+            assert_eq!(v.source.matches(rule).count(), 1, "{}", v.source);
+            assert!(v.settings.light);
+            assert!(v.source.contains("table.cell(fill: rgb(\"#1f3864\"))[One]"));
+        }
+        edit(&mut doc, Edit::Undo);
+        edit(&mut doc, Edit::Undo);
+        assert!(!doc.source().contains("#show"), "{}", doc.source());
     }
 
     #[test]

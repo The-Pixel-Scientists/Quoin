@@ -13,6 +13,7 @@ describe('document settings as a form (#124)', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
     expect(inWords('(top: 3cm, right: 2cm, bottom: 1in, left: 2cm)')).toBe('3 cm above, 2 cm on the right, 1 in below, 2 cm on the left');
     expect(inWords('"a"')).toBe('a');
+    expect(inWords('(amount: 3.3em, all: true)')).toBe('3.3 em, under headings too');
     expect(inWords('10.5pt')).toBe('10.5 pt');
     expect(inWords('ar')).toBe('Arabic');
     expect(inWords('iso-b5')).toBe('iso-b5');

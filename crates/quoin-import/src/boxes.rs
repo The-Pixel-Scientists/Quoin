@@ -3,7 +3,7 @@
 //! in Markdown, `tcolorbox` and its like in LaTeX. Each is one of the
 //! document's own styles round them, as Quoin makes one.
 
-use quoin_source::{COLUMNS, StyleLook, TOGETHER, round_blocks};
+use quoin_source::{COLUMNS, StyleLook, TOGETHER, is_dark, round_blocks};
 
 use crate::model::{Block, Doc, Style};
 
@@ -19,7 +19,17 @@ pub fn look(fill: Option<&str>, bar: Option<&str>) -> StyleLook {
         Some(_) => None,
         None => Some(FILL.into()),
     });
+    // Word's own words are white there, and so are those of most others.
+    let dark = fill.as_deref().is_some_and(|f| {
+        let part = |at: usize| {
+            f.get(at..at + 2)
+                .and_then(|p| u8::from_str_radix(p, 16).ok())
+        };
+        let parts = [part(1), part(3), part(5)];
+        matches!(parts, [Some(r), Some(g), Some(b)] if is_dark([r, g, b]))
+    });
     StyleLook {
+        colour: dark.then(|| "#ffffff".into()),
         fill,
         bar: bar.map(hex),
         ..StyleLook::default()
@@ -122,26 +132,44 @@ impl Doc {
             .map(|s| s.name.clone())
             .collect();
         let mut out: Vec<Block> = Vec::new();
-        // Whether the last of them is such paragraphs, and no table.
-        let mut open = false;
+        // The style of the last of them, where that is such paragraphs and no
+        // table.
+        let mut open: Option<String> = None;
         for block in std::mem::take(&mut self.blocks) {
-            match (out.last_mut(), block) {
-                (Some(Block::Boxed(of, inside)), Block::Styled { style, body })
-                    if open && *of == style =>
-                {
-                    inside.push(Block::Paragraph(body));
-                }
-                (_, Block::Styled { style, body }) if boxes.contains(&style) => {
-                    out.push(Block::Boxed(style, vec![Block::Paragraph(body)]));
-                    open = true;
-                }
-                (_, block) => {
-                    out.push(block);
-                    open = false;
+            let style = match &block {
+                Block::Styled { style, .. } => Some(style),
+                Block::Aligned(_, inside) => match inside.as_slice() {
+                    [Block::Styled { style, .. }] => Some(style),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some(style) = style.filter(|s| boxes.contains(s)).cloned() else {
+                out.push(block);
+                open = None;
+                continue;
+            };
+            let inside = unstyled(block);
+            match out.last_mut() {
+                Some(Block::Boxed(_, all)) if open.as_ref() == Some(&style) => all.push(inside),
+                _ => {
+                    out.push(Block::Boxed(style.clone(), vec![inside]));
+                    open = Some(style);
                 }
             }
         }
         self.blocks = out;
+    }
+}
+
+/// `block` as a paragraph in no style, at the side it is at.
+fn unstyled(block: Block) -> Block {
+    match block {
+        Block::Styled { body, .. } => Block::Paragraph(body),
+        Block::Aligned(side, inside) => {
+            Block::Aligned(side, inside.into_iter().map(unstyled).collect())
+        }
+        block => block,
     }
 }
 

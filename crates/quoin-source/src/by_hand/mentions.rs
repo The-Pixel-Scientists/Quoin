@@ -5,8 +5,6 @@
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, SyntaxKind};
-
 use super::clauses::Run;
 use super::{ByHand, Meant};
 use crate::{BlockKind, Document, EditError, Patch, notes};
@@ -66,16 +64,7 @@ fn number_at(text: &str) -> usize {
 impl Document {
     /// Where the words say one of `numbers`, and which.
     fn mentions(&self, numbers: &[String]) -> Vec<(Range<usize>, usize)> {
-        fn texts(node: LinkedNode, out: &mut Vec<Range<usize>>) {
-            match node.kind() {
-                SyntaxKind::Text => out.push(node.range()),
-                // Words of its own, or none at all.
-                SyntaxKind::FuncCall | SyntaxKind::Raw | SyntaxKind::Equation => {}
-                _ => node.children().for_each(|n| texts(n, out)),
-            }
-        }
-        let mut pieces = Vec::new();
-        texts(LinkedNode::new(self.syntax()), &mut pieces);
+        let pieces = self.own_texts();
         let words = |b: &&crate::Block| {
             matches!(
                 b.kind,

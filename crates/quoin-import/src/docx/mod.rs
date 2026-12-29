@@ -35,7 +35,7 @@ mod typed;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
-use quoin_source::{Frame, NextPage, Restart, Running, StyleLook};
+use quoin_source::{Frame, LEVEL, NextPage, Restart, Running, StyleLook};
 use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
@@ -195,7 +195,11 @@ fn read_with(
     let hyphens = word.setting("autoHyphenation");
     let mut blocks = word.story(body);
     let indent = word.indents.first_line(word.styles.text_size());
+    let all_indented = word.indents.of_all();
     word.indents.settle(&mut blocks, indent.is_some());
+    if all_indented {
+        word.keep_level(&mut blocks);
+    }
     let mut doc = Doc {
         blocks,
         page,
@@ -203,6 +207,7 @@ fn read_with(
         justified: word.styles.justified(),
         hyphens,
         indent,
+        all_indented,
         apart: apart(&word.apart),
         language,
         index: word.index.is_some(),
@@ -608,6 +613,23 @@ impl Word<'_> {
         name
     }
 
+    /// Puts those of `blocks` that start where the others do in a style of
+    /// their own, as the document has its paragraphs start further in.
+    fn keep_level(&mut self, blocks: &mut [Block]) {
+        let these = self.indents.level(blocks);
+        if these.is_empty() {
+            return;
+        }
+        let name = self.new_style(" level", LEVEL.into(), false, StyleLook::default());
+        for n in these {
+            if let Block::Paragraph(body) = &mut blocks[n] {
+                let body = std::mem::take(body);
+                let style = name.clone();
+                blocks[n] = Block::Styled { style, body };
+            }
+        }
+    }
+
     /// Reads where the numbers of the pages start again, and says whether
     /// they do.
     fn starts_again(&mut self, sections: &[Node]) -> bool {
@@ -675,7 +697,23 @@ impl Word<'_> {
                 words[usize::from(one)] += t.text().map_or(0, str::len);
             }
         }
-        let most = if words[1] > words[0] { 1 } else { last };
+        // More than a title in one column before the rest, such as who wrote a
+        // paper and its abstract, runs across them only where they are a part.
+        let apart = |s: &Node| {
+            let first = |n: &Node| n.range().end <= s.range().end && n.tag_name().name() == "p";
+            let words = |n: &Node| {
+                let mut text = n.descendants().filter(|n| n.tag_name().name() == "t");
+                text.any(|t| t.text().is_some_and(|t| !t.trim().is_empty()))
+            };
+            let paragraphs = body.children().filter(first).filter(words);
+            columns(s) == 1 && paragraphs.count() > 1
+        };
+        let front = (2..=3).contains(&last) && sections.first().is_some_and(apart);
+        let most = if words[1] > words[0] || front {
+            1
+        } else {
+            last
+        };
         let single = |s: &Node| most > 1 && columns(s) == 1;
         // A document has them in two or three.
         let split = |s: &Node| Some(columns(s)).filter(|n| most == 1 && (2..=3).contains(n));

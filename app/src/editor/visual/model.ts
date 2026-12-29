@@ -16,6 +16,7 @@ import { Schema } from 'prosemirror-model';
 import type { DOMOutputSpec, Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
+import { isDark } from '../../template/look.ts';
 import { bytesOf } from './bytes.ts';
 import type { Rich } from './clipboard.ts';
 import { columnsStyle, widthsOf } from './columns.ts';
@@ -310,6 +311,8 @@ export interface DocSettings {
   chapters?: 'true' | 'right';
   /** Each main heading has a line under it (issue #507). */
   ruled?: boolean;
+  /** Whether the words of a dark cell are white (#549). */
+  light?: boolean;
   /** Where the title stands, if not where lines start (issue #430). */
   titleSide?: Side;
   /** The same for the headings of each level that say (issue #438). */
@@ -321,6 +324,9 @@ export type HeadingSides = Partial<Record<number, Side>>;
 
 /** Whether the first line of a paragraph starts further in: `1.5em`, or `(amount: 1.5em, all: true)`. */
 export const isIndented = (indent: string | undefined) => /[1-9]/.test(indent ?? '');
+
+/** Whether that is every paragraph, and not only one that follows another (issue #551). */
+export const allIndented = (indent: string | undefined) => isIndented(indent) && /\ball: *true\b/.test(indent!);
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
 /** A picture that fills the page, on all of them or on the first. */
@@ -1036,7 +1042,7 @@ export const schema = new Schema({
         // Said outright, since a cell over several rows leaves no gap for the web view to go by.
         const style = `grid-area: ${row + 1} / ${column + 1} / span ${deep} / span ${span}${side ? `; text-align: ${side}` : ''}${behind ? `; --behind: ${behind}` : ''}`;
         const wide = { ...(span > 1 ? { 'aria-colspan': String(span) } : {}), ...(deep > 1 ? { 'aria-rowspan': String(deep) } : {}) };
-        return ['div', { class: `q-cell${header ? ' q-cell-header' : ''}${row === 0 ? ' q-cell-first' : ''}${column % 2 === 1 ? ' q-cell-odd' : ''}${behind ? ' q-cell-behind' : ''}${edges.replace(/\w+/g, ' q-edge-$&').replace(/ +/g, ' ')}`, role: header ? 'columnheader' : 'cell', style, ...wide }, turned ? ['div', { class: `q-turned-${turned}` }, 0] : 0];
+        return ['div', { class: `q-cell${header ? ' q-cell-header' : ''}${row === 0 ? ' q-cell-first' : ''}${column % 2 === 1 ? ' q-cell-odd' : ''}${behind ? ` q-cell-behind${isDark(behind) ? ' q-cell-dark' : ''}` : ''}${edges.replace(/\w+/g, ' q-edge-$&').replace(/ +/g, ' ')}`, role: header ? 'columnheader' : 'cell', style, ...wide }, turned ? ['div', { class: `q-turned-${turned}` }, 0] : 0];
       },
     },
     // A table or chart drawn from a data file (issue #27), as Typst draws it.

@@ -211,8 +211,13 @@
 .q-indented .q-visual .q-paragraph:not(.q-title):has(+ p.q-paragraph) {
   margin-block-end: 0;
 }
-.q-indented .q-visual .q-paragraph:not(.q-title) + p.q-paragraph {
+.q-indented .q-visual .q-paragraph:not(.q-title) + p.q-paragraph,
+.q-indented-all .q-visual > p.q-paragraph:not(.q-styled) {
   text-indent: 1.5em;
+}
+/* A chip has a line of its own, which would start further in too. */
+.q-indented .q-visual .q-paragraph * {
+  text-indent: 0;
 }
 .q-visual .q-heading {
   font-weight: 650;
@@ -1102,6 +1107,13 @@
   background: var(--behind);
   color: #1b1d21;
   caret-color: #1b1d21;
+}
+.q-light .q-visual .q-cell-dark {
+  color: #ffffff;
+  caret-color: #ffffff;
+}
+.q-light .q-visual .q-cell-dark :is(.q-sign, .q-picture-tag, .q-picture-missing, .q-picture-action) {
+  color: #ffffff;
 }
 /* A block of cells is drawn as one, not as the words in them. */
 .q-visual .q-cell-chosen {

@@ -388,12 +388,21 @@ fn an_article_from_a_template_keeps_its_shape() {
             }
         };
         let main = import(&report).unwrap().main;
-        for part in [
-            "left: 1.8cm), columns: 2",
-            "#show title: place.with(top, scope: \"parent\"",
+        // In Word the names and the abstract run across too (#552).
+        let columns = match format {
+            ExportFormat::Docx => [
+                "left: 1.8cm)",
+                "chips\n\n#columns(2, gutter: 2em)[\n\n= Introduction",
+            ],
+            _ => [
+                "left: 1.8cm), columns: 2",
+                "#show title: place.with(top, scope: \"parent\"",
+            ],
+        };
+        for part in columns.into_iter().chain([
             "\n\nRobin Ashdown and Sam Okafor, University of Eastmouth\n\n",
             "\n\n*Keywords:* gulls",
-        ] {
+        ]) {
             assert!(main.contains(part), "{part} in {main}");
         }
     }
@@ -425,6 +434,20 @@ fn indented_first_lines_are_still_indented() {
         assert_eq!(words(&imported), words_of);
         let imported = by_way_of(&format, words_of);
         assert!(!imported.main.contains("indent"), "{}", imported.main);
+    }
+}
+
+/// Those under a heading or a line too (#551).
+#[test]
+fn first_lines_under_headings_are_still_indented() {
+    let long = "The harbour was built in 1840, and the trade that came with it changed the town.";
+    let words_of = format!("= One\n\n{long}\n\n= Two\n\n{long}\n\n#line(length: 100%)\n\n{long}");
+    let says = "first-line-indent: (amount: 1.5em, all: true), spacing: 0.65em";
+    let text = format!("#set par({says})\n\n{words_of}\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        assert!(imported.main.contains(says), "{}", imported.main);
+        assert_eq!(words(&imported), words_of);
     }
 }
 

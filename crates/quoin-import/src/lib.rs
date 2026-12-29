@@ -107,6 +107,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
                 numbers::settle(&mut doc);
                 doc.settle_spaces();
                 doc.settle_chapters();
+                doc.settle_dark_cells();
                 typst::write(&doc)
             };
             let doc;
@@ -129,6 +130,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     }
     doc.settle_spaces();
     doc.settle_chapters();
+    doc.settle_dark_cells();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
     }

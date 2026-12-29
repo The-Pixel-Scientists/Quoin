@@ -219,3 +219,57 @@ fn words_of_another_language_say_so_in_every_export() {
     let latin = "<a:rPr lang=\"la-Latn\"";
     assert!(slides.contains(latin), "{slides}");
 }
+
+/// Issue #549.
+#[test]
+fn paragraphs_in_a_cell_have_space_between_them() {
+    let text = "#table(\n  columns: (1fr, 2fr),\n  [One], [\n    Two\n\n    - Three\n    - Four\n\n    Five\n  ],\n)\n\n#align(center)[*#text(size: 2em)[Six]*]\n\nSeven.\n";
+    let html = from(text, &ExportFormat::Docx, Some("word/document.xml"));
+    let cell = html.split_once(">Two<").unwrap();
+    let above = cell.0.rsplit_once("<w:p>").unwrap().1;
+    assert!(above.contains("<w:spacing w:after=\"120\"/>"), "{above}");
+    let (three, four) = cell.1.split_once(">Four<").unwrap();
+    assert!(!three.contains("w:after=\"120\"/><w:contextual"), "{three}");
+    let last = three.rsplit_once("<w:p>").unwrap().1;
+    assert!(last.contains("<w:spacing w:after=\"120\"/>"), "{last}");
+    assert!(!four.contains("w:after=\"120\""), "{four}");
+    let tex = from(text, &ExportFormat::Latex, Some("main.tex"));
+    for words in [
+        "One & Two\\par\\setlength{\\parskip}{0.5\\baselineskip} ",
+        "\\begin{center}\n\\sized{2}{\\textbf{Six}\\par}\n\\end{center}",
+    ] {
+        assert!(tex.contains(words), "{words} in {tex}");
+    }
+}
+
+/// Issue #549.
+#[test]
+fn words_on_a_dark_cell_are_white_everywhere() {
+    let cells = "#table(\n  columns: 2,\n  table.cell(fill: rgb(\"#1f3864\"))[\n    One #text(fill: rgb(\"#ffdc00\"))[two]\n\n    - Three\n  ],\n  table.cell(fill: rgb(\"#dbe9fb\"))[Four],\n)\n";
+    let text = &format!("{}{cells}", quoin_source::LIGHT_WORDS);
+    let html = from(text, &ExportFormat::Html, None);
+    assert!(
+        html.contains("background: #1f3864; color: #ffffff"),
+        "{html}"
+    );
+    assert!(
+        html.contains("background: #dbe9fb; color: #1f2328"),
+        "{html}"
+    );
+    let word = from(text, &ExportFormat::Docx, Some("word/document.xml"));
+    for words in [
+        "<w:rPr><w:color w:val=\"FFFFFF\"/></w:rPr><w:t xml:space=\"preserve\">One ",
+        "<w:color w:val=\"FFDC00\"/></w:rPr><w:t xml:space=\"preserve\">two",
+        // The sign of the item.
+        "<w:rPr><w:color w:val=\"FFFFFF\"/></w:rPr></w:pPr><w:r>",
+        "<w:r><w:t xml:space=\"preserve\">Four",
+    ] {
+        assert!(word.contains(words), "{words} in {word}");
+    }
+    let tex = from(text, &ExportFormat::Latex, Some("main.tex"));
+    let start = "\\cellcolor[HTML]{1F3864}\\leavevmode\\color[HTML]{FFFFFF}One";
+    assert!(tex.contains(start), "{tex}");
+    // Nothing says so in a document of before.
+    let before = from(cells, &ExportFormat::Html, None);
+    assert!(!before.contains("color: #ffffff"), "{before}");
+}

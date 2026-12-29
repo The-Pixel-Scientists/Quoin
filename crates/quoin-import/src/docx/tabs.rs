@@ -127,7 +127,7 @@ impl Word<'_> {
     }
 
     /// The tabs in `paragraph` that are there for more than space.
-    fn tabs_in(&self, paragraph: Node) -> HashMap<NodeId, Tab> {
+    pub(super) fn tabs_in(&self, paragraph: Node) -> HashMap<NodeId, Tab> {
         let mut out = HashMap::new();
         let stops = self.stops_of(paragraph);
         if stops.iter().all(|s| s.side == Side::Left && !s.line) {
