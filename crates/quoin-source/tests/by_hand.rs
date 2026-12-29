@@ -421,3 +421,110 @@ fn a_manuscript_keeps_its_chapters_in_the_middle() {
     let one = source.replacen("#align(center)[*Chapter One*]", "*Chapter One*", 1);
     assert!(!tidied(&one, &[]).contains("where(level: 1)"));
 }
+
+/// Issue #547.
+const CLAUSES: &str = "*1\\. Purpose*\n\n\
+    #hanging-indent[1.1\\u{9}This keeps people\nsafe.]\n\n\
+    #hanging-indent[1.2\\u{9}It covers the _stores_.]\n\n\
+    *2\\. Who does what*\n\n\
+    #hanging-indent[2.1\\u{9}Managers must:]\n\n\
+    #hanging-indent-2[(a)\\u{9}know who is out;]\n\n\
+    (i) by day;\n\n\
+    (ii) by night;\n\n\
+    #hanging-indent-2[(b)\\u{9}ring them.]\n\n\
+    See 2.1(a). Clauses 1.2 and\n2.2 hold, not 1.2 metres, 1.25 or £1.1.\n\n\
+    #hanging-indent[2.2\\u{9}Everyone has a phone.]\n\nEnd.\n";
+const HANGING: &str = "#let hanging-indent(body) = block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() })\n\
+    #let hanging-indent-2(body) = pad(left: 1.27cm, block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() }))\n\
+    #let boxed(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#d9e2f3\"), body)\n";
+
+fn styled(source: &str) -> Document {
+    let mut doc = Document::open(source, Config::default());
+    doc.use_own_styles(HANGING);
+    doc
+}
+
+#[test]
+fn typed_clauses_count_under_their_headings() {
+    let mut doc = styled(CLAUSES);
+    let all = doc.by_hand();
+    let clauses: Vec<_> = all
+        .iter()
+        .filter(|f| !matches!(f.what, Meant::Heading(_)))
+        .map(|f| (&f.what, &*f.words, f.count))
+        .collect();
+    assert_eq!(
+        clauses,
+        [
+            (&Meant::HeadingNumbers, "", 2),
+            (&Meant::Clauses, "This keeps people\nsafe.", 8),
+            (&Meant::Mentions, "2.1(a)", 3)
+        ]
+    );
+    let every: Vec<usize> = (0..all.len()).collect();
+    let patch = doc.make_real(&every).unwrap();
+    let undo = doc.apply_locked(&patch).unwrap();
+    let made = doc.source();
+    assert!(
+        made.contains("#set enum(full: true, numbering: (..n)"),
+        "{made}"
+    );
+    let (_, words) = made.split_once("= Purpose").unwrap();
+    assert_eq!(
+        words,
+        "\n\n+ This keeps people\n  safe.\n+ It covers the _stores_. <clause-1-2>\n\n\
+         = Who does what\n\n+ Managers must:\n  + know who is out; <clause-2-1-a>\n    + by day;\n    \
+         + by night;\n  + ring them.\n\nSee @clause-2-1-a. Clauses @clause-1-2 and\n@clause-2-2 hold, not 1.2 metres, 1.25 or £1.1.\n\n2. Everyone has a phone. <clause-2-2>\n\nEnd.\n"
+    );
+    doc.apply_locked(&undo).unwrap();
+    assert_eq!(doc.source(), CLAUSES);
+
+    // The places that name them can stay as they are.
+    let mention = all.iter().position(|f| f.what == Meant::Mentions);
+    let others = every.iter().copied().filter(|n| Some(*n) != mention);
+    let patch = doc.make_real(&others.collect::<Vec<_>>()).unwrap();
+    let undo = doc.apply_locked(&patch).unwrap();
+    assert!(doc.source().contains("\nSee 2.1(a). Clauses 1.2"));
+    doc.apply_locked(&undo).unwrap();
+
+    // With the headings left to count for themselves they stay typed.
+    let numbers = (all.iter()).position(|f| f.what == Meant::HeadingNumbers);
+    let rest: Vec<usize> = every.into_iter().filter(|n| Some(*n) != numbers).collect();
+    let patch = doc.make_real(&rest).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(doc.source().contains("[1.1\\u{9}This"), "{}", doc.source());
+}
+
+#[test]
+fn clauses_that_do_not_count_on_stay_typed() {
+    let gone = CLAUSES.replace("1.2", "1.3");
+    let what = |source: &str| -> Vec<Meant> {
+        let all = styled(source).by_hand();
+        all.into_iter().map(|f| f.what).collect()
+    };
+    assert!(!what(&gone).contains(&Meant::Clauses));
+    // Nor where another list would count as one of them.
+    let listed = CLAUSES.replace("End.", "+ One\n+ Two");
+    assert!(!what(&listed).contains(&Meant::Clauses));
+}
+
+#[test]
+fn a_heading_in_a_box_and_dots_that_quoin_draws_are_seen() {
+    let dots = "#box(width: 1fr, repeat(gap: 0.2em)[.])";
+    let source = format!(
+        "*Contents*\n\nVisit {dots} 2\n\nYou {dots} 3\n\n#boxed[#text(size: 1.2em)[*Visit*]]\n\nOne.\n\n\
+         #boxed[*You*]\n\n#align(center)[• Two]\n\n#boxed[*Mind* the step.]\n\nThree.\n"
+    );
+    let mut doc = styled(&source);
+    let all = doc.by_hand();
+    let what: Vec<&Meant> = all.iter().map(|f| &f.what).collect();
+    let heading = Meant::Heading;
+    assert_eq!(what, [&Meant::Contents, &heading(1), &heading(2)]);
+    let patch = doc.make_real(&[0, 1, 2]).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "#outline()\n\n#boxed[\n\n= Visit\n\n]\n\nOne.\n\n#boxed[\n\n== You\n\n]\n\n\
+         #align(center)[• Two]\n\n#boxed[*Mind* the step.]\n\nThree.\n"
+    );
+}

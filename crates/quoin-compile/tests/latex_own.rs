@@ -393,3 +393,13 @@ fn a_heading_that_starts_a_page_is_still_what_the_contents_list() {
         ],
     );
 }
+
+/// Issue #547.
+#[test]
+fn a_smaller_heading_before_the_first_main_one_is_in_the_contents() {
+    let (tex, _) = made(
+        "#set heading(numbering: \"1.1\")\n#heading(level: 2, numbering: none)[Versions]\n\n#outline()\n\n= One\n\n== Two\n\nWords.\n",
+    );
+    has(&tex, &["\\tableofcontents"]);
+    has_no(&tex, &["\\item"]);
+}

@@ -754,6 +754,26 @@ impl Writer<'_> {
         }
     }
 
+    /// Has the line that was just written show under another one: of
+    /// paragraphs in a row with the same border Word draws only the last.
+    fn rule_apart(&mut self) {
+        const STYLE: &str = "<w:pStyle w:val=\"Rule\"/>";
+        let Some(this) = self.body.rfind("<w:p>") else {
+            return;
+        };
+        let (above, this) = self.body.split_at(this);
+        let before = above.rfind("<w:p>").map(|at| &above[at..]);
+        if !before.is_some_and(|p| p.contains(STYLE) && !p.contains("<w:pBdr>")) {
+            return;
+        }
+        let after = ["<w:spacing", "<w:ind", "<w:jc", "</w:pPr>"];
+        let place = after.iter().filter_map(|tag| this.find(tag)).min();
+        if let Some(place) = place {
+            let at = above.len() + place;
+            self.body.insert_str(at, "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"2\" w:color=\"auto\"/></w:pBdr>");
+        }
+    }
+
     /// Between the margins of the page, or across a column, in twentieths of
     /// a point.
     fn text_width(&self) -> usize {
@@ -1405,6 +1425,7 @@ impl Writer<'_> {
             "hr" => {
                 self.start_paragraph(Some("Rule"));
                 self.finish_paragraph();
+                self.rule_apart();
             }
             _ => {
                 self.children(el);

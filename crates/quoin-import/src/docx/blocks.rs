@@ -18,8 +18,8 @@ use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
     Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, Style, boxed_item,
-    cross_boxes, named, own_name, plain, settle_gaps, settle_rules, settle_tabs, take_box,
-    without_mark,
+    cross_boxes, named, own_name, plain, settle_gaps, settle_rules, settle_spaces, settle_tabs,
+    take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -372,6 +372,9 @@ impl Word<'_> {
             .then(|| Columns::of(&line.done, &self.column_stops(node)))
             .flatten();
         settle_tabs(&mut line.done);
+        if keeps && matches!(role, Role::Body | Role::Own(_)) {
+            settle_spaces(&mut line.done);
+        }
         for f in &mut self.fields {
             f.wraps = 0;
         }
@@ -807,7 +810,10 @@ impl Word<'_> {
             // Answers to tick are often set as a list would be.
             Role::Body if self.depth <= 3 && !plain(&runs).starts_with(['☐', '☑', '☒']) => {
                 let under = style.map(|s| self.styles.look(s)).unwrap_or_default();
-                let hangs = direct.clone().over(under).hangs();
+                let whole = direct.clone().over(under);
+                let hangs = whole.hangs();
+                let hung = hangs.unwrap_or_default();
+                let left = whole.indent.unwrap_or(0.0) - hung;
                 match settings.and_then(paragraph_box) {
                     Some(look) => Block::Styled {
                         style: self.box_style(look),
@@ -819,7 +825,7 @@ impl Word<'_> {
                         if bookmarks.is_empty()
                             && let Some(Piece::Block(Block::Styled { style, body })) =
                                 out.last_mut()
-                            && *style == self.hanging_style(hangs.unwrap_or_default())
+                            && *style == self.hanging_style(hung, left)
                             && is_label(body)
                         {
                             body.push(Inline::LineBreak);
@@ -829,7 +835,7 @@ impl Word<'_> {
                         Block::Paragraph(runs)
                     }
                     None if hangs.is_some() => Block::Styled {
-                        style: self.hanging_style(hangs.unwrap_or_default()),
+                        style: self.hanging_style(hung, left),
                         body: runs,
                     },
                     None => Block::Paragraph(runs),
@@ -857,7 +863,7 @@ impl Word<'_> {
             let room = matches!(before, Some(Piece::Block(Block::Space(_))));
             let at_side = matches!(last, Some(Block::Aligned(..)));
             if at_side == align.is_some()
-                && let Some(words) = goes_on(last, runs, room)
+                && let Some(words) = goes_on(last, runs, room || self.depth > 3)
             {
                 words.push(Inline::LineBreak);
                 words.append(runs);
@@ -1548,7 +1554,8 @@ fn is_blank(table: &Block) -> bool {
         return false;
     };
     let mut cells = t.header.iter().chain(&t.rows).flatten();
-    cells.all(|c| c.blocks.is_empty())
+    // Space only holds a row open.
+    cells.all(|c| c.blocks.iter().all(|b| matches!(b, Block::Space(_))))
 }
 
 /// The pictures on the last line of `runs`, when only they are there. They

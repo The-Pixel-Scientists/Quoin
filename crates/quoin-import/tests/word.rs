@@ -2736,3 +2736,55 @@ fn lines_further_apart_in_most_of_the_text_stay_so() {
     assert!(text(360).contains("leading: 1.1em, spacing: 1.1em"));
     assert!(!text(259).contains("leading"));
 }
+
+/// Issue #547.
+#[test]
+fn labels_gaps_empty_rows_and_clauses_that_stand_further_in_stay() {
+    let words = |body: &str| {
+        let main = read(&document(body)).unwrap().main;
+        main.trim_end().to_string()
+    };
+    let label = |of: &str, what: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs></w:pPr>{}<w:r><w:tab/></w:r>{}</w:p>"#,
+            t(of),
+            t(what)
+        )
+    };
+    // These would not be under each other with tabs.
+    let bank = words(&[label("Bank:", "Quay"), label("Sort code:", "00-00-00")].concat());
+    let table = "  stroke: none,\n  [Bank:], [Quay],\n  [Sort code:], [00-00-00],\n)";
+    assert!(bank.ends_with(table), "{bank}");
+    let level = words(&[label("2019", "Oars"), label("2020", "Nets")].concat());
+    assert!(
+        level.ends_with("2019\\u{9}Oars\n\n2020\\u{9}Nets"),
+        "{level}"
+    );
+
+    let gaps = words(&p("Normal", &t("   Yes   No.   Or     both   ")));
+    assert!(gaps.ends_with("Yes\\u{9}No. Or\\u{9}both"), "{gaps}");
+
+    let row = |words: [&str; 2]| {
+        let cells = words.map(|w| format!("<w:tc>{}</w:tc>", p("Normal", &t(w))));
+        format!("<w:tr>{}</w:tr>", cells.concat())
+    };
+    let rows = [["Oars", "4"], ["", ""], ["Nets", ""]].map(row).concat();
+    let filled = words(&format!("<w:tbl>{rows}</w:tbl>"));
+    assert!(
+        filled.contains("  [Oars], [4],\n  [#v(0.5cm)], [],\n  [Nets], [],\n"),
+        "{filled}"
+    );
+
+    let clause = |left: u32, words: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:ind w:left="{left}" w:hanging="720"/></w:pPr>{}</w:p>"#,
+            t(words)
+        )
+    };
+    let imported = read(&document(
+        &[clause(720, "2.1 Go"), clause(1440, "(a) by day")].concat(),
+    ));
+    let imported = imported.unwrap();
+    let lines = "#hanging-indent[2.1 Go]\n\n#hanging-indent-2[(a) by day]";
+    assert!(imported.main.contains(lines), "{}", imported.main);
+}

@@ -65,6 +65,7 @@ impl Word<'_> {
         // One set smaller all over is only a table.
         let usual = sizes::usual(node, &self.styles).or(self.usual);
         let usual = std::mem::replace(&mut self.usual, usual);
+        let many = trs.len() > 1;
         for tr in trs {
             let settings = child(tr, "trPr");
             if settings.and_then(|s| child(s, "del")).is_some() {
@@ -159,7 +160,16 @@ impl Word<'_> {
             // A row that is high for words on their side has none.
             let turned = cells.iter().any(|(_, cell, _)| cell.turned.is_some());
             let high = high.filter(|_| !turned);
-            let room = high.filter(|cm| *cm >= ANSWER).unwrap_or(0.0).max(empty);
+            let mut room = high.filter(|cm| *cm >= ANSWER).unwrap_or(0.0).max(empty);
+            // One to fill in is as high as a line, though Typst has nothing in
+            // it to hold it open.
+            let blank = |(_, c, goes_on): &(usize, Cell, bool)| c.blocks.is_empty() && !goes_on;
+            let exact = settings
+                .and_then(|s| child(s, "trHeight"))
+                .is_some_and(|h| attr(h, "hRule") == Some("exact"));
+            if many && !exact && cells.iter().all(blank) {
+                room = room.max(high.unwrap_or(0.0)).max(LINE);
+            }
             // It holds the row open by itself.
             let mut high = high;
             if room > 0.0

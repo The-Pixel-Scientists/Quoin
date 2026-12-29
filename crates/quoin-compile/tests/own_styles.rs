@@ -89,7 +89,7 @@ fn a_web_page_and_latex_look_like_it() {
     assert!(tex.contains("\\textbf{Dry for "), "{tex}");
     assert!(
         tex.contains(
-            "\n\n\\hangindent=1.27cm\\relax\\hangafter=1\\relax\\noindent Smith, J. (1998)."
+            "{\\leftskip=1cm\\relax\n\\hangindent=1.27cm\\relax\\hangafter=1\\relax\\noindent Smith, J. (1998).\n\n}"
         ),
         "{tex}"
     );

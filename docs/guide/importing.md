@@ -26,7 +26,8 @@ These come across:
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are. Words that a tab puts at
   the right of a line, such as dates in a CV, are still there, with the dots up to them
   if they have any, and so are tabs between words. Three or more columns made with tabs, as
-  in a programme, become a table without lines. Four or more empty paragraphs in a
+  in a programme, become a table without lines, and so do labels of different lengths with
+  a tab after each. Three spaces or more between two words become a tab. Four or more empty paragraphs in a
   row become as much empty space. Captions can have names of their own, such as "Map 1"
 - the room that a form has for its answers: lines to write on, also those typed as dots
   or underscores, empty boxes, and empty cells with their height. "Click or tap here to
@@ -116,6 +117,10 @@ You see what it found, and take the tick off what should stay as it is:
 - numbers typed before headings go, and Quoin numbers them from then on. It sees them with a
   tab after them too, as in the minutes of many meetings
 - lines that start with a typed bullet, dash, number or letter become a list
+- clauses with typed numbers, such as 2.1 and then (a), become numbered clauses that count
+  under their headings. Where the words say one, as in "see 2.1(a)", they go on saying the
+  right number when the clause moves
+- a heading with a colour behind it stays in its box
 - a line such as "Table 1: Budget" beside a table or picture becomes its caption
 - headings that all have the same colour, a line under them or their place in the middle
   have it from then on as one setting

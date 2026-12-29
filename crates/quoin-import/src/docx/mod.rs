@@ -572,16 +572,17 @@ impl Word<'_> {
     }
 
     /// The style of paragraphs whose lines after the first are `cm` further
-    /// in, as in a list of references (issue #435).
-    fn hanging_style(&mut self, cm: f64) -> String {
-        let cm = (cm * 100.0).round() / 100.0;
+    /// in, as in a list of references (issue #435), and all of them `indent`.
+    fn hanging_style(&mut self, cm: f64, indent: f64) -> String {
+        let [cm, indent] = [cm, indent].map(|n| (n * 100.0).round() / 100.0);
         // No name in a Word file has a space at its start.
-        let id = format!(" hanging {cm}");
+        let id = format!(" hanging {cm} {indent}");
         if let Some((_, s)) = self.styled.iter().find(|(i, _)| *i == id) {
             return s.name.clone();
         }
         let look = StyleLook {
             hang: Some(cm),
+            indent: Some(indent).filter(|i| (0.3..=8.0).contains(i)),
             ..StyleLook::default()
         };
         self.new_style(&id, "hanging-indent".into(), false, look)

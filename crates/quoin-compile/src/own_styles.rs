@@ -221,6 +221,13 @@ pub(crate) fn hang(el: &HtmlElement) -> Option<f64> {
     after.split_once("cm")?.0.parse().ok()
 }
 
+/// How far in from the left `el` is, in centimetres.
+pub(crate) fn left(el: &HtmlElement) -> Option<f64> {
+    let (_, sides) = attr(el, "style")?.split_once("margin: 1em 0 1em ")?;
+    let (cm, _) = sides.split(';').next()?.split_once("cm")?;
+    cm.parse().ok().filter(|cm| *cm > 0.0)
+}
+
 /// Has `el` look like `style` in a web page whose text is `points` high.
 pub(crate) fn dress(el: &mut HtmlElement, style: &OwnStyle, points: f64) {
     let Some(look) = &style.look else { return };

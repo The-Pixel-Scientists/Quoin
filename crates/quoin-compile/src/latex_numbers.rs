@@ -133,19 +133,24 @@ impl<'a> Counts<'a> {
             .collect();
         for list in lists {
             let listed = entries(list);
-            let Some(deepest) = listed.iter().map(|(depth, _)| *depth).max() else {
-                continue;
-            };
             let ids: HashSet<&str> = listed.iter().filter_map(|(_, id)| *id).collect();
             let there: Vec<_> = (headings.iter())
                 .filter(|(_, id, _)| id.is_some_and(|id| ids.contains(id)))
                 .map(|(level, id, _)| (*level, *id))
                 .collect();
+            let Some(deepest) = there.iter().map(|(level, _)| *level).max() else {
+                continue;
+            };
+            // Those before the first main heading have none to stand under.
+            let main = there.iter().take_while(|(level, _)| *level > 1).count();
+            let same = there.len() == listed.len()
+                && (there.iter().zip(&listed).enumerate())
+                    .all(|(n, (a, b))| a.1 == b.1 && (a.0 == b.0 || n < main && b.0 < a.0));
             // LaTeX lists every heading with a number.
             let left_out = headings.iter().any(|(level, id, number)| {
                 *level <= deepest && number.is_some() && !id.is_some_and(|id| ids.contains(id))
             });
-            if there != listed || left_out {
+            if !same || left_out {
                 continue;
             }
             // Those with no number are listed because the file says so.
