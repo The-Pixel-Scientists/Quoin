@@ -1,6 +1,6 @@
 #set document(title: "Harbour safety review", author: "A. Writer")
 #set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1", number-align: left, header: [Draft for the board], footer: align(left, [Page #context counter(page).display()]))
-#set text(lang: "en", region: "gb", size: 11pt, hyphenate: true)
+#set text(lang: "en", region: "gb", size: 11pt)
 #show link: it => if type(it.dest) == str { underline(it) } else { it }
 #show table.cell: set align(start)
 #show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }
@@ -43,10 +43,11 @@ As #ref(<fig-the-quay-at-low-tide>, supplement: none) shows, it is blue.
   table(
     columns: (1fr, 1fr, 1fr),
     align: (auto, right, right),
+    fill: (_, y) => if y > 0 and calc.even(y) { rgb("#235faa").lighten(80%) },
     table.header[Berth][Bollards][Loose],
-    table.cell(fill: rgb("#d3dfee"))[*North*], table.cell(fill: rgb("#d3dfee"))[12], table.cell(fill: rgb("#d3dfee"))[3],
+    [*North*], [12], [3],
     [*South*], [9], [1],
-    table.cell(fill: rgb("#d3dfee"))[*All*], table.cell(fill: rgb("#d3dfee"))[21], table.cell(fill: rgb("#d3dfee"))[4],
+    [*All*], [21], [4],
   ),
   caption: [Counts by berth],
 )

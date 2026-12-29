@@ -37,7 +37,8 @@ pub enum Lines {
     None,
 }
 
-/// Which rows of a table are shaded.
+/// Which rows of a table are shaded, in grey or in a colour of its own
+/// (issue #564).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Shades {
@@ -112,27 +113,49 @@ impl Lines {
 impl Shades {
     const WRITTEN: [Self; 3] = [Self::Top, Self::Rows, Self::Both];
 
-    /// The grey behind row `row`, counted from the first.
-    pub fn behind(self, row: usize) -> Option<u8> {
+    /// What is behind row `row`, counted from the first: the greys, or
+    /// `colour` and a pale one of it.
+    pub fn behind(self, row: usize, colour: Option<[u8; 3]>) -> Option<[u8; 3]> {
         let top = matches!(self, Self::Top | Self::Both);
         let rows = matches!(self, Self::Rows | Self::Both);
         match row {
-            0 => top.then_some(225),
-            row => (rows && row % 2 == 0).then_some(242),
+            0 => top.then_some(colour.unwrap_or([225; 3])),
+            row => (rows && row % 2 == 0).then_some(colour.map_or([242; 3], pale)),
         }
     }
 
-    /// The value of `fill:`.
-    pub fn typst(self) -> Option<&'static str> {
+    /// The value of `fill:`, in `colour` or in the greys.
+    pub fn typst(self, colour: Option<[u8; 3]>) -> Option<String> {
+        let (top, rows) = match colour {
+            Some([r, g, b]) => {
+                let is = format!("rgb(\"#{r:02x}{g:02x}{b:02x}\")");
+                (is.clone(), format!("{is}.lighten(80%)"))
+            }
+            None => ("luma(225)".into(), "luma(242)".into()),
+        };
         match self {
             Self::Document => None,
-            Self::Top => Some("(_, y) => if y == 0 { luma(225) }"),
-            Self::Rows => Some("(_, y) => if y > 0 and calc.even(y) { luma(242) }"),
-            Self::Both => {
-                Some("(_, y) => if y == 0 { luma(225) } else if calc.even(y) { luma(242) }")
-            }
+            Self::Top => Some(format!("(_, y) => if y == 0 {{ {top} }}")),
+            Self::Rows => Some(format!("(_, y) => if y > 0 and calc.even(y) {{ {rows} }}")),
+            Self::Both => Some(format!(
+                "(_, y) => if y == 0 {{ {top} }} else if calc.even(y) {{ {rows} }}"
+            )),
         }
     }
+
+    /// Whether `value` is one of those, in any colour.
+    fn is_written(value: &str) -> bool {
+        let digits = value.split_once("rgb(\"#").and_then(|(_, v)| v.get(..6));
+        let part = |v: &str, at: usize| u8::from_str_radix(v.get(at..at + 2)?, 16).ok();
+        let colour = digits.and_then(|v| Some([part(v, 0)?, part(v, 2)?, part(v, 4)?]));
+        (Self::WRITTEN.iter()).any(|s| s.typst(colour).is_some_and(|known| known == value))
+    }
+}
+
+/// A pale one of `colour`, as Typst's `lighten(80%)` and Word's lightest of a
+/// colour have it.
+pub fn pale(colour: [u8; 3]) -> [u8; 3] {
+    colour.map(|part| (255.0 - f64::from(255 - part) * 0.2).round() as u8)
 }
 
 /// Where a setting is, whole, and its value.
@@ -142,11 +165,10 @@ type Setting = (Range<usize>, Range<usize>);
 /// change, though it holds code.
 pub(crate) fn is_known(value: &str) -> bool {
     let lines = Lines::WRITTEN.iter().filter_map(|l| l.typst());
-    let shades = Shades::WRITTEN.iter().filter_map(|s| s.typst());
     lines
-        .chain(shades)
         .chain(Room::WRITTEN.iter().filter_map(|r| r.typst()))
         .any(|known| known == value)
+        || Shades::is_written(value)
         || is_of_cell(value)
 }
 
@@ -163,28 +185,28 @@ fn is_of_cell(value: &str) -> bool {
 }
 
 impl Document {
-    /// Patch to give the table at `call` other lines, other shades or other
-    /// room. What is `None` stays as it is.
+    /// Patch to give the table at `call` other lines, other shades, in a
+    /// colour or in greys, or other room. What is `None` stays as it is.
     pub fn set_table_look(
         &self,
         call: Range<usize>,
         lines: Option<Lines>,
-        shades: Option<Shades>,
+        shades: Option<(Shades, Option<[u8; 3]>)>,
         room: Option<Room>,
     ) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
         let mut added = Vec::new();
         let mut edits = Vec::new();
         let changes = [
-            ("stroke", lines.map(Lines::typst)),
-            ("fill", shades.map(Shades::typst)),
-            ("inset", room.map(Room::typst)),
+            ("stroke", lines.map(|l| l.typst().map(str::to_owned))),
+            ("fill", shades.map(|(rows, colour)| rows.typst(colour))),
+            ("inset", room.map(|r| r.typst().map(str::to_owned))),
         ];
         for (name, value) in changes {
             let Some(value) = value else { continue };
             let now = self.setting_of(&call, name)?;
             match (now, value) {
-                (Some((_, range)), Some(value)) => edits.push((range, value.to_string())),
+                (Some((_, range)), Some(value)) => edits.push((range, value)),
                 (Some((whole, _)), None) => {
                     edits.push((self.with_comma(&whole), String::new()));
                 }

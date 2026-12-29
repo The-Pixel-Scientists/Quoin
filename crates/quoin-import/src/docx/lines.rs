@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The lines of a table and the colours behind its cells (issue #416). A
-//! table with lines all round its cells, or with the look of one of Word's
-//! designs, comes in with those of the document it goes into. One that has
-//! fewer, or only some under places to write in, keeps them.
+//! table with lines all round its cells comes in with those of the document it
+//! goes into. One that has fewer, or only some under places to write in, keeps
+//! them, and so does one with the colours of one of Word's designs (issue #564).
 
 use std::collections::HashMap;
 
-use quoin_source::Lines;
+use quoin_source::{Lines, Shades};
 use roxmltree::Node;
 
-use crate::model::{Table, known_shades};
-use crate::xml::{attr, child};
+use crate::model::{Block, Inline, Mark, Table, known_shades, of_pale, without_mark};
+use crate::xml::{attr, child, elements, is_on};
 
 /// The lines at the top, right, bottom and left of a table or cell, and
 /// between its rows and its columns. `None` is for what nothing is said of.
@@ -32,6 +32,13 @@ pub(super) struct Style {
     based_on: Option<String>,
     /// It has other looks for its first row, last column and the like.
     designed: bool,
+    /// The colour behind its first row, and behind every other one.
+    top: Option<[u8; 3]>,
+    every: Option<[u8; 3]>,
+    /// Which of its first column, last column and last row are bold.
+    bold: [bool; 3],
+    /// Its first row is.
+    bold_top: bool,
 }
 
 pub(super) type TableStyles = HashMap<String, Style>;
@@ -39,7 +46,21 @@ pub(super) type TableStyles = HashMap<String, Style>;
 impl Style {
     pub(super) fn read(style: Node) -> Self {
         let borders = child(style, "tblPr").and_then(|p| child(p, "tblBorders"));
+        let part = |name: &str| {
+            elements(style)
+                .filter(|n| n.tag_name().name() == "tblStylePr")
+                .find(|n| attr(*n, "type") == Some(name))
+        };
+        let behind = |name| shade(child(child(part(name)?, "tcPr")?, "shd")?);
+        let bold = |name| {
+            let b = part(name).and_then(|p| child(child(p, "rPr")?, "b"));
+            b.is_some_and(is_on)
+        };
         Self {
+            top: behind("firstRow"),
+            every: behind("band1Horz").or_else(|| behind("band2Horz")),
+            bold_top: bold("firstRow"),
+            bold: ["firstCol", "lastCol", "lastRow"].map(bold),
             said: said(borders),
             based_on: child(style, "basedOn")
                 .and_then(|n| attr(n, "val"))
@@ -99,9 +120,12 @@ pub(super) struct Placed {
 pub(super) fn settle(table: &mut Table, node: Node, styles: &TableStyles, cells: &[Placed]) {
     let mut fills: Vec<Option<[u8; 3]>> = cells.iter().map(|c| c.cell.fill).collect();
     let each: Vec<_> = cells.iter().map(|c| (c.row, c.cell.fill)).collect();
-    if let Some(known) = known_shades(&each) {
-        table.shades = known;
+    if let Some((shades, colour)) = known_shades(&each) {
+        (table.shades, table.colour) = (shades, colour);
         fills.fill(None);
+    }
+    if let Some(design) = Design::of(node, styles) {
+        design.settle(table, cells);
     }
     let edges = drawn(node, styles, cells);
     if let Some(edges) = &edges {
@@ -122,6 +146,99 @@ pub(super) fn settle(table: &mut Table, node: Node, styles: &TableStyles, cells:
                 bottom,
                 left && place.column == 0,
             ];
+        }
+    }
+}
+
+/// Whether the first row of the table `node` stands out by its design.
+pub(super) fn has_top(node: Node, styles: &TableStyles) -> bool {
+    Design::of(node, styles).is_some_and(|d| d.top && (d.style.bold_top || d.style.top.is_some()))
+}
+
+/// What one of Word's designs gives a table, as far as the table has it on.
+struct Design<'a> {
+    style: &'a Style,
+    top: bool,
+    every: bool,
+    bold: [bool; 3],
+}
+
+impl<'a> Design<'a> {
+    fn of(node: Node, styles: &'a TableStyles) -> Option<Self> {
+        let settings = child(node, "tblPr")?;
+        let mut id = child(settings, "tblStyle").and_then(|s| attr(s, "val"))?;
+        let mut deep = 0;
+        let style = loop {
+            let style = styles.get(id)?;
+            deep += 1;
+            if style.designed || deep > 20 {
+                break style;
+            }
+            id = style.based_on.as_deref()?;
+        };
+        let look = child(settings, "tblLook");
+        let bits = look.and_then(|l| u32::from_str_radix(attr(l, "val")?, 16).ok());
+        // Newer files say each by its name too, and some only so.
+        let has = |name: &str, bit: u32| match look.and_then(|l| attr(l, name)) {
+            Some(said) => matches!(said, "1" | "true" | "on"),
+            None => bits.unwrap_or(0x04a0) & bit != 0,
+        };
+        let [first, last, under] = style.bold;
+        Some(Self {
+            style,
+            top: has("firstRow", 0x20),
+            every: !has("noHBand", 0x200),
+            bold: [
+                first && has("firstColumn", 0x80),
+                last && has("lastColumn", 0x100),
+                under && has("lastRow", 0x40),
+            ],
+        })
+    }
+
+    fn settle(&self, table: &mut Table, cells: &[Placed]) {
+        let top = self.style.top.filter(|_| self.top);
+        let every = self.style.every.filter(|_| self.every);
+        let shades = match (top, every) {
+            (Some(_), Some(_)) => Shades::Both,
+            (Some(_), None) => Shades::Top,
+            (None, Some(_)) => Shades::Rows,
+            (None, None) => Shades::Document,
+        };
+        // What somebody gave the cells themselves goes over the design.
+        if table.shades == Shades::Document && shades != Shades::Document {
+            table.shades = shades;
+            let colour = top.or(every.map(of_pale));
+            let grey = |c: &[u8; 3]| c.iter().all(|part| *part == c[0]) && c[0] > 150;
+            table.colour = colour.filter(|c| !grey(c));
+            let [.., rows, columns] = self.style.said;
+            table.lines = match (rows, columns) {
+                (_, Some(true)) => Lines::All,
+                (Some(true), _) => Lines::Across,
+                _ => Lines::None,
+            };
+        }
+        let rows = cells.iter().map(|c| c.row + c.rows).max().unwrap_or(0);
+        let columns = cells
+            .iter()
+            .map(|c| c.column + c.columns)
+            .max()
+            .unwrap_or(0);
+        let heads = table.header.len();
+        let all = table.header.iter_mut().chain(&mut table.rows).flatten();
+        for (cell, place) in all.zip(cells).filter(|(_, p)| p.row >= heads) {
+            let [first, last, under] = self.bold;
+            let bold = first && place.column == 0
+                || last && place.column + place.columns == columns
+                || under && place.row + place.rows == rows;
+            for b in cell.blocks.iter_mut().filter(|_| bold) {
+                if let Block::Paragraph(runs) = b
+                    && !crate::model::plain(runs).trim().is_empty()
+                {
+                    let words = without_mark(std::mem::take(runs), Mark::Strong);
+                    *runs = vec![Inline::Marked(Mark::Strong, words)];
+                }
+            }
         }
     }
 }

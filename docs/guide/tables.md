@@ -62,7 +62,8 @@ there too.
 ## Lines and colours
 
 - **Lines and shading** in the table's tools gives it all its lines, only those across,
-  one under the top row or none, and shades the top row, every other row or both.
+  one under the top row or none, and shades the top row, every other row or both. The
+  shading is grey, or in a colour that you choose, with every other row in a pale one.
   **Colour behind** is for the cell you are in, or for all that you have selected.
   Words on a dark colour turn white by themselves. Exports keep it all.
 - **Turn the words on their side** (under **More**) is for a long heading over a narrow

@@ -474,6 +474,7 @@ fn lines_stay_under_rows_that_are_merged_downwards() {
 #[track_caller]
 fn looks(src: &str, lines: Option<Lines>, shades: Option<Shades>) -> String {
     let mut doc = open(src);
+    let shades = shades.map(|s| (s, None));
     let patch = doc.set_table_look(call(&doc), lines, shades, None).unwrap();
     let undo = doc.apply(&patch).unwrap();
     assert_eq!(doc.error_count(), 0, "{}", doc.source());
@@ -600,4 +601,30 @@ fn a_new_column_gets_a_fair_share_of_the_room() {
     assert_eq!(refused("(auto, 1fr)", C::Wide), EditError::WrongKind);
     assert_eq!(refused("2", C::Fit), EditError::WrongKind);
     assert_eq!(refused("2 * 1", C::Wide), EditError::Locked);
+}
+
+/// Issue #564.
+#[test]
+fn a_table_is_shaded_in_a_colour_and_in_another() {
+    let blue = Some([0x1f, 0x3a, 0x5f]);
+    let mut doc = open(TABLE);
+    let mut look = |shades, colour| {
+        let patch = doc.set_table_look(call(&doc), None, Some((shades, colour)), None);
+        doc.apply(&patch.unwrap()).unwrap();
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        doc.source().to_string()
+    };
+    let both = look(Shades::Both, blue);
+    let fill = "\n  fill: (_, y) => if y == 0 { rgb(\"#1f3a5f\") } else if calc.even(y) { rgb(\"#1f3a5f\").lighten(80%) },\n";
+    assert!(both.contains(fill), "{both}");
+    let gold = look(Shades::Rows, Some([0xf2, 0xc1, 0x4e]));
+    let fill = "\n  fill: (_, y) => if y > 0 and calc.even(y) { rgb(\"#f2c14e\").lighten(80%) },\n";
+    assert!(gold.contains(fill), "{gold}");
+    assert!(look(Shades::Top, None).contains("if y == 0 { luma(225) },"));
+    assert_eq!(look(Shades::Document, blue), TABLE);
+    assert_eq!(
+        Shades::Both.behind(2, blue),
+        Some(quoin_source::pale([0x1f, 0x3a, 0x5f]))
+    );
+    assert_eq!(quoin_source::pale([0, 0x3a, 0xff]), [0xcc, 0xd8, 0xff]);
 }

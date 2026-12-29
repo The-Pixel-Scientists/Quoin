@@ -41,6 +41,8 @@ pub(super) struct Field {
 pub(super) enum Wrap {
     Link(String),
     Jump(String),
+    /// The number of the page that this is on.
+    Page(String),
     /// What a field shows, with nothing to add to it.
     Nothing,
     /// What it shows is made anew.
@@ -166,6 +168,12 @@ impl Line {
                 Wrap::Jump(label) => self.push(Inline::Jump {
                     label,
                     body: without_link_look(body),
+                    page: false,
+                }),
+                Wrap::Page(label) => self.push(Inline::Jump {
+                    label,
+                    body,
+                    page: true,
                 }),
                 Wrap::Nothing => body.into_iter().for_each(|i| self.push(i)),
                 Wrap::Dropped => {}
@@ -527,6 +535,11 @@ impl Word<'_> {
             }
             Some("REF") => match rest.next() {
                 Some(name) => Wrap::Jump(name.clone()),
+                None => Wrap::Nothing,
+            },
+            // One with `\p` may say "above" and not a number.
+            Some("PAGEREF") if !words.iter().any(|w| w == "\\p") => match rest.next() {
+                Some(name) => Wrap::Page(name.clone()),
                 None => Wrap::Nothing,
             },
             Some("TOC") => {

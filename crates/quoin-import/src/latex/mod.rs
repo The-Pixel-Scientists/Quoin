@@ -1912,7 +1912,11 @@ impl Reader<'_> {
                 let words = self.input.group();
                 let body = self.runs(&words);
                 match label {
-                    Some(label) => self.push(Inline::Jump { label, body }),
+                    Some(label) => self.push(Inline::Jump {
+                        label,
+                        body,
+                        page: false,
+                    }),
                     None => body.into_iter().for_each(|r| self.push(r)),
                 }
                 return true;
@@ -3443,6 +3447,7 @@ impl Reader<'_> {
                     ) => Inline::Jump {
                         label: name.clone(),
                         body: vec![Inline::Text(title.clone())],
+                        page: false,
                     },
                     (Some(_), Some(name), Some(how)) => Inline::Reference(name.clone(), how),
                     _ => match (how, &runs[i]) {

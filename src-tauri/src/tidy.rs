@@ -33,6 +33,7 @@ fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
             Meant::Heading(level) => ("heading", Some(level)),
             Meant::HeadingNumbers => ("numbers", None),
             Meant::Bullets => ("bullets", None),
+            Meant::Boxes => ("boxes", None),
             Meant::Numbers => ("list", None),
             Meant::Clauses => ("clauses", None),
             Meant::Mentions => ("mentions", None),

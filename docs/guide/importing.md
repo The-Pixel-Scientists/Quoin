@@ -33,8 +33,8 @@ These come across:
   or underscores, empty boxes, and empty cells with their height. "Click or tap here to
   enter text." is a line to write on, and a list to choose from is a row of boxes to tick
 - which lines a table has, rows high enough to write in, words on their side, and the
-  colours behind its cells, with white words on the dark ones. A table in one of Word's own designs gets the look of tables in your document
-  instead
+  colours behind its cells, with white words on the dark ones. A table in one of Word's own designs
+  keeps its colours too: the first row, every other row, and the bold first column or last row
 - boxes with a colour behind them, lines round them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them. Text boxes are among them,
   each after the paragraph that it was beside
@@ -121,6 +121,7 @@ You see what it found, and take the tick off what should stay as it is:
 - numbers typed before headings go, and Quoin numbers them from then on. It sees them with a
   tab after them too, as in the minutes of many meetings
 - lines that start with a typed bullet, dash, number or letter become a list
+- lines that start with a typed box, such as □ or ☑, become a list to tick off
 - clauses with typed numbers, such as 2.1 and then (a), become numbered clauses that count
   under their headings. Where the words say one, as in "see 2.1(a)", they go on saying the
   right number when the clause moves

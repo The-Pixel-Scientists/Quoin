@@ -431,7 +431,7 @@ function BehindPages({ form, put, running, pick }: { form: Form; put: (k: keyof 
 }
 
 /** A colour that can be told from the page, from a list or any other (issue #486). */
-function InkColour({ label, what, none, value, onChange }: { label: string; what: string; none: string; value: string; onChange: (v: string) => void }) {
+export function InkColour({ label, what, none, value, onChange }: { label: string; what: string; none: string; value: string; onChange: (v: string) => void }) {
   const listed = INK_COLOURS.some(([v]) => v === value);
   const own = /^rgb\("(#[\da-f]{6})"\)$/i.exec(value)?.[1];
   const [typed, setTyped] = useState(own ?? '');

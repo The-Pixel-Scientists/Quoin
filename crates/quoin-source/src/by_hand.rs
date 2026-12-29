@@ -37,6 +37,8 @@ const ON_COVER: usize = 12;
 const MOST_IN_A_ROW: usize = 2;
 /// Signs that people type for a bullet, and that nothing else starts with.
 const BULLETS: &str = "•·▪▫◦●○■□‣⁃∙➢➤✓✔";
+/// Boxes that people type to tick, of which the last two are ticked.
+const TYPED_BOXES: [char; 4] = ['□', '☐', '☑', '☒'];
 /// Signs that start other lines too, such as a line of a play.
 const DASHES: &str = "-–—*";
 /// What people write over a table of contents.
@@ -65,6 +67,8 @@ pub enum Meant {
     /// The numbers typed before the headings, which Quoin can keep.
     HeadingNumbers,
     Bullets,
+    /// Lines that start with a box to tick.
+    Boxes,
     Numbers,
     /// Clauses such as 2.1 and (a), numbered under the headings.
     Clauses,
@@ -206,10 +210,24 @@ fn bullet_before(text: &str) -> Option<(char, usize)> {
     let spaced = words.len() < behind.len() || BULLETS.contains(sign);
     // Word's hollow bullet is a letter in another font.
     let hollow = sign == 'o' && behind.starts_with(['\t', '\u{a0}']);
+    if TYPED_BOXES.contains(&sign) && words.contains(TYPED_BOXES) {
+        return None;
+    }
     ((spaced || hollow)
         && !words.is_empty()
         && (hollow || BULLETS.contains(sign) || DASHES.contains(sign)))
     .then(|| (sign, text[..text.len() - words.len()].chars().count()))
+}
+
+/// Whether the box that `text` starts with is ticked, and how many letters it
+/// is with the space after it. A line with more of them is a row of answers.
+fn box_before(text: &str) -> Option<(bool, usize)> {
+    let start = text.trim_start();
+    let words = start.strip_prefix(TYPED_BOXES)?;
+    let done = start.starts_with(&TYPED_BOXES[2..]);
+    let said = words.trim_start();
+    (said.len() < words.len() && !said.is_empty() && !said.contains(TYPED_BOXES))
+        .then(|| (done, text[..text.len() - said.len()].chars().count()))
 }
 
 /// How many letters `sign` is before the words of `text`, a line under others
@@ -526,7 +544,10 @@ impl Document {
             };
             let bullet = bullet_before(&line.text);
             let number = number_before(&line.text);
-            let made = if let Some((sign, long)) = bullet {
+            let made = if let Some((_, long)) = box_before(&line.text) {
+                let count = run(n, &|_, t| box_before(t).is_some());
+                Some((Meant::Boxes, long, count))
+            } else if let Some((sign, long)) = bullet {
                 let count = run(n, &|_, t| sign_before(t, sign).is_some());
                 (count > 1 || BULLETS.contains(sign)).then_some((Meant::Bullets, long, count))
             } else if let Some(first) = number {
@@ -552,6 +573,7 @@ impl Document {
             let headings = what == Meant::Numbers && these().all(|l| l.look.stands_out());
             let signs = |l: &Line| match what {
                 Meant::Bullets => sign_before(&l.text, bullet?.0),
+                Meant::Boxes => box_before(&l.text).map(|(_, long)| long),
                 _ => number_before(&l.text).map(|t| t.long),
             };
             let cut = |l: &Line| signs(l).and_then(|long| self.after_letters(&l.range, long));
@@ -978,6 +1000,12 @@ impl Document {
                 doc.apply_locked(&patch)?;
             }
         }
+        if these.iter().any(|t| t.what == Meant::Boxes)
+            && doc.ticks() > 0
+            && let Some(patch) = doc.ready_ticks()
+        {
+            doc.apply_locked(&patch)?;
+        }
         if !pieces.is_empty() {
             doc.count_clauses()?;
             let mut next = doc.clone();
@@ -1160,7 +1188,7 @@ impl Document {
                     self.cut_letters(first, long)?;
                 }
             }
-            Meant::Bullets | Meant::Numbers => self.list_of(one)?,
+            Meant::Bullets | Meant::Boxes | Meant::Numbers => self.list_of(one)?,
             Meant::Caption => self.caption_of(one)?,
             Meant::Contents => self.contents_of(one)?,
         }
@@ -1212,9 +1240,11 @@ impl Document {
         let (first, last) = (one.blocks.start, one.blocks.end - 1);
         let kind = match one.what {
             Meant::Bullets => BlockKind::ListItem,
+            Meant::Boxes => BlockKind::TickItem(false),
             _ => BlockKind::EnumItem,
         };
         let mut counts = None;
+        let mut ticked = Vec::new();
         let bullet = self.line(first).and_then(|l| bullet_before(&l.text));
         for block in (first..=last).rev() {
             let Some(line) = self.line(block) else {
@@ -1222,6 +1252,11 @@ impl Document {
             };
             let long = if one.what == Meant::Bullets {
                 bullet.and_then(|(sign, _)| sign_before(&line.text, sign))
+            } else if one.what == Meant::Boxes {
+                box_before(&line.text).map(|(done, long)| {
+                    ticked.extend(done.then_some(block));
+                    long
+                })
             } else {
                 number_before(&line.text).map(|t| {
                     let sign = SIGNS.iter().find(|s| counted(**s, 1) == t.number);
@@ -1234,6 +1269,10 @@ impl Document {
         let range = self.blocks()[first].range.start..self.blocks()[last].range.end;
         let (patch, _) = self.set_block_kinds(first, last, &kind, range)?;
         self.apply(&patch)?;
+        for block in ticked {
+            let patch = self.set_tick(block, true)?;
+            self.apply_locked(&patch)?;
+        }
         if let Some((sign, before, after)) = counts.filter(|c| *c != ('1', "", ".")) {
             let (patch, _) = self.set_counting(first, sign, before, after)?;
             self.apply_locked(&patch)?;

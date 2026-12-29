@@ -231,7 +231,10 @@ impl Word<'_> {
         let mut heads = rows.iter().take_while(|r| r.header).count();
         if heads == 0
             && rows.len() > 1
-            && looks_like_header(node, rows[0].cells.iter().map(|(_, c, _)| c))
+            && (looks_like_header(node, rows[0].cells.iter().map(|(_, c, _)| c))
+                || lines::has_top(node, &self.styles.tables)
+                    // A place to write in is no heading.
+                    && rows[0].cells.iter().skip(1).all(|(_, c, _)| has_words(c)))
         {
             heads = 1;
         }
@@ -298,6 +301,14 @@ impl Word<'_> {
         lift_alignment(&mut table, columns);
         Block::Table(table)
     }
+}
+
+fn has_words(cell: &Cell) -> bool {
+    cell.blocks.iter().any(|b| match b {
+        Block::Paragraph(runs) => !plain(runs).trim().is_empty(),
+        Block::Space(_) => false,
+        _ => true,
+    })
 }
 
 /// Whether a table's first row reads as its heading: Word says so for most

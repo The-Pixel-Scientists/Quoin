@@ -273,3 +273,27 @@ fn words_on_a_dark_cell_are_white_everywhere() {
     let before = from(cells, &ExportFormat::Html, None);
     assert!(!before.contains("color: #ffffff"), "{before}");
 }
+
+/// Issue #564.
+#[test]
+fn the_shading_of_a_table_is_in_its_colour_everywhere() {
+    let blue = Some([0x1f, 0x38, 0x64]);
+    let fill = quoin_source::Shades::Both.typst(blue).unwrap();
+    let text = &format!(
+        "{}#table(\n  columns: 2,\n  fill: {fill},\n  table.header[One][Two],\n  [Three], [Four],\n  [Five], [Six],\n)\n",
+        quoin_source::LIGHT_WORDS
+    );
+    let html = from(text, &ExportFormat::Html, None);
+    assert!(
+        html.contains("background: #1f3864; color: #ffffff"),
+        "{html}"
+    );
+    assert!(html.contains("background: #d2d7e0"), "{html}");
+    let word = from(text, &ExportFormat::Docx, Some("word/document.xml"));
+    assert_eq!(word.matches("w:fill=\"1F3864\"").count(), 2, "{word}");
+    assert_eq!(word.matches("w:fill=\"D2D7E0\"").count(), 2, "{word}");
+    let tex = from(text, &ExportFormat::Latex, Some("main.tex"));
+    for colour in ["1F3864", "D2D7E0"] {
+        assert!(tex.contains(colour), "{colour} in {tex}");
+    }
+}

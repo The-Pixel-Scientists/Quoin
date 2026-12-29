@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use roxmltree::Node;
 
-use crate::docx::styles::{any_colour, half_points, twips};
+use crate::docx::styles::{any_colour, half_points, twips, usual_style};
 use crate::typst::string;
 use crate::xml::{attr, child, elements, is_on};
 
@@ -346,6 +346,7 @@ impl Faces {
             normal: plain.clone(),
             ..Self::default()
         };
+        let usual = usual_style(root);
         for (id, style) in &styles {
             let character = attr(*style, "type") == Some("character");
             let mut face = Face::default();
@@ -360,9 +361,7 @@ impl Faces {
             }
             if !character {
                 face = face.over(&plain);
-                if matches!(attr(*style, "default"), Some("1" | "true" | "on"))
-                    && attr(*style, "type") == Some("paragraph")
-                {
+                if usual == Some(*style) {
                     out.normal = face.clone();
                 }
             }

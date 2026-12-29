@@ -455,6 +455,9 @@ pub enum Edit {
         lines: Option<Lines>,
         #[serde(default)]
         shades: Option<Shades>,
+        /// Goes with `shades`, which are greys without it (#564).
+        #[serde(default)]
+        colour: Option<[u8; 3]>,
         #[serde(default)]
         room: Option<Room>,
     },
@@ -1426,8 +1429,12 @@ impl EditorDoc {
             | Edit::PasteHeld { .. } => self.doc.says_language().is_some(),
             _ => false,
         };
-        let dark =
-            matches!(edit, Edit::FillCells { colour: Some(c), .. } if quoin_source::is_dark(*c));
+        let behind = match edit {
+            Edit::FillCells { colour, .. } => *colour,
+            Edit::SetTableLook { shades, colour, .. } => colour.filter(|_| shades.is_some()),
+            _ => None,
+        };
+        let dark = behind.is_some_and(quoin_source::is_dark);
         let others = tabs || kept || speaks || dark;
         if needs.is_empty() && held.is_empty() && stray.is_empty() && !others {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
@@ -2460,8 +2467,12 @@ impl EditorDoc {
                 to,
                 lines,
                 shades,
+                colour,
                 room,
-            } => d.set_table_look(range(*from, *to), *lines, *shades, *room),
+            } => {
+                let shades = shades.map(|s| (s, *colour));
+                d.set_table_look(range(*from, *to), *lines, shades, *room)
+            }
             Edit::FillCells {
                 from,
                 to,
@@ -3707,6 +3718,39 @@ mod tests {
         edit(&mut doc, Edit::Undo);
         edit(&mut doc, Edit::Undo);
         assert!(!doc.source().contains("#show"), "{}", doc.source());
+    }
+
+    /// Issue #564.
+    #[test]
+    fn a_table_with_a_dark_first_row_has_white_words_there() {
+        let text = "#table(\n  columns: 2,\n  table.header[One][Two],\n  [Three], [Four],\n)\n";
+        let look = |doc: &EditorDoc, shades, colour| {
+            let from = doc.source().rfind("table(\n").unwrap();
+            Edit::SetTableLook {
+                from,
+                to: doc.source().trim_end().len(),
+                lines: None,
+                shades: Some(shades),
+                colour,
+                room: None,
+            }
+        };
+        let mut doc = EditorDoc::open(text, []);
+        let gold = look(&doc, Shades::Both, Some([0xf2, 0xc1, 0x4e]));
+        let v = edit(&mut doc, gold);
+        assert!(!v.source.contains("#show"), "{}", v.source);
+        let dark = look(&doc, Shades::Top, Some([0x1f, 0x3a, 0x5f]));
+        let v = edit(&mut doc, dark);
+        assert!(v.settings.light, "{}", v.source);
+        assert!(
+            v.source
+                .contains("fill: (_, y) => if y == 0 { rgb(\"#1f3a5f\") },"),
+            "{}",
+            v.source
+        );
+        let grey = look(&doc, Shades::Document, None);
+        let v = edit(&mut doc, grey);
+        assert!(v.source.ends_with(text), "{}", v.source);
     }
 
     #[test]
