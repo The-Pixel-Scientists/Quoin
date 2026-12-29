@@ -12,11 +12,14 @@ mod behind;
 mod blocks;
 mod cite;
 mod clauses;
+mod columns;
 mod edges;
 mod equations;
 mod forms;
+mod indents;
 mod lines;
 mod links;
+mod next_line;
 mod package;
 mod remarks;
 mod reviewed;
@@ -133,7 +136,8 @@ fn read_with(
         among: None,
         depth: 0,
         keeping: false,
-        starts: Vec::new(),
+        indents: indents::Indents::default(),
+        next_line: false,
         apart: Vec::new(),
         outline: false,
         heads: None,
@@ -189,13 +193,16 @@ fn read_with(
     word.columns = first.unwrap_or(page.columns);
     word.find_clauses(body);
     let hyphens = word.setting("autoHyphenation");
+    let mut blocks = word.story(body);
+    let indent = word.indents.first_line(word.styles.text_size());
+    word.indents.settle(&mut blocks, indent.is_some());
     let mut doc = Doc {
-        blocks: word.story(body),
+        blocks,
         page,
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
         hyphens,
-        indent: first_line(&word.starts, word.styles.text_size()),
+        indent,
         apart: apart(&word.apart),
         language,
         index: word.index.is_some(),
@@ -315,20 +322,6 @@ struct Section {
     count: Option<Restart>,
 }
 
-/// How far in the first line of a paragraph starts, in ems, where most of
-/// those that follow another have one further in. They are all given in
-/// centimetres.
-fn first_line(starts: &[f64], points: Option<f64>) -> Option<f64> {
-    let mut further: Vec<f64> = starts.iter().copied().filter(|s| *s > 0.1).collect();
-    if further.len() * 2 <= starts.len() {
-        return None;
-    }
-    further.sort_by(f64::total_cmp);
-    // Word's own size, where none is given.
-    let em = points.unwrap_or(10.0) / 72.0 * 2.54;
-    Some(further[further.len() / 2] / em)
-}
-
 /// How far apart the lines of more than half of the text are.
 fn apart(all: &[(f64, usize)]) -> Apart {
     let letters = |of: &dyn Fn(Apart) -> bool| -> usize {
@@ -381,9 +374,10 @@ struct Word<'a> {
     depth: usize,
     /// Whether what was read last is on one page with what comes next.
     keeping: bool,
-    /// How much further in the first line of each paragraph of the text
-    /// itself starts, in centimetres.
-    starts: Vec<f64>,
+    /// How far in the paragraphs of the text itself are.
+    indents: indents::Indents,
+    /// Whether the paragraph being read is a line right under the one before.
+    next_line: bool,
     /// How far apart the lines of each paragraph of the text are, and how many
     /// letters it has.
     apart: Vec<(f64, usize)>,

@@ -152,6 +152,10 @@ pub struct Running {
     /// the number.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bare_first: bool,
+    /// Whether the words are right before the number, as in "Page 1", and not
+    /// at a side of their own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub beside: bool,
 }
 
 /// What an edge that the first page is without starts and ends with.
@@ -237,10 +241,25 @@ fn alone((side, count): Number) -> String {
     format!("align({across}, context counter(page).display({count}))")
 }
 
-/// An edge with `words`, as Typst. None leaves it to Typst.
-fn edge(words: &str, chapter: bool, number: Option<Number>, bare_first: bool) -> Option<String> {
-    let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
-    let (before, after) = around(number, chapter);
+/// What comes before and after words that have the number right after them.
+fn together((side, count): Number) -> (String, String) {
+    let count = if count { "both: true" } else { "" };
+    let across = across(side);
+    (
+        format!("align({across}, ["),
+        format!(" #context counter(page).display({count})])"),
+    )
+}
+
+/// An edge as Typst. One without words leaves it to Typst.
+fn edge(edge: &Edge, bare_first: bool) -> Option<String> {
+    let words = edge.words.split_ascii_whitespace().collect::<Vec<_>>();
+    let words = words.join(" ");
+    let (number, chapter) = (edge.number, edge.chapter);
+    let (before, after) = match number.filter(|_| edge.beside && !chapter) {
+        Some(number) => together(number),
+        None => around(number, chapter),
+    };
     let inside = match words.is_empty() {
         true if chapter => chapter_alone(number),
         true => alone(number.filter(|_| bare_first)?),
@@ -261,10 +280,13 @@ fn not_first(raw: &str) -> (&str, bool) {
 }
 
 /// What an edge that [`edge`] wrote has.
+#[derive(Default)]
 struct Edge {
     words: String,
     chapter: bool,
     number: Option<Number>,
+    /// Whether the number is right after the words.
+    beside: bool,
 }
 
 /// The words of an edge and what is beside them, where it is one that [`edge`]
@@ -277,10 +299,22 @@ fn read_edge(raw: &str) -> Option<Edge> {
     let mut lone = numbers.clone().flatten().filter(|_| bare_first);
     if let Some(number) = lone.find(|n| alone(*n) == raw) {
         return Some(Edge {
-            words: String::new(),
-            chapter: false,
             number: Some(number),
+            ..Edge::default()
         });
+    }
+    let mut besides = numbers.clone().flatten().filter_map(|number| {
+        let (before, after) = together(number);
+        let words = plain(raw.strip_prefix(&*before)?.strip_suffix(&*after)?)?;
+        Some(Edge {
+            words,
+            number: Some(number),
+            beside: true,
+            ..Edge::default()
+        })
+    });
+    if let Some(edge) = besides.next() {
+        return Some(edge);
     }
     let kinds = numbers.chain([None]).flat_map(|n| [(n, true), (n, false)]);
     kinds.into_iter().find_map(|(number, chapter)| {
@@ -294,6 +328,7 @@ fn read_edge(raw: &str) -> Option<Edge> {
             words,
             chapter,
             number,
+            beside: false,
         })
     })
 }
@@ -387,6 +422,7 @@ impl Document {
                 continue;
             };
             out.chapter |= edge.chapter;
+            out.beside |= edge.beside;
             match edge.number {
                 Some((side, _)) => {
                     (out.top, out.side) = (top, side);
@@ -457,8 +493,8 @@ impl Document {
     /// number can go there. Apply it with [`Document::apply_locked`].
     pub fn set_running(&self, want: &Running) -> Result<Patch, EditError> {
         let now = self.running();
-        let number_moves =
-            (&want.numbers, want.top, want.side) != (&now.numbers, now.top, now.side);
+        let place = |r: &Running| (r.top, r.side, r.beside);
+        let number_moves = want.numbers != now.numbers || place(want) != place(&now);
         let by_hand = |top| {
             if top {
                 now.header_by_hand
@@ -503,15 +539,13 @@ impl Document {
                 continue;
             }
             let number = want.numbers.as_deref().filter(|_| want.top == top);
-            changes.push((
-                name,
-                edge(
-                    words,
-                    chapter,
-                    number.map(|n| (want.side, with_count(n))),
-                    want.bare_first,
-                ),
-            ));
+            let edge = Edge {
+                words: words.clone(),
+                chapter,
+                number: number.map(|n| (want.side, with_count(n))),
+                beside: want.beside,
+            };
+            changes.push((name, self::edge(&edge, want.bare_first)));
         }
 
         if want.mark != now.mark && !now.mark_by_hand {

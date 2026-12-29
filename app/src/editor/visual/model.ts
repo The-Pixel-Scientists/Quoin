@@ -355,6 +355,8 @@ export interface Running {
   frameByHand?: boolean;
   /** The first page has no header, footer or number. */
   bareFirst?: boolean;
+  /** The words are right before the number, as in Page 1. */
+  beside?: boolean;
   /** The header has the main heading that each page is under (issue #445). */
   chapter?: boolean;
 }
@@ -448,7 +450,7 @@ export type Edit =
   | { op: 'longTables' }
   /** Makes real headings, lists and so on of those chosen from the `of` that were made by hand (issue #528). */
   | { op: 'makeReal'; chosen: number[]; of: number }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; behind: Behind | null; bareFirst: boolean; chapter: boolean }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; behind: Behind | null; bareFirst: boolean; chapter: boolean; beside: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }

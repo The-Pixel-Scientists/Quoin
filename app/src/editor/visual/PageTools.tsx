@@ -234,7 +234,7 @@ const LOOKS = [
 ] as const;
 
 /** Puts numbers on the pages, with all else on them as it is. */
-const numbered = (r: Running, numbers: string): Edit => ({ op: 'setRunning', numbers, top: r.top, side: r.side, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? null, behind: r.behind ?? null, bareFirst: r.bareFirst ?? false, chapter: r.chapter ?? false });
+const numbered = (r: Running, numbers: string): Edit => ({ op: 'setRunning', numbers, top: r.top, side: r.side, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? null, behind: r.behind ?? null, bareFirst: r.bareFirst ?? false, chapter: r.chapter ?? false, beside: r.beside ?? false });
 
 /** A page break, or a new one after which the pages count again (issue #447). */
 function PageBreakForm({ at, onSide, running, ...rest }: Props<Extract<Piece, { name: 'pagebreak' }> | null> & { at: number; onSide: boolean; running?: Running }) {

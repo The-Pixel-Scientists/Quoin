@@ -47,6 +47,21 @@ describe('A picture behind the page (issue #471)', () => {
 });
 
 describe('The size of a label or a card (issue #450)', () => {
+  it('puts words right before the page number (issue #544)', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);
+    render(<SettingsDialog open settings={{ paper: 'a4' }} onClose={() => {}} apply={apply} />);
+    const tick = () => screen.queryByRole('checkbox', { name: /words right before the number/ });
+    await user.type(screen.getByRole('textbox', { name: 'Header' }), 'Vale');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Page numbers' }), '"1"');
+    // The number is at the foot, and the words are not.
+    expect(tick()).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Where the number goes' }), 'top right');
+    await user.click(tick()!);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(apply.mock.calls.map(([edit]) => edit)).toEqual([expect.objectContaining({ op: 'setRunning', header: 'Vale', top: true, side: 'right', beside: true })]);
+  });
+
   it('leaves out the margins and the number of a page, which have no room', async () => {
     const user = userEvent.setup();
     const apply = vi.fn<(edit: Edit) => Promise<string | null>>(async () => null);

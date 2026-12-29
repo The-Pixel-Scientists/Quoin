@@ -6,9 +6,9 @@ use std::ops::Range;
 
 use typst_html::{HtmlElement, HtmlNode};
 
-use crate::dom::{Placed, tag, text_of, words_of};
+use crate::dom::{Placed, contains, tag, text_of, words_of};
 use crate::sizes;
-use crate::table_look::{self, Edges, Width};
+use crate::table_look::{self, Edges, Line, Width};
 
 /// About the width of the text, for the columns with a length of their own.
 const ROOM: f64 = 450.0;
@@ -44,7 +44,17 @@ enum Column {
 impl Table {
     pub(crate) fn of(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Self {
         let own = rows.iter().flatten();
-        let own: Vec<_> = own.filter_map(|c| table_look::lines(c.cell)).collect();
+        let mut own: Vec<_> = own.filter_map(|c| table_look::lines(c.cell)).collect();
+        // One to write or draw in needs a line round each place for that.
+        if own.is_empty() && to_fill_in(rows) {
+            let line = Some(Line {
+                points: 0.5,
+                kind: "solid",
+                colour: "000000".into(),
+            });
+            let each = [line.clone(), line.clone(), line.clone(), line];
+            own = vec![each; rows.iter().map(Vec::len).sum()];
+        }
         let (level, upright) = match own.is_empty() {
             true => (None, vec![false; columns + 1]),
             false => {
@@ -110,8 +120,7 @@ impl Table {
         self.columns.get(at) == Some(&Column::Fits)
     }
 
-    /// The share of the table's width that some columns have together, for
-    /// `\linewidth*`. Next to one that fits its words nobody knows, and they
+    /// How wide a cell over some columns is, for `\linewidth*`. Next to one that fits its words nobody knows, and they
     /// are taken to be all as wide as each other.
     pub(crate) fn share(&self, at: &Range<usize>) -> String {
         let all = self.columns.len();
@@ -119,11 +128,17 @@ impl Table {
             Column::Shares(n) => Some(*n),
             Column::Fits => None,
         });
+        let over = at.len() as f64;
         match each.sum::<Option<f64>>() {
-            Some(n) if (n * self.taken - at.len() as f64).abs() > 0.005 => {
-                format!("{:.0}/1000", n * self.taken / all as f64 * 1000.0)
+            Some(n) if (n * self.taken - over).abs() > 0.005 => {
+                // What the columns share is what the room at the sides of all
+                // of them leaves, and what is between these is in the cell.
+                let sides = 2.0 * (n - over + 1.0);
+                let share = n * self.taken / all as f64 * 1000.0;
+                let sign = if sides < 0.0 { '+' } else { '-' };
+                format!("{share:.0}/1000{sign}{:.2}\\tabcolsep", sides.abs())
             }
-            _ => format!("{}/{all}", at.len()),
+            _ => format!("{}/{all}-2\\tabcolsep", at.len()),
         }
     }
 
@@ -177,6 +192,16 @@ impl Table {
         let points = self.deep.get(n).copied().flatten()? - 10.0;
         Some(format!("\\rule[-{points:.0}pt]{{0pt}}{{{points:.0}pt}}"))
     }
+}
+
+/// Whether a quarter of the cells or more have nothing in them.
+fn to_fill_in(rows: &[Vec<Placed>]) -> bool {
+    let cells = || rows.iter().flatten();
+    let empty = |c: &&Placed| {
+        let drawn = ["img", "svg"].iter().any(|name| contains(c.cell, name));
+        !drawn && text_of(c.cell).trim().is_empty()
+    };
+    cells().filter(empty).count() * 4 >= cells().count()
 }
 
 /// The colour behind `cell`. One over several rows has its words in the

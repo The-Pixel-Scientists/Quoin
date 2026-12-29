@@ -13,7 +13,9 @@ use super::styles::Look;
 use super::tabs::Tab;
 use super::{MAX_DEPTH, Word, forms, remarks, sizes};
 use crate::boxes::look;
-use crate::model::{BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
+use crate::model::{
+    Align, BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank,
+};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -747,6 +749,7 @@ impl Word<'_> {
                         path,
                         alt,
                         width: width.map(Width::Cm),
+                        side: Align::Auto,
                     }));
                     return;
                 }

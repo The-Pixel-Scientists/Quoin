@@ -1,5 +1,5 @@
 #set document(title: "Harbour safety review", author: "A. Writer")
-#set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1", number-align: left, header: [Draft for the board])
+#set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1", number-align: left, header: [Draft for the board], footer: align(left, [Page #context counter(page).display()]))
 #set text(lang: "en", region: "gb", size: 11pt, hyphenate: true)
 #show link: it => if type(it.dest) == str { underline(it) } else { it }
 #show table.cell: set align(start)
@@ -57,11 +57,7 @@ As #ref(<fig-the-quay-at-low-tide>, supplement: none) shows, it is blue.
 #table(
   columns: (1fr, 1fr, 1fr),
   table.cell(colspan: 2)[Wide], [],
-  [
-    one
-
-    two
-  ], [], table.cell(rowspan: 2)[Tall],
+  [one \ two], [], table.cell(rowspan: 2)[Tall],
   [], [],
 )
 

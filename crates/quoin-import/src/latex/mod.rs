@@ -2968,7 +2968,12 @@ impl Reader<'_> {
             return;
         }
         let shown = match self.find_picture(name) {
-            Some(path) => Inline::Picture(Picture { path, alt, width }),
+            Some(path) => Inline::Picture(Picture {
+                path,
+                alt,
+                width,
+                side: Align::Auto,
+            }),
             None => Inline::Text(format!("[{name}]")),
         };
         self.push(shown);

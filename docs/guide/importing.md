@@ -25,7 +25,8 @@ These come across:
   start with one of Word's check boxes, and lists with boxes for bullets, become a
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are. Words that a tab puts at
   the right of a line, such as dates in a CV, are still there, with the dots up to them
-  if they have any, and so are tabs between words. Four or more empty paragraphs in a
+  if they have any, and so are tabs between words. Three or more columns made with tabs, as
+  in a programme, become a table without lines. Four or more empty paragraphs in a
   row become as much empty space. Captions can have names of their own, such as "Map 1"
 - the room that a form has for its answers: lines to write on, also those typed as dots
   or underscores, empty boxes, and empty cells with their height. "Click or tap here to
@@ -64,12 +65,15 @@ These come across:
 - page size, margins, columns and text size
 - the language, from the letters it is in where the file says English of a document
   that is not. One in Arabic or Hebrew still runs from the right
-- indented first lines, where most paragraphs have one, and lines that are one and a half
+- indented first lines, where most of the text has them, and lines that are one and a half
   or double as far apart in most of the text
 - numbers for the lines
 - where the page numbers start again or change to i, ii, iii, and pages that have to be on
   the right or the left
-- the header, the footer and the page number, which you can change in **Settings**, and
+- the lines of an address, with no space between them
+- long quotations that are set in from both sides, or from the left with where they are
+  from in brackets at the end
+- the header, the footer and the page number, with "Page 1" as it was, which you can change in **Settings**, and
   whether the first page is without them
 - words across the pages, such as DRAFT, and a line round the page, where they are the
   same on every page
@@ -106,8 +110,9 @@ the document** with Find anything.
 
 You see what it found, and take the tick off what should stay as it is:
 
-- bold, larger or underlined lines become headings, and a large line in the middle
-  at the top, or one in capitals, becomes the title
+- bold, larger or underlined lines become headings, and a line in the middle at the top
+  becomes the title
+- "Works Cited", "References" and the like in the middle become headings too
 - numbers typed before headings go, and Quoin numbers them from then on. It sees them with a
   tab after them too, as in the minutes of many meetings
 - lines that start with a typed bullet, dash, number or letter become a list

@@ -29,8 +29,8 @@ use crate::colours::{self, Size};
 use crate::docx::leads_to;
 use crate::docx_contents;
 use crate::dom::{
-    Counter, attr, collapse, collect_rows, contains, data_uri, figure_alt, find_title, is_block,
-    is_on_its_own, lay_cells, pixel_size, tag, text_of, words_of,
+    Counter, attr, collapse, collect_rows, contains, data_uri, ends_in_words, figure_alt,
+    find_title, is_block, is_on_its_own, lay_cells, pixel_size, tag, text_of, words_of,
 };
 use crate::drawn;
 use crate::equation_numbers;
@@ -113,6 +113,7 @@ pub(crate) fn latex(
         edges,
         sure_room: SURE_ROOM,
         all_in_columns: look.columns > 1,
+        indented: look.is_indented(),
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -211,7 +212,7 @@ struct Writer<'a> {
     /// In a part of the page in columns (issue #501).
     in_columns: bool,
     /// In words set in the middle or to one side, where nothing lines up.
-    to_a_side: bool,
+    to_a_side: Option<&'static str>,
     /// In a table's cell whose words are in its middle or at its right.
     cell_to_a_side: bool,
     /// Inside a figure, a table or underlined words, which lose footnotes:
@@ -225,6 +226,18 @@ struct Writer<'a> {
     sideways: [bool; 2],
     /// How the numbers of the pages look here, and in the main file.
     figures: [&'static str; 2],
+    /// Whether the first line of a paragraph after another starts further in,
+    /// and where the last paragraph ended in `out`.
+    indented: bool,
+    flowed: Option<usize>,
+}
+
+/// How many times as large as the text its largest letters are in `tex`, where
+/// some are larger.
+fn largest(tex: &str) -> Option<f64> {
+    let shares = tex.split("\\sized{").skip(1);
+    let shares = shares.filter_map(|s| s.split('}').next()?.parse::<f64>().ok());
+    shares.reduce(f64::max).filter(|s| *s > 1.1)
 }
 
 /// Has what follows start at the next stop, with the package `tabto`.
@@ -785,6 +798,12 @@ impl<'a> Writer<'a> {
         self.paragraph_break();
         self.anchor(attr(el, "id"));
         let _ = writeln!(self.out, "\\begin{{{env}}}");
+        // A box starts afresh inside.
+        self.out.push_str(match self.to_a_side {
+            Some("center") => "\\centering\n",
+            Some("flushright") => "\\raggedleft\n",
+            _ => "",
+        });
         let floating = std::mem::replace(&mut self.floating, true);
         self.in_own_box = true;
         let hang = std::mem::replace(&mut self.hang, own_styles::hang(el));
@@ -957,10 +976,14 @@ impl<'a> Writer<'a> {
             }
             "p" => {
                 self.paragraph_break();
+                if self.starts_flush() {
+                    self.out.push_str("\\noindent ");
+                }
                 self.anchor(id);
                 self.start_hanging();
                 self.inlines(el);
                 self.paragraph_break();
+                self.flowed = Some(self.out.trim_end().len());
             }
             "dl" if !self.in_cell => {
                 self.paragraph_break();
@@ -1230,12 +1253,14 @@ impl<'a> Writer<'a> {
                 };
                 self.paragraph_break();
                 let _ = writeln!(self.out, "\\begin{{{env}}}");
-                let outside = std::mem::replace(&mut self.to_a_side, true);
+                let outside = self.to_a_side.replace(env);
                 self.children(el);
                 self.to_a_side = outside;
                 let trimmed = self.out.trim_end().len();
                 self.out.truncate(trimmed);
                 let _ = write!(self.out, "\n\\end{{{env}}}");
+                // Words in the middle or at a side are a paragraph as well.
+                self.flowed = ends_in_words(el).then_some(self.out.len());
                 self.paragraph_break();
             }
             "div"
@@ -1334,6 +1359,33 @@ impl<'a> Writer<'a> {
     }
 
     /// Has the paragraph that starts here hang, where its style says so.
+    /// Whether LaTeX would have the paragraph that starts here further in, and
+    /// the page has not, as none is right before it.
+    fn starts_flush(&self) -> bool {
+        if !self.indented
+            || self.in_cell
+            || self.in_note
+            || self.to_a_side.is_some()
+            || self.hang.is_some()
+        {
+            return false;
+        }
+        let before = self.out.trim_end();
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        // LaTeX sees to the one under a heading, and to the first of a list or
+        // a box.
+        let known = [
+            "\\begin{",
+            "\\item",
+            "\\section",
+            "\\subsection",
+            "\\subsubsection",
+            "\\chapter",
+            "\\paragraph",
+        ];
+        self.flowed != Some(before.len()) && !known.iter().any(|k| line.starts_with(k))
+    }
+
     fn start_hanging(&mut self) {
         if let Some(cm) = self.hang {
             let _ = write!(
@@ -1455,7 +1507,7 @@ impl<'a> Writer<'a> {
                     "br" if !self.at_line_start() => {
                         let sides = match self.in_cell {
                             true => self.cell_to_a_side,
-                            false => self.to_a_side || self.in_title,
+                            false => self.to_a_side.is_some() || self.in_title,
                         };
                         self.out.push_str(match sides {
                             true => "\\linebreak ",
@@ -1528,8 +1580,10 @@ impl<'a> Writer<'a> {
                         });
                     }
                     "span" if rules::is_tab(el) => {
-                        let apart =
-                            self.in_heading || self.in_contents || self.in_title || self.to_a_side;
+                        let apart = self.in_heading
+                            || self.in_contents
+                            || self.in_title
+                            || self.to_a_side.is_some();
                         let stops = !(apart || self.in_cell || self.in_figure || self.floating);
                         self.out.push_str(match stops {
                             true => TO_STOP,
@@ -1845,7 +1899,7 @@ impl<'a> Writer<'a> {
                     let [before, after] = look.bars(&over);
                     let _ = write!(
                         self.out,
-                        "\\multicolumn{{{}}}{{{before}{}p{{\\dimexpr\\linewidth*{}-2\\tabcolsep\\relax}}{after}}}{{",
+                        "\\multicolumn{{{}}}{{{before}{}p{{\\dimexpr\\linewidth*{}\\relax}}{after}}}{{",
                         c.across,
                         standing(self.side(c.cell)),
                         look.share(&over),
@@ -1909,6 +1963,14 @@ impl<'a> Writer<'a> {
                     self.children(c.cell);
                     let end = self.out.trim_end_matches("\\par ").len();
                     self.out.truncate(end);
+                }
+                // Large letters would be cut by the top edge of the colour.
+                if let Some(share) = largest(&self.out[self.cell_starts..])
+                    && latex_tables::behind(c).is_some()
+                    && way.is_none()
+                {
+                    let high = format!("\\rule{{0pt}}{{{:.1}em}}", share * 0.8 + 0.2);
+                    self.out.insert_str(self.cell_starts, &high);
                 }
                 if way.is_some() {
                     // Several lines need something to end them in.

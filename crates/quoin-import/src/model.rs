@@ -488,6 +488,8 @@ pub struct Picture {
     pub alt: String,
     /// When the document says.
     pub width: Option<Width>,
+    /// Where across the page it is, on its own there and in no figure.
+    pub side: Align,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

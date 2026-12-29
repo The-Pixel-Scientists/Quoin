@@ -60,6 +60,32 @@ c) All to check
 *Signed*
 "#;
 
+/// As most colleges ask for (#544).
+#[test]
+fn an_essay_gets_its_title_and_the_name_of_its_list_of_works() {
+    let long = "The harbour was built in 1840, and its trade changed the town more than any law did, as many wrote then.";
+    let essay = |top: &str| {
+        format!(
+            "{top}#align(center)[Herring and Law]\n\n{long}\n\n*The Law*\n\n{long}\n\n#align(center)[Works Cited]\n\nOkoro, Ngozi. _Fishwives_. 2004.\n"
+        )
+    };
+    let meant = |source: &str| -> Vec<_> {
+        let all = found(source).into_iter();
+        all.map(|(what, words, _)| (what, words)).collect()
+    };
+    let one = |what, words: &str| (what, words.to_string());
+    let all = [
+        one(Meant::Title, "Herring and Law"),
+        one(Meant::Heading(1), "The Law"),
+        one(Meant::Heading(1), "Works Cited"),
+    ];
+    assert_eq!(meant(&essay("")), all);
+    assert_eq!(meant(&essay("Rosa Vale\n\nHIST 204\n\n9 May\n\n")), all);
+    // Several lines in the middle are a letterhead or a cover.
+    let cover = essay("#align(center)[The Harbour Trust]\n\n");
+    assert_eq!(meant(&cover), all[1..]);
+}
+
 #[test]
 fn a_pack_made_by_hand_gets_its_headings_lists_and_title() {
     use Meant::*;

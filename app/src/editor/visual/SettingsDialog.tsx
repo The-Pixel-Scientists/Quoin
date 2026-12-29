@@ -230,6 +230,8 @@ interface Form {
   behind: string;
   behindFirst: string;
   bareFirst: string;
+  /** The words are right before the number. */
+  beside: string;
   /** The header has the main heading that a page is under. */
   chapter: string;
   columns: string;
@@ -238,10 +240,16 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', beside: r.beside ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
+
+/** Whether there are words at the edge that has the number, and no heading. */
+function canBeBeside(f: Form) {
+  const top = f.place.startsWith('top');
+  return Boolean(f.numbers && (top ? f.header : f.footer).trim() && !(top && f.chapter));
+}
 
 /** Whether the pages have a header, a footer or a number that this form writes. */
 const anyRuns = (f: Form, own: ByHand) => {
@@ -289,10 +297,11 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
   /** Nothing on the pages is nothing to leave off the first. */
   const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
+  const beside = (f: Form) => f.beside !== '' && canBeBeside(f);
   const behind = (f: Form) => (f.behind ? { path: f.behind, ...(f.behindFirst ? { first: true } : {}) } : null);
-  if (JSON.stringify(behind(was)) !== JSON.stringify(behind(now)) || bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
+  if (JSON.stringify(behind(was)) !== JSON.stringify(behind(now)) || bare(was) !== bare(now) || beside(was) !== beside(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, behind: behind(now), bareFirst: bare(now), chapter: now.chapter !== '' });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, behind: behind(now), bareFirst: bare(now), chapter: now.chapter !== '', beside: beside(now) });
   }
   return out;
 }
@@ -483,6 +492,7 @@ function EveryPage({ form, put, running, design, expert, pick }: { form: Form; p
         {pick && <BehindPages form={form} put={put} running={running} pick={pick} />}
       </div>
       {!running.headerByHand && <Tick label="Put the main heading that each page is under in the header" on={form.chapter !== ''} onChange={(on) => put('chapter')(on ? 'true' : '')} />}
+      {!inside && canBeBeside(form) && <Tick label="Put the words right before the number, as in “Page 1”" on={form.beside !== ''} onChange={(on) => put('beside')(on ? 'true' : '')} />}
       {(anyRuns(form, running) || running.bareFirst) && (
         <>
           <Tick label="Leave the header, footer and number off the first page" on={form.bareFirst !== ''} onChange={(on) => put('bareFirst')(on ? 'true' : '')} />

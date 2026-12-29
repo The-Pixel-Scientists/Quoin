@@ -36,8 +36,8 @@ use crate::docx_sides;
 use crate::docx_sizes;
 use crate::docx_tables;
 use crate::dom::{
-    Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
-    is_on_its_own, lay_cells, span, tag, text_of, words_of,
+    Counter, attr, collapse, collect_rows, ends_in_words, escape, figure_alt, find_title,
+    has_blocks, is_block, is_on_its_own, lay_cells, span, tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::dress::Sheet;
@@ -1356,6 +1356,8 @@ impl Writer<'_> {
                 self.children(el);
                 self.finish_paragraph();
                 self.side = before;
+                // Words in the middle or at a side are a paragraph as well.
+                self.flowed = ends_in_words(el).then_some(self.body.len());
             }
             "div" if let Some(columns) = laid_out::beside(el) => {
                 self.finish_paragraph();
@@ -1942,7 +1944,9 @@ impl Writer<'_> {
             };
             wants[cell.at] = [0, 1].map(|i| wants[cell.at][i].max(want[i]));
         }
-        let room = self.text_width();
+        // Under the words of the item it is in.
+        let inside = 720 * self.lists.len().min(9);
+        let room = self.line_width();
         // Most letters are about half as wide as they are high.
         let letter = self.look.points() * 10.0;
         for cell in placed.iter().flatten().filter(|c| c.across == 1) {
@@ -1969,10 +1973,13 @@ impl Writer<'_> {
         let (wide, known) = look.columns(el, room, &fits);
         self.body
             .push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/>");
-        self.body.push_str(look.width());
+        let in_item = inside > 0;
+        self.body.push_str(&look.width(in_item.then_some(room)));
         // In the middle of the page with its caption, as it is drawn.
-        if self.pending_style == Some("Figure") {
+        if self.pending_style == Some("Figure") && !(in_item && look.is_wide()) {
             self.body.push_str("<w:jc w:val=\"center\"/>");
+        } else if in_item {
+            let _ = write!(self.body, "<w:tblInd w:w=\"{inside}\" w:type=\"dxa\"/>");
         }
         self.body.push_str(&look.lines());
         if known {

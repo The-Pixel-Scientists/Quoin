@@ -39,6 +39,15 @@ const CONTENTS: &[&str] = &[
     "content",
     "in this document",
 ];
+/// What people write over a list of what they have read.
+const WORKS: &[&str] = &[
+    "works cited",
+    "work cited",
+    "references",
+    "reference list",
+    "bibliography",
+    "sources",
+];
 
 /// What something made by hand is meant to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -542,8 +551,14 @@ impl Document {
                 && text.chars().filter(|c| c.is_alphabetic()).count() > 1
                 && !text.ends_with(['.', ';', ','])
         };
+        // The list at the end of an essay often has its name in the middle and
+        // nothing else.
+        let of_works = |line: &Line| line.look.centred && WORKS.contains(&&*named(&line.text));
         let mut likely: Vec<usize> = (0..lines.len())
-            .filter(|n| !taken[*n] && lines[*n].as_ref().is_some_and(like))
+            .filter(|n| {
+                let line = lines[*n].as_ref();
+                !taken[*n] && line.is_some_and(|l| like(l) || of_works(l))
+            })
             .collect();
         let look = |n: usize| lines[n].as_ref().map(|l| l.look);
 
@@ -580,6 +595,21 @@ impl Document {
                     && !letters().any(char::is_lowercase)
             })
         };
+        // As on an essay, with the text itself right under it.
+        let alone_in_the_middle = |n: &usize| {
+            let line = lines[*n].as_ref();
+            let centred = |m: usize| look(m).is_some_and(|l| l.centred);
+            let under = lines.get(n + 1).and_then(Option::as_ref);
+            line.is_some_and(|l| {
+                let text = l.text.trim();
+                l.look.centred
+                    && !l.mixed
+                    && text.contains(' ')
+                    && text.chars().count() <= LONGEST
+                    && !text.ends_with(['.', ';', ',', ':'])
+            }) && (*n == 0 || !centred(n - 1))
+                && under.is_some_and(|l| !l.look.centred && l.text.chars().count() > LONGEST)
+        };
         let title = title.or_else(|| {
             let before = likely
                 .first()
@@ -587,8 +617,10 @@ impl Document {
                 .into_iter()
                 .chain(first_heading)
                 .min()?;
-            let mut near = (0..before).filter(|n| lines[*n].is_some()).take(NEAR_TOP);
-            near.find(capitals)
+            let near = |most| (0..before).filter(|n| lines[*n].is_some()).take(most);
+            near(NEAR_TOP)
+                .find(capitals)
+                .or_else(|| near(NEAR_TOP * 2).find(alone_in_the_middle))
                 .filter(|_| real.is_none() && self.title_is_typsts())
         });
         if let Some(n) = real.or(title) {
@@ -636,8 +668,10 @@ impl Document {
         };
         let deepest = likely.iter().map(|n| above(*n)).max().unwrap_or(0);
         let number = |n: usize| lines[n].as_ref().and_then(|l| number_before(&l.text));
+        let is_works = |n: usize| lines[n].as_ref().is_some_and(of_works);
         let mut looks: Vec<_> = likely
             .iter()
+            .filter(|n| !is_works(**n))
             .filter_map(|n| look(*n).map(|l| l.weight()))
             .collect();
         looks.sort_unstable_by(|a, b| b.cmp(a));
@@ -663,7 +697,12 @@ impl Document {
                 let weight = look(n)?.weight();
                 Some(depths.iter().find(|(w, _)| *w == weight)?.1)
             };
-            let under = by_number(n).or_else(by_look).unwrap_or(0).min(2) as u8;
+            let works = is_works(n).then_some(0);
+            let under = works
+                .or_else(|| by_number(n))
+                .or_else(by_look)
+                .unwrap_or(0)
+                .min(2) as u8;
             (deepest + 1 + under).min(6)
         };
         let numbered = self.numbers_run(&likely, &level, &number);

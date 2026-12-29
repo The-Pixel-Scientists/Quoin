@@ -61,13 +61,22 @@ impl Table {
         self.widths.is_some()
     }
 
-    /// The width of the whole table, for its properties.
-    pub(crate) fn width(&self) -> &'static str {
-        let shared = |w: &Width| matches!(w, Width::Part(_));
-        match &self.widths {
-            Some(widths) if widths.iter().any(shared) => "<w:tblW w:w=\"5000\" w:type=\"pct\"/>",
-            _ => "<w:tblW w:w=\"0\" w:type=\"auto\"/>",
+    /// The width of the whole table, for its properties. One in an item of a
+    /// list has only the `room` there.
+    pub(crate) fn width(&self, room: Option<usize>) -> String {
+        match room {
+            Some(room) if self.is_wide() => {
+                format!("<w:tblW w:w=\"{room}\" w:type=\"dxa\"/>")
+            }
+            None if self.is_wide() => "<w:tblW w:w=\"5000\" w:type=\"pct\"/>".into(),
+            _ => "<w:tblW w:w=\"0\" w:type=\"auto\"/>".into(),
         }
+    }
+
+    /// Whether it goes from one side to the other.
+    pub(crate) fn is_wide(&self) -> bool {
+        let shared = |w: &Width| matches!(w, Width::Part(_));
+        self.widths.iter().flatten().any(shared)
     }
 
     /// Its lines, for its properties. Empty where the style's are right.

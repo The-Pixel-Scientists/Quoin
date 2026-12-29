@@ -544,7 +544,11 @@ fn block(b: &Block) -> String {
         },
         Block::Code { language, text } => code_lines(text, language.as_deref()),
         Block::Table(t) => table(t),
-        Block::Picture(picture) => format!("#{}", image(picture)),
+        Block::Picture(picture) => match picture.side {
+            Align::Centre => format!("#align(center, {})", image(picture)),
+            Align::Right => format!("#align(right, {})", image(picture)),
+            Align::Auto | Align::Left => format!("#{}", image(picture)),
+        },
         Block::Figure {
             content: inside,
             caption,
@@ -552,7 +556,11 @@ fn block(b: &Block) -> String {
             kind: named,
             across,
         } => {
-            let written = block(inside);
+            // A figure is in the middle as it is.
+            let written = match &**inside {
+                Block::Picture(picture) => format!("#{}", image(picture)),
+                other => block(other),
+            };
             // Inside a call the `#` in front of another call goes.
             let inside = match (&**inside, written.strip_prefix('#')) {
                 (Block::Picture(_) | Block::Table(_), Some(call)) => indent(call),
@@ -602,6 +610,13 @@ fn block(b: &Block) -> String {
             body => format!("#{}[\n\n{body}\n\n]", round_blocks(style)),
         },
         Block::Aligned(align, body) => {
+            if let [Block::Picture(picture)] = body.as_slice() {
+                // As Quoin writes it, to be taken for a picture at a side.
+                return block(&Block::Picture(Picture {
+                    side: *align,
+                    ..picture.clone()
+                }));
+            }
             let body = blocks(body);
             let side = match align {
                 Align::Centre => "center",

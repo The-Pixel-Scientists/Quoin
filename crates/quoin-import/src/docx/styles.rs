@@ -41,12 +41,19 @@ pub(super) struct Look {
     /// Whether it has a line over it and under it, and none at its sides.
     pub(super) lines: Option<(bool, bool)>,
     pub(super) indent: Option<f64>,
+    /// How far in from the other side it ends.
+    pub(super) ends: Option<f64>,
     /// How much further in the first line starts, in centimetres.
     pub(super) first: Option<f64>,
     /// How much further in the others are.
     pub(super) hang: Option<f64>,
     /// How many times as far apart as usual its lines are.
     pub(super) apart: Option<f64>,
+    /// How much space is over it and under it, in centimetres, and whether
+    /// there is none between it and another in the same style.
+    pub(super) before: Option<f64>,
+    pub(super) after: Option<f64>,
+    pub(super) contextual: Option<bool>,
     pub(super) align: Option<Align>,
     /// It runs from the right.
     pub(super) from_right: Option<bool>,
@@ -112,15 +119,19 @@ impl Look {
                     let line = attr(n, "line").and_then(|l| l.parse::<f64>().ok());
                     let share = !matches!(attr(n, "lineRule"), Some("exact" | "atLeast"));
                     out.apart = line.filter(|_| share).map(|l| l / 240.0);
+                    out.before = twips(n, "before");
+                    out.after = twips(n, "after");
                 }
                 "ind" => {
                     out.indent = twips(n, "left").or_else(|| twips(n, "start"));
+                    out.ends = twips(n, "right").or_else(|| twips(n, "end"));
                     out.hang = twips(n, "hanging");
                     out.first = out.hang.map(|_| 0.0).or_else(|| twips(n, "firstLine"));
                     if out.hang.is_none() && out.first.is_some() {
                         out.hang = Some(0.0);
                     }
                 }
+                "contextualSpacing" => out.contextual = Some(is_on(n)),
                 "jc" => {
                     out.align = match attr(n, "val") {
                         Some("center") => Some(Align::Centre),
@@ -156,9 +167,13 @@ impl Look {
             fill: self.fill.or(under.fill),
             bar: self.bar.or(under.bar),
             indent: self.indent.or(under.indent),
+            ends: self.ends.or(under.ends),
             first: self.first.or(under.first),
             hang: self.hang.or(under.hang),
             apart: self.apart.or(under.apart),
+            before: self.before.or(under.before),
+            after: self.after.or(under.after),
+            contextual: self.contextual.or(under.contextual),
             align: self.align.or(under.align),
             from_right: self.from_right.or(under.from_right),
             starts_page: self.starts_page.or(under.starts_page),
@@ -273,6 +288,7 @@ pub(super) struct Styles {
     pub(super) default_justified: bool,
     /// As in [`Look`], where no style says.
     pub(super) apart: Option<f64>,
+    pub(super) after: Option<f64>,
     /// Paragraphs run from the right unless they say otherwise.
     pub(super) from_right: bool,
     /// What Word checks the spelling in: ordinary text, text that runs from
@@ -308,7 +324,10 @@ impl Styles {
             let run = child(defaults, "rPrDefault").and_then(|n| child(n, "rPr"));
             let paragraph = child(defaults, "pPrDefault").and_then(|n| child(n, "pPr"));
             out.defaults = Look::read(run, None);
-            out.apart = Look::read(None, paragraph).apart;
+            let look = Look::read(None, paragraph);
+            out.apart = look.apart;
+            // Word writes that there are none as a list with nothing in it.
+            out.after = look.after.or(child(defaults, "pPrDefault").map(|_| 0.0));
             out.default_justified = is_justified(paragraph);
             out.from_right = paragraph.is_some_and(is_from_right);
             out.spells(run);

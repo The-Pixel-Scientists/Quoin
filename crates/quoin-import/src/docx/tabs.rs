@@ -49,6 +49,18 @@ pub(super) struct Stop {
     clear: bool,
 }
 
+impl Stop {
+    /// Whether it only has words start there.
+    pub(super) fn is_plain(&self) -> bool {
+        self.side == Side::Left && !self.line && !self.dots
+    }
+
+    /// How far across it is, in twentieths of a point.
+    pub(super) fn across(&self) -> i64 {
+        self.at
+    }
+}
+
 /// Whether dots go up to the tab stop `n`.
 fn has_dots(n: Node) -> bool {
     matches!(attr(n, "leader"), Some("dot" | "middleDot"))
@@ -172,7 +184,7 @@ impl Word<'_> {
     }
 
     /// The stops of a paragraph and of its style, from the left.
-    fn stops_of(&self, paragraph: Node) -> Vec<Stop> {
+    pub(super) fn stops_of(&self, paragraph: Node) -> Vec<Stop> {
         let settings = child(paragraph, "pPr");
         let style = settings.and_then(|p| child(p, "pStyle"));
         let style = style

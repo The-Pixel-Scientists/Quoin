@@ -102,6 +102,9 @@ pub enum Edit {
         /// The header has the main heading that a page is under (#445).
         #[serde(default)]
         chapter: bool,
+        /// The words are right before the number (#544).
+        #[serde(default)]
+        beside: bool,
     },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
@@ -1881,6 +1884,7 @@ impl EditorDoc {
                 behind,
                 bare_first,
                 chapter,
+                beside,
             } => d.set_running(&Running {
                 numbers: numbers.clone(),
                 top: *top,
@@ -1892,6 +1896,7 @@ impl EditorDoc {
                 behind: behind.clone(),
                 bare_first: *bare_first,
                 chapter: *chapter,
+                beside: *beside,
                 ..Running::default()
             }),
             Edit::ReplaceAll {

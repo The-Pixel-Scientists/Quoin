@@ -15,6 +15,9 @@ Without it they read as the heading's words.
 and go into a Word document. A cover looks better with none of them, and there is a box to
 tick that leaves them off the first page.
 
+Words and a number at the same edge are apart from each other. For "Page 1", or a surname
+before the number as on an essay, tick **Put the words right before the number**.
+
 To have the numbers start again part of the way through, see
 [Books and theses](long-documents.md#books-and-theses).
 
