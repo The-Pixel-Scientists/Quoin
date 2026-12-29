@@ -1057,7 +1057,18 @@ impl Compiler {
                     own_styles::As::Look(look.points())
                 }
             })),
-            read: None,
+            read: Some(Mutex::default()),
+        };
+        // The rule may be in a chapter.
+        let light = || {
+            let rule = quoin_source::LIGHT_WORDS.trim_end();
+            let read = world.read.as_ref().map(|r| r.lock());
+            let read = read.map(|r| r.unwrap_or_else(|p| p.into_inner()));
+            let has = |id: &FileId| {
+                let source = self.world.written(*id);
+                source.is_ok_and(|s| s.text().contains(rule))
+            };
+            read.is_some_and(|read| read.iter().any(has))
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
@@ -1068,7 +1079,7 @@ impl Compiler {
                 if !matches!(format, ExportFormat::Docx) {
                     inside_out::settle(&mut document);
                 }
-                table_look::settle(&mut document);
+                table_look::settle(&mut document, light());
                 turns::settle(&mut document);
                 numbers::settle(&mut document, || match drawn {
                     Some(drawn) => references::read(drawn, &self.world).references,

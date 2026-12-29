@@ -3,10 +3,11 @@
 //! blocks and runs, with nothing in it about the format it came from.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use quoin_source::{
     BLANK, DOTS, Entry, Language, Lines, NextPage, Restart, Room, Running, Shades, StyleLook,
-    TO_RIGHT, Way,
+    TO_RIGHT, Way, is_dark,
 };
 
 pub use crate::headings::Pattern;
@@ -17,6 +18,8 @@ pub use crate::numbers::Form;
 pub struct Doc {
     /// The document's title, when it is kept apart from the headings.
     pub title: Option<Vec<Inline>>,
+    /// Whether some cells are dark enough for white words.
+    pub dark_cells: bool,
     /// The title among the file's own details, which its pages may not show.
     pub detail: Option<String>,
     /// What to call a document that has no title and no heading.
@@ -39,6 +42,8 @@ pub struct Doc {
     /// How far in a paragraph that follows another starts, in ems. There is
     /// no space between them then.
     pub indent: Option<f64>,
+    /// Whether every other paragraph does so too.
+    pub all_indented: bool,
     /// How far apart its lines are.
     pub apart: Apart,
     /// Numbers the headings: all of them, or those below the title.
@@ -160,6 +165,31 @@ impl Doc {
         }
         ends(&mut out);
         self.blocks = out;
+    }
+
+    /// Finds the cells with a dark colour behind them, whose words are white by
+    /// a rule, and takes the white off those that have it themselves.
+    pub fn settle_dark_cells(&mut self) {
+        let mut any = false;
+        each_cell(&mut self.blocks, &mut |cell| {
+            if !cell.fill.is_some_and(is_dark) {
+                return;
+            }
+            any = true;
+            each_runs(&mut cell.blocks, &mut |runs| {
+                all_runs(runs, &mut |runs| {
+                    let white = |r: &Inline| matches!(r, Inline::Coloured(c, _) if c.eq_ignore_ascii_case(WHITE));
+                    if runs.iter().any(white) {
+                        let plain = std::mem::take(runs).into_iter().flat_map(|r| match r {
+                            Inline::Coloured(c, inside) if c.eq_ignore_ascii_case(WHITE) => inside,
+                            other => vec![other],
+                        });
+                        *runs = plain.collect();
+                    }
+                });
+            });
+        });
+        self.dark_cells = any;
     }
 
     /// Has the table of contents list `levels` of headings and no more.
@@ -657,6 +687,54 @@ pub fn is_gap(run: &Inline) -> bool {
     }
 }
 
+/// Makes real links of the addresses in `runs` that only look like one, with a
+/// line under them.
+pub fn settle_addresses(runs: &mut [Inline]) {
+    fn lined(run: &Inline) -> bool {
+        match run {
+            Inline::Marked(Mark::Underline, _) => true,
+            Inline::Marked(_, body) | Inline::Coloured(_, body) => {
+                matches!(body.as_slice(), [one] if lined(one))
+            }
+            _ => false,
+        }
+    }
+    for run in runs {
+        if lined(run)
+            && let words = plain(std::slice::from_ref(run))
+            && let Some(url) = address(words.trim())
+        {
+            let body = vec![Inline::Text(words)];
+            *run = Inline::Link { body, url };
+        }
+    }
+}
+
+/// Where `words` go, if they are an address on the web or of email.
+fn address(words: &str) -> Option<String> {
+    let bare = |c: char| !c.is_whitespace() && !"<>\"(),;".contains(c);
+    if !words.chars().all(bare) || !words.ends_with(|c: char| c.is_alphanumeric() || c == '/') {
+        return None;
+    }
+    let named = |site: &str| {
+        let site = site.split(['/', '?', '#']).next().unwrap_or_default();
+        let parts: Vec<&str> = site.split('.').collect();
+        parts.len() > 1 && parts.iter().all(|p| !p.is_empty())
+    };
+    if let Some(site) = ["https://", "http://"]
+        .iter()
+        .find_map(|s| words.strip_prefix(s))
+    {
+        return named(site).then(|| words.to_string());
+    }
+    if words.starts_with("www.") {
+        return named(words).then(|| format!("https://{words}"));
+    }
+    let (who, site) = words.split_once('@')?;
+    let email = !who.is_empty() && !site.contains(['@', '/', ':']) && !who.contains([':', '/']);
+    (email && named(site)).then(|| format!("mailto:{words}"))
+}
+
 /// Has the gaps in `runs` be spaces where nothing is there to go to the right,
 /// and between pictures. Those with no words between them are one. Dots with
 /// nothing after them are a line to write on.
@@ -727,25 +805,59 @@ pub fn settle_rules(runs: &mut Vec<Inline>) {
     }
 }
 
-/// A run with each row of underscores in it a line to write on.
+/// A run with each row of underscores or dots in it a line to write on.
 fn among(run: Inline) -> Vec<Inline> {
     let Inline::Text(text) = &run else {
         return vec![run];
     };
     let mut out = Vec::new();
     let mut rest = text.as_str();
-    while let Some(start) = rest.find("______") {
-        let (words, rule) = rest.split_at(start);
+    while let Some(rule) = first_rule(rest) {
+        let words = &rest[..rule.start];
         if !words.is_empty() {
             out.push(Inline::Text(words.into()));
         }
         out.push(Inline::Call(BLANK.into()));
-        rest = rule.trim_start_matches('_');
+        rest = &rest[rule.end..];
     }
     if !rest.is_empty() {
         out.push(Inline::Text(rest.into()));
     }
     out
+}
+
+/// Where the first row of underscores or dots in `text` is, with enough of
+/// them to write on.
+fn first_rule(text: &str) -> Option<Range<usize>> {
+    let mut from = 0;
+    while let Some(at) = text[from..].find(['_', '.', '…']) {
+        let start = from + at;
+        let line = text[start..].starts_with('_');
+        let goes = |c: char| if line { c == '_' } else { ".…".contains(c) };
+        let row = &text[start..];
+        let row = &row[..row.find(|c| !goes(c)).unwrap_or(row.len())];
+        let long: usize = row.chars().map(|c| if c == '…' { 3 } else { 1 }).sum();
+        from = start + row.len();
+        if long >= 6 {
+            return Some(start..from);
+        }
+    }
+    None
+}
+
+/// Has the tabs in `runs` be spaces where a line to write on comes before them.
+/// It takes the room there is, so it leaves none to the next stop.
+pub fn settle_after_rules(runs: &mut [Inline]) {
+    for line in runs.split_mut(|r| *r == Inline::LineBreak) {
+        let rule = line
+            .iter()
+            .position(|r| matches!(r, Inline::Call(c) if c == BLANK));
+        for run in line.iter_mut().skip(rule.unwrap_or(usize::MAX)) {
+            if *run == Inline::Tab {
+                *run = Inline::Text(" ".into());
+            }
+        }
+    }
 }
 
 /// How much of `text` comes before the dots or underscores that it ends in,
@@ -772,6 +884,8 @@ fn before_rule(text: &str) -> Option<usize> {
 /// space of any number. People put them between boxes to tick.
 pub fn settle_spaces(runs: &mut Vec<Inline>) {
     const WIDE: &str = "   ";
+    // These hold the words apart themselves.
+    const SIGNS: [char; 4] = ['|', '·', '•', '–'];
     let mut out = Vec::with_capacity(runs.len());
     // Whether there are words before it on the line, and any after it.
     let mut words = false;
@@ -787,6 +901,8 @@ pub fn settle_spaces(runs: &mut Vec<Inline>) {
                     words |= !before.trim().is_empty();
                     // More than usual after a sentence is no gap.
                     let ends = before.ends_with(['.', '!', '?']);
+                    let apart = |t: &str| t.starts_with(SIGNS) || t.ends_with(SIGNS);
+                    let ends = ends || apart(before) || apart(next);
                     let gap = words && !ends && !(last && next.is_empty());
                     if !before.is_empty() {
                         out.push(Inline::Text(before.into()));
@@ -992,6 +1108,30 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Captions { .. }
             | Block::Appendix
             | Block::Index(_) => {}
+        }
+    }
+}
+
+/// As the colour of words is given.
+const WHITE: &str = "ffffff";
+
+/// Calls `f` on every cell of the tables in `blocks`.
+fn each_cell(blocks: &mut [Block], f: &mut dyn FnMut(&mut Cell)) {
+    for b in blocks {
+        match b {
+            Block::List { items, .. } => items.iter_mut().for_each(|i| each_cell(i, f)),
+            Block::Terms(items) => items.iter_mut().for_each(|i| each_cell(&mut i.1, f)),
+            Block::Quote(body) | Block::Aligned(_, body) | Block::Boxed(_, body) => {
+                each_cell(body, f)
+            }
+            Block::Table(t) => {
+                for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
+                    f(cell);
+                    each_cell(&mut cell.blocks, f);
+                }
+            }
+            Block::Figure { content, .. } => each_cell(std::slice::from_mut(content), f),
+            _ => {}
         }
     }
 }

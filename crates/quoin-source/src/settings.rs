@@ -3,6 +3,7 @@
 //! `#set page(..)` and `#set text(..)` rules at the top level, and changing
 //! one rewrites one argument of one rule, or adds the rule after the others.
 
+use crate::LIGHT_WORDS;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -84,6 +85,9 @@ pub struct DocSettings {
     /// Whether each main heading has a line under it (issue #507).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ruled: bool,
+    /// Whether the words of a dark cell are white (issue #549).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub light: bool,
     /// Where the title stands, `left`, `center` or `right`, if not where lines
     /// start (issue #430).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -390,6 +394,7 @@ impl Document {
         let mut d = DocSettings {
             chapters: self.chapters().map(|(_, name)| name.to_string()),
             ruled: self.ruled().is_some(),
+            light: self.source().contains(LIGHT_WORDS.trim_end()),
             title_side: self.title_side().map(|(_, side)| side.into()),
             heading_sides: (1..=6)
                 .filter_map(|n| Some((n, self.side_by(&heading_align(n))?.1.into())))
@@ -687,6 +692,13 @@ impl Document {
         let said = !words || self.argument("text", "lang").is_some();
         let english = || self.set_doc_setting("text", "lang", Some("\"en\""));
         (!said).then(english)?.ok()
+    }
+
+    /// Patch that has the words of dark cells be white, where the document
+    /// does not have that yet.
+    pub fn lightens_cells(&self) -> Option<Patch> {
+        let has = self.source().contains(LIGHT_WORDS.trim_end());
+        (!has).then(|| self.settings_patch(LIGHT_WORDS.to_string()))
     }
 
     /// Patch that adds the rule `line` to the others.

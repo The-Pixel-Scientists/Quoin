@@ -22,9 +22,9 @@ pub struct Found {
     count: usize,
 }
 
-/// Those in `source`. A chapter has no title, and the numbers of its headings
-/// and clauses are the whole document's. `config` is the editor's, so that both see the
-/// same ones, also in boxes of the document's own.
+/// Those in `source`. A chapter has no title, and the numbers of its headings,
+/// clauses and figures are the whole document's. `config` is the editor's, so that both
+/// see the same ones, also in boxes of the document's own.
 fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
     let all = Document::open(source, config).by_hand();
     let made = all.into_iter().enumerate().map(|(n, one)| {
@@ -37,6 +37,7 @@ fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
             Meant::Clauses => ("clauses", None),
             Meant::Mentions => ("mentions", None),
             Meant::Caption => ("caption", None),
+            Meant::FigureMentions => ("figures", None),
             Meant::Contents => ("contents", None),
         };
         Found {
@@ -47,7 +48,8 @@ fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
             count: one.count,
         }
     });
-    made.filter(|f| !(chapter && matches!(f.what, "title" | "numbers" | "clauses" | "mentions")))
+    let whole = ["title", "numbers", "clauses", "mentions", "figures"];
+    made.filter(|f| !(chapter && whole.contains(&f.what)))
         .collect()
 }
 

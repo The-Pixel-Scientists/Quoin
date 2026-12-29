@@ -917,7 +917,7 @@ fn tables_keep_their_lines_and_colours() {
     let rows = row(&[&red, &grey("c", "FFF2CC")]);
     assert_eq!(
         table(&whole(&all), &rows),
-        "table.cell(fill: rgb(\"#1f3864\"))[#text(fill: rgb(\"#ffffff\"))[a ]#text(fill: rgb(\"#ff8800\"))[b]], table.cell(fill: rgb(\"#fff2cc\"))[c]"
+        "table.cell(fill: rgb(\"#1f3864\"))[a #text(fill: rgb(\"#ff8800\"))[b]], table.cell(fill: rgb(\"#fff2cc\"))[c]"
     );
 }
 
@@ -1650,6 +1650,27 @@ fn a_section_in_columns_is_part_of_the_page() {
     let (text, notes) = made(&four);
     assert_eq!(text, "\n\nEggs\n\nMix.\n");
     assert_eq!(notes.len(), 1);
+}
+
+/// Issue #552.
+#[test]
+fn a_paper_has_its_names_and_abstract_across_its_columns() {
+    let long = "The books give a date, a time and a hand. ".repeat(9);
+    let paper = |front: &[String]| {
+        let rest = [p("Normal", &t(&long)), section(2)].concat();
+        read(&document(&(front.concat() + &rest))).unwrap().main
+    };
+    let main = paper(&[
+        p("Normal", &t("Dark nights")),
+        p("Normal", &t("P. Nair")),
+        ends("We counted the nights.", "", 1),
+    ]);
+    let want = "Dark nights\n\nP. Nair\n\nWe counted the nights.\n\n#columns(2, gutter: 2em)[\n\nThe books";
+    assert!(main.contains(want), "{main}");
+    assert!(!main.contains("columns: 2"), "{main}");
+    // A title alone does without.
+    let main = paper(&[ends("Dark nights", "", 1)]);
+    assert!(main.contains("columns: 2"), "{main}");
 }
 
 #[test]
@@ -2694,9 +2715,11 @@ fn an_essay_keeps_its_first_lines_and_long_quotations() {
         read(&document(&body.concat())).unwrap().main
     };
     let both = essay(r#"w:left="720" w:right="720""#, bell);
-    assert!(both.contains("first-line-indent: 3.3em"), "{both}");
+    // The one under the heading too (#551).
+    let all = "first-line-indent: (amount: 3.3em, all: true)";
+    assert!(both.contains(all), "{both}");
     assert!(
-        both.contains("\n\nRosa Vale \\ HIST 204 \\ 9 May 2026\n\n"),
+        both.contains("\n\n#no-indent[Rosa Vale \\ HIST 204 \\ 9 May 2026]\n\n"),
         "{both}"
     );
     let quoted = |text: &str| text.contains("\n#quote(block: true)[When the boats");
@@ -2787,4 +2810,216 @@ fn labels_gaps_empty_rows_and_clauses_that_stand_further_in_stay() {
     let imported = imported.unwrap();
     let lines = "#hanging-indent[2.1 Go]\n\n#hanging-indent-2[(a) by day]";
     assert!(imported.main.contains(lines), "{}", imported.main);
+}
+
+/// Issue #549.
+#[test]
+fn a_picture_that_words_go_round_is_one_of_its_own() {
+    let float = |side: &str| {
+        format!(
+            r#"<w:r><w:drawing><wp:anchor behindDoc="0"><wp:positionH relativeFrom="margin">{side}</wp:positionH><wp:extent cx="1800000" cy="1200000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="P" descr="Scones"/><a:graphic><a:blip r:embed="pic"/></a:graphic></wp:anchor></w:drawing></w:r>"#
+        )
+    };
+    let right = float("<wp:align>right</wp:align>");
+    let start = float("<wp:posOffset>0</wp:posOffset>");
+    let text = [
+        p("H1", &(right.clone() + &t("Cheese scones"))),
+        p(
+            "",
+            &(t("Eat them warm. ") + &start + &t("They keep for a day.")),
+        ),
+        p("", &right),
+        p("", &t("Easy   |   Makes 8")),
+    ];
+    let main = read(&document(&text.concat())).unwrap().main;
+    let image = r#"image("assets/quay.png", alt: "Scones", width: 5cm)"#;
+    let expected = format!(
+        "#align(right, {image})\n\n= Cheese scones\n\n#{image}\n\nEat them warm. They keep for a day.\n\n#align(right, {image})\n\nEasy | Makes 8\n"
+    );
+    assert!(main.ends_with(&expected), "{main}");
+}
+
+/// Issue #549.
+#[test]
+fn what_says_more_of_a_dish_is_under_it() {
+    let dish = |name: &str, price: &str| {
+        let words = t(name) + "<w:r><w:tab/></w:r>" + &t(price);
+        format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9026"/></w:tabs><w:spacing w:after="0"/></w:pPr>{words}</w:p>"#
+        )
+    };
+    let more = |words: &str, look: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr>{look}</w:rPr><w:t>{words}</w:t></w:r></w:p>"#
+        )
+    };
+    let text = [
+        dish("Fish pie", "£12"),
+        more("With haddock, prawns and peas.", "<w:i/>"),
+        dish("Risotto", "£10"),
+        dish("Sandwich", "£8"),
+        more("Puddings", "<w:b/>"),
+    ];
+    let dots = "#box(width: 1fr, repeat(gap: 0.2em)[.])";
+    assert_eq!(
+        body(&text.concat()).0,
+        format!(
+            "Fish pie {dots} £12 \\ _With haddock, prawns and peas._\n\nRisotto {dots} £10\n\nSandwich {dots} £8\n\n*Puddings*"
+        )
+    );
+}
+
+/// Issue #549.
+#[test]
+fn a_line_under_words_in_a_cell_stays() {
+    let ruled = |words: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:color="1F3864"/></w:pBdr></w:pPr>{}</w:p>"#,
+            t(words)
+        )
+    };
+    let row = format!(
+        "<w:tr><w:tc>{}</w:tc><w:tc>{}{}</w:tc></w:tr>",
+        p("", &t("Contact")),
+        ruled("Education"),
+        p("", &t("Hull"))
+    );
+    let sized = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="6000"/></w:tblGrid>{row}</w:tbl>"#
+    );
+    let inside = body(&sized).0;
+    let expected = "[\n    Education\n\n    #line(length: 100%)\n\n    Hull\n  ]";
+    assert!(inside.contains(expected), "{inside}");
+    // A column that fits its words has no width to give a line.
+    let inside = body(&format!("<w:tbl><w:tblPr/><w:tblGrid/>{row}</w:tbl>")).0;
+    assert!(!inside.contains("#line"), "{inside}");
+}
+
+/// Issue #549.
+#[test]
+fn an_address_with_a_line_under_it_is_a_link() {
+    let lined = |words: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>{words}</w:t></w:r>"#
+        )
+    };
+    let of = |words: &str| body(&p("", &(t("See ") + &lined(words) + &t(" now.")))).0;
+    let link = |to: &str, words: &str| format!("See #link(\"{to}\")[{words}] now.");
+    assert_eq!(
+        of("jobs@example.org"),
+        link("mailto:jobs@example.org", "jobs\\@example.org")
+    );
+    assert_eq!(
+        of("www.example.org/jobs"),
+        link("https://www.example.org/jobs", "www.example.org/jobs")
+    );
+    for words in ["e.g.", "a@b", "this one"] {
+        assert!(!of(words).contains("#link"), "{words}");
+    }
+}
+
+/// Issue #549.
+#[test]
+fn words_in_a_dark_box_are_white() {
+    let settings = r#"<w:pPr><w:shd w:val="clear" w:fill="1F3864"/></w:pPr>"#;
+    let text = format!(
+        "<w:p>{settings}{}</w:p>{}",
+        t("Duties"),
+        p("", &t("Words."))
+    );
+    let made = read(&document(&text)).unwrap();
+    assert!(made.main.contains("#boxed[Duties]"), "{}", made.main);
+    let styles = &made
+        .files
+        .iter()
+        .find(|f| f.0 == "quoin-styles.typ")
+        .unwrap()
+        .1;
+    let styles = String::from_utf8(styles.clone()).unwrap();
+    let look =
+        "text(fill: rgb(\"#ffffff\"), { show heading: set text(fill: rgb(\"#ffffff\")); body })";
+    assert!(styles.contains(look), "{styles}");
+}
+
+/// Issue #549.
+#[test]
+fn sums_over_a_merged_total_are_on_the_right_by_column() {
+    let right = |words: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr>{}</w:p>"#,
+            t(words)
+        )
+    };
+    let row = |cells: &[String]| format!("<w:tr>{}</w:tr>", cells.concat());
+    let cell = |inside: String| format!("<w:tc>{inside}</w:tc>");
+    let total = format!(
+        r#"<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>{}</w:tc>"#,
+        right("Total")
+    );
+    let rows = [
+        row(&[cell(p("", &t("Tea"))), cell(right("2")), cell(right("£3"))]),
+        row(&[cell(p("", &t("Milk"))), cell(right("1")), cell(right("£1"))]),
+        row(&[total, cell(right("£4"))]),
+    ];
+    let inside = body(&format!("<w:tbl><w:tblPr/>{}</w:tbl>", rows.concat())).0;
+    assert_eq!(
+        inside,
+        "#table(\n  columns: 3,\n  align: (auto, right, right),\n  stroke: none,\n  [Tea], [2], [£3],\n  [Milk], [1], [£1],\n  table.cell(colspan: 2, align: right)[Total], [£4],\n)"
+    );
+}
+
+/// Issue #549.
+#[test]
+fn labels_with_room_beside_them_are_no_heading_row() {
+    let bold = |words: &str| format!("<w:tc>{}</w:tc>", p("", &r("<w:b/>", words)));
+    let row = |a: &str, b: &str| {
+        format!(
+            "<w:tr>{}<w:tc><w:p/></w:tc>{}<w:tc><w:p/></w:tc></w:tr>",
+            bold(a),
+            bold(b)
+        )
+    };
+    let rows = row("Name:", "Week:") + &row("Team:", "Manager:");
+    let inside = body(&format!("<w:tbl><w:tblPr/>{rows}</w:tbl>")).0;
+    assert!(!inside.contains("table.header"), "{inside}");
+    // A name that starts with a letter is signed over.
+    let letter = p("", &t("Yours sincerely,")) + &"<w:p/>".repeat(3) + &p("", &t("N. Okoro"));
+    assert_eq!(body(&letter).0, "Yours sincerely,\n\n#v(4.5em)\n\nN. Okoro");
+}
+
+/// Issue #549.
+#[test]
+fn lines_to_sign_on_share_the_room_there_is() {
+    let line = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+    let tab = "<w:r><w:tab/></w:r>";
+    let signed = p(
+        "",
+        &[&t("Signed: ______________"), tab, &t("Date: __________")].concat(),
+    );
+    let text = body(&signed).0;
+    // A tab holds the words before it in a box, which leaves the line no room.
+    assert_eq!(text, format!("Signed: {line} Date: {line}"));
+    // One before the line stays.
+    let name = p("", &[&t("Name"), tab, &t("______________")].concat());
+    assert_eq!(body(&name).0, format!("Name\\u{{9}}{line}"));
+}
+
+/// Issue #549.
+#[test]
+fn lines_in_the_middle_with_one_colour_behind_them_are_in_one_box() {
+    let line = |words: &str| {
+        let look = r#"<w:shd w:val="clear" w:color="auto" w:fill="C00000"/><w:jc w:val="center"/>"#;
+        format!("<w:p><w:pPr>{look}</w:pPr>{}</w:p>", t(words))
+    };
+    let text = body(&(line("Summer fair") + &line("12 June") + &p("", &t("Stalls")))).0;
+    assert!(
+        text.ends_with(
+            "#boxed[\n\n#align(center)[Summer fair]\n\n#align(center)[12 June]\n\n]\n\nStalls"
+        ),
+        "{text}"
+    );
+    // Dots before others are lines to write on too.
+    let slip = p("", &t("Name: ……………… Class: ............"));
+    let line = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+    assert_eq!(body(&slip).0, format!("Name: {line} Class: {line}"));
 }

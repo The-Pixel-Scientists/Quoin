@@ -22,6 +22,10 @@ pub const STYLES_FILE: &str = "quoin-styles.typ";
 /// (issue #520). Nothing can be called this.
 pub const PLAIN: &str = "none";
 
+/// What the style is called whose paragraphs have no first line further in,
+/// where the others do (issue #551). A block does that by itself.
+pub const LEVEL: &str = "no-indent";
+
 const HEADER: &str = "// The styles this document made for itself. Change one here, or in\n\
     // Quoin with Styles, and it changes wherever it is used.\n";
 
@@ -101,7 +105,10 @@ impl StyleLook {
     /// The Typst that shows `body` this way.
     pub fn typst(&self, paragraph: bool) -> String {
         let colour = |c: &Option<String>| Some(format!("rgb(\"{}\")", hex(c.as_deref()?)?));
-        let mut out = "body".to_string();
+        let mut out = match self.on_dark().filter(|_| paragraph) {
+            Some(c) => format!("{{ show heading: set text(fill: rgb(\"{c}\")); body }}"),
+            None => "body".to_string(),
+        };
         for (on, call) in [
             (self.small_caps, "smallcaps"),
             (self.underline, "underline"),
@@ -161,6 +168,17 @@ impl StyleLook {
         }
     }
 
+    /// The colour of words that have a dark one behind them, which headings
+    /// among them have too (issue #549).
+    pub fn on_dark(&self) -> Option<String> {
+        let fill = hex(self.fill.as_deref()?)?;
+        let part = |at: usize| u8::from_str_radix(fill.get(at..at + 2)?, 16).ok();
+        if !crate::is_dark([part(1)?, part(3)?, part(5)?]) {
+            return None;
+        }
+        hex(self.colour.as_deref()?)
+    }
+
     /// Reads what [`StyleLook::typst`] writes, for a paragraph or for words.
     /// `None` for any other Typst, which may say more than this holds.
     fn read(expr: Expr) -> Option<(bool, Self)> {
@@ -171,6 +189,9 @@ impl StyleLook {
             let call = match at {
                 Expr::Ident(name) if name.as_str() == "body" => return Some((paragraph, look)),
                 Expr::FuncCall(call) => call,
+                Expr::CodeBlock(code) if colours_headings(code) => {
+                    return Some((paragraph, look));
+                }
                 Expr::CodeBlock(code) if look.hang.is_none() => {
                     let mut parts = code.body().exprs();
                     let (Some(Expr::SetRule(rule)), Some(rest), Some(Expr::FuncCall(last)), None) =
@@ -262,6 +283,18 @@ fn is_block(expr: Expr) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `code` is `{ show heading: set text(fill: ..); body }`.
+fn colours_headings(code: ast::CodeBlock) -> bool {
+    let mut parts = code.body().exprs();
+    let (Some(Expr::ShowRule(rule)), Some(Expr::Ident(body)), None) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let heading = matches!(rule.selector(), Some(Expr::Ident(name)) if name.as_str() == "heading");
+    heading && body.as_str() == "body" && matches!(rule.transform(), Expr::SetRule(_))
 }
 
 fn length(expr: Expr, unit: ast::Unit) -> Option<f64> {

@@ -65,7 +65,7 @@ mod order;
 pub use order::Ordered;
 mod own_styles;
 pub use own_styles::{
-    OwnStyle, PLAIN, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
+    LEVEL, OwnStyle, PLAIN, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
     with_next, with_style,
 };
 mod papers;
@@ -115,7 +115,9 @@ pub use running::{Behind, Frame, Running, Side};
 pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, HEADING_LINES, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
-pub use table::{CellBlock, CellWords, CellsChange, Lines, Room, Shades, TableChange};
+pub use table::{
+    CellBlock, CellWords, CellsChange, LIGHT_WORDS, Lines, Room, Shades, TableChange, is_dark,
+};
 pub use turned::Way;
 mod unnumbered;
 mod view;

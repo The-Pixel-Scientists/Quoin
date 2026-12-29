@@ -118,6 +118,7 @@ pub(crate) fn docx(
         closed: None,
         caption_below: false,
         keep: false,
+        on_dark: None,
         kept: false,
         ended: None,
         paper,
@@ -462,6 +463,8 @@ pub(crate) struct Writer<'a> {
     caption_below: bool,
     /// Whether paragraphs stay on the page of the one after them.
     keep: bool,
+    /// The colour of words with a dark one behind them, here (issue #549).
+    on_dark: Option<[u8; 6]>,
     /// Whether all of it is to be on one page (issue #455).
     kept: bool,
     /// The end of the body when the last paragraph was written, where that
@@ -726,6 +729,11 @@ impl Writer<'_> {
                 let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
             }
             settings = Some(self.body.len());
+            if let Some(colour) = self.on_dark.filter(|_| p.number.is_some()) {
+                // The sign of an item is as the end of its paragraph is.
+                let colour = colours::digits(colour);
+                let _ = write!(self.body, "<w:rPr><w:color w:val=\"{colour}\"/></w:rPr>");
+            }
             self.body.push_str("</w:pPr>");
         }
         self.body.push_str(&p.marks);
@@ -772,6 +780,43 @@ impl Writer<'_> {
             let at = above.len() + place;
             self.body.insert_str(at, "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"2\" w:color=\"auto\"/></w:pBdr>");
         }
+    }
+
+    /// Puts space between the paragraphs of the cell that was written from
+    /// `start` on, where a table's style has none.
+    fn space_in_cell(&mut self, start: usize) {
+        let after = (self.look.between() * 0.75).round();
+        let cell = &self.body[start..];
+        if after <= 0.0 || cell.contains("<w:tbl>") {
+            return;
+        }
+        let mut out = String::with_capacity(cell.len());
+        let mut parts = cell.split_inclusive("</w:p>").peekable();
+        while let Some(part) = parts.next() {
+            const ITEM: &str = "<w:pStyle w:val=\"ListParagraph\"/>";
+            // The last item of a list has as much under it as a paragraph.
+            let last = part.contains(ITEM) && !parts.peek().is_some_and(|p| p.contains(ITEM));
+            let last = last || part.contains("<w:pStyle w:val=\"Rule\"/>");
+            let own = part.contains("<w:spacing") || part.contains("<w:pStyle") && !last;
+            let place = ["<w:ind", "<w:contextualSpacing", "<w:jc", "</w:pPr>"];
+            let place = place.iter().filter_map(|tag| part.find(tag)).min();
+            let start = part.find("<w:p>").map(|at| at + "<w:p>".len());
+            let spacing = format!("<w:spacing w:after=\"{after}\"/>");
+            match (place, start) {
+                _ if own || parts.peek().is_none() => out.push_str(part),
+                (Some(at), _) => {
+                    let (before, rest) = part.split_at(at);
+                    out.extend([before, &spacing, rest]);
+                }
+                (None, Some(at)) => {
+                    let (before, rest) = part.split_at(at);
+                    out.extend([before, "<w:pPr>", &spacing, "</w:pPr>", rest]);
+                }
+                (None, None) => out.push_str(part),
+            }
+        }
+        self.body.truncate(start);
+        self.body.push_str(&out);
     }
 
     /// Between the margins of the page, or across a column, in twentieths of
@@ -1020,7 +1065,7 @@ impl Writer<'_> {
         if style.strike {
             props.push_str("<w:strike/>");
         }
-        if let Some(colour) = style.colour {
+        if let Some(colour) = style.colour.or(self.on_dark) {
             let _ = write!(props, "<w:color w:val=\"{}\"/>", colours::digits(colour));
         }
         if let Some(size) = style.size {
@@ -1174,7 +1219,8 @@ impl Writer<'_> {
                 };
                 let flows = name == "p" && style.is_none() && self.flows();
                 // A page break before it is in its own settings.
-                let follows = self.flowed == Some(self.body.len()) && !self.new_page;
+                let follows = self.look.all_indented
+                    || self.flowed == Some(self.body.len()) && !self.new_page;
                 self.start_paragraph(if flows { Some("BodyText") } else { style });
                 if let Some(p) = &mut self.paragraph {
                     p.flush = flows && !follows;
@@ -2086,6 +2132,8 @@ impl Writer<'_> {
                 let lists = std::mem::take(&mut self.lists);
                 let side = self.side;
                 self.side = laid_out::side(cell).or(side);
+                let outer = self.on_dark;
+                self.on_dark = table_look::is_on_dark(cell).then_some(*b"ffffff");
                 self.bookmark(cell);
                 let start = self.body.len();
                 if has_blocks(cell) {
@@ -2101,6 +2149,8 @@ impl Writer<'_> {
                     );
                 }
                 self.finish_paragraph();
+                self.space_in_cell(start);
+                self.on_dark = outer;
                 // A cell must hold at least one paragraph.
                 if self.body.len() == start {
                     self.body.push_str("<w:p/>");
@@ -2253,8 +2303,12 @@ impl Writer<'_> {
         let outside = self.room.replace(width.saturating_sub(2 * side));
         let start = self.body.len();
         (self.on_top, self.in_box) = (true, true);
+        let light = look.on_dark();
+        let light = light.and_then(|c| c.trim_start_matches('#').as_bytes().try_into().ok());
+        let outer = std::mem::replace(&mut self.on_dark, light);
         self.children(el);
         self.finish_paragraph();
+        self.on_dark = outer;
         (self.on_top, self.in_box) = (false, false);
         // A cell must end with a paragraph.
         if self.body.len() == start || self.body.ends_with("</w:tbl>") {

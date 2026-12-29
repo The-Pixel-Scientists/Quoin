@@ -14,7 +14,7 @@ const box = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** What it becomes. */
 function becomes(one: ByHand): string {
   if (one.what === 'heading') return `Heading ${one.level}`;
-  return { title: 'Title', numbers: '', bullets: 'Bulleted list', list: 'Numbered list', clauses: 'Numbered clauses', mentions: '', caption: 'Caption', contents: 'Table of contents' }[one.what];
+  return { title: 'Title', numbers: '', bullets: 'Bulleted list', list: 'Numbered list', clauses: 'Numbered clauses', mentions: '', figures: '', caption: 'Caption', contents: 'Table of contents' }[one.what];
 }
 
 interface Props {
@@ -40,6 +40,10 @@ export function TidyDialog({ found, refused, onTidy, onClose }: Props) {
     const at = chain.indexOf(n);
     if (at >= 0 && on) chain.slice(0, at).forEach((before) => next.delete(before));
     if (at >= 0 && !on) chain.slice(at).forEach((after) => next.add(after));
+    // So do places that name a table, once a caption has its number.
+    const captions = all.filter((f) => f.what === 'caption');
+    const figures = all.find((f) => f.what === 'figures')?.n;
+    if (figures !== undefined && captions.every((f) => next.has(f.n))) next.add(figures);
     setLeft(next);
   };
   return (
@@ -77,6 +81,13 @@ export function TidyDialog({ found, refused, onTidy, onClose }: Props) {
                   Have the words follow the clauses
                   <span className="block text-muted">
                     {f.count === 1 ? `One place says ${f.words}.` : `${f.count} places say the number of a clause, such as ${f.words}.`} It stays right when the clause moves.
+                  </span>
+                </span>
+              ) : f.what === 'figures' ? (
+                <span className="flex-1">
+                  Have the words follow the tables and figures
+                  <span className="block text-muted">
+                    {f.count === 1 ? `One place says ${f.words}.` : `${f.count} places say the number of one, such as ${f.words}.`} It stays right when another goes before it.
                   </span>
                 </span>
               ) : (

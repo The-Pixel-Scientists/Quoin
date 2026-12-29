@@ -5,6 +5,7 @@
 //! themselves, and tell a screen reader what they are.
 
 mod clauses;
+mod figures;
 mod mentions;
 
 use std::collections::{BTreeMap, HashSet};
@@ -15,6 +16,7 @@ use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 use crate::counting::SIGNS;
 use crate::items::counted;
 use crate::marks::between;
+use crate::own_styles::LEVEL;
 use crate::pieces::ACROSS;
 use crate::settings::{HEADING_TEXT, RULED, quote};
 use crate::tabs::TAB;
@@ -28,6 +30,8 @@ const LONGEST: usize = 100;
 const LARGER: f64 = 1.14;
 /// How many paragraphs there may be down to the title, with it.
 const NEAR_TOP: usize = 3;
+/// How many paragraphs a page has at most to be a cover.
+const ON_COVER: usize = 12;
 /// More lines than this one after another that look the same are no headings,
 /// but an address, say.
 const MOST_IN_A_ROW: usize = 2;
@@ -67,6 +71,8 @@ pub enum Meant {
     /// Places that say the typed number of one of them.
     Mentions,
     Caption,
+    /// Places that say the typed number of a table or figure.
+    FigureMentions,
     /// A table of contents, with the page of each heading typed after it.
     Contents,
 }
@@ -244,6 +250,25 @@ fn caption_words(text: &str) -> Option<&str> {
     (counted && apart && !words.is_empty()).then_some(words)
 }
 
+/// Whether a caption is typed as that of a table, and the number in it. Charts
+/// and photos count for themselves, as nothing in Quoin does.
+fn caption_number(text: &str) -> Option<(bool, usize)> {
+    caption_words(text)?;
+    let (word, rest) = text.trim().split_once(char::is_whitespace)?;
+    let table = match word.trim_end_matches('.').to_lowercase().as_str() {
+        "table" => true,
+        "figure" | "fig" => false,
+        _ => return None,
+    };
+    let rest = rest.trim_start();
+    let end = rest.find(|c: char| !c.is_ascii_digit())?;
+    // One such as 2.1 counts under its chapter.
+    let within = rest[end..].strip_prefix('.');
+    let within = within.is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
+    let number = rest[..end].parse().ok().filter(|_| !within)?;
+    Some((table, number))
+}
+
 /// The words that a mark or a call holds.
 fn held_in<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
     let last = |n: &LinkedNode<'a>, kind| n.children().rfind(|c| c.kind() == kind);
@@ -279,7 +304,7 @@ fn look_of(text: &str) -> (Look, Option<String>, bool) {
         let callee = one.children().next().and_then(|c| callee_name(c.get()));
         match (one.kind(), callee.as_deref()) {
             (SyntaxKind::Strong, _) | (SyntaxKind::FuncCall, Some("strong")) => look.strong = true,
-            (SyntaxKind::Emph, _) | (SyntaxKind::FuncCall, Some("emph")) => {}
+            (SyntaxKind::Emph, _) | (SyntaxKind::FuncCall, Some("emph" | "smallcaps")) => {}
             (SyntaxKind::FuncCall, Some("underline")) => look.underlined = true,
             (SyntaxKind::FuncCall, Some("text")) => {
                 let size = text[one.offset()..next.offset()].split_once("size: ");
@@ -343,6 +368,7 @@ impl Document {
         self.lists_by_hand(&lines, &mut taken, &mut found);
         self.headings_by_hand(&solid, &lines, &mut taken, &mut found);
         self.clauses_by_hand(&solid, &lines, &mut found);
+        self.figure_mentions(&mut found);
         // With no heading there is nothing to list.
         let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
         if !blocks.iter().any(real) && !found.iter().any(|f| matches!(f.what, Meant::Heading(_))) {
@@ -350,6 +376,24 @@ impl Document {
         }
         found.sort_by_key(|f| (f.blocks.start, f.what != Meant::HeadingNumbers));
         found
+    }
+
+    /// Where there are words that are no part of a call, but for one round
+    /// whole paragraphs, such as a box.
+    fn own_texts(&self) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        let mut stack = vec![LinkedNode::new(self.syntax())];
+        while let Some(node) = stack.pop() {
+            let (kind, range) = (node.kind(), node.range());
+            let within = |b: &Block| b.range.start <= range.start && range.end <= b.range.end;
+            match kind {
+                SyntaxKind::Text => out.push(range),
+                SyntaxKind::Raw | SyntaxKind::Equation => {}
+                SyntaxKind::FuncCall if self.blocks().iter().any(within) => {}
+                _ => stack.extend(node.children().rev()),
+            }
+        }
+        out
     }
 
     /// What stands next to each other, whatever is between.
@@ -425,7 +469,8 @@ impl Document {
     }
 
     /// The words of the paragraph at `block` where its style does no more than
-    /// set its other lines further in, as those with a typed number often are.
+    /// set its other lines further in, as those with a typed number often are,
+    /// or keep its first where the others are.
     fn hung(&self, block: usize) -> Option<Range<usize>> {
         let words = self.styled_words(block)?;
         let name = self.paragraph_style(block)?;
@@ -436,7 +481,8 @@ impl Document {
             indent: look.indent,
             ..StyleLook::default()
         };
-        (look.hang.is_some() && *look == only).then_some(words)
+        let level = name.starts_with(LEVEL) && *look == StyleLook::default();
+        (level || look.hang.is_some() && *look == only).then_some(words)
     }
 
     /// Has the paragraph at `block` start its lines where the others do.
@@ -659,6 +705,19 @@ impl Document {
             }) && (*n == 0 || !centred(n - 1))
                 && under.is_some_and(|l| !l.look.centred && l.text.chars().count() > LONGEST)
         };
+        // On a cover it is the largest line, wherever that is, and larger than
+        // those after it.
+        let cover = self.cover(solid, lines);
+        let title = title.or_else(|| {
+            let weight = |n: usize| look(n).map(|l| l.weight());
+            let on = |n: &&usize| **n < cover;
+            let most = likely.iter().filter(on).filter_map(|n| weight(*n)).max()?;
+            let first = likely.iter().find(|n| weight(**n) == Some(most))?;
+            let less = |n: &usize| weight(*n) < Some(most);
+            let main = likely.iter().filter(|n| !on(n)).all(less);
+            let known = real.is_some() || !self.title_is_typsts();
+            (main && !known).then_some(*first)
+        });
         let title = title.or_else(|| {
             let before = likely
                 .first()
@@ -673,11 +732,16 @@ impl Document {
                 .filter(|_| real.is_none() && self.title_is_typsts())
         });
         if let Some(n) = real.or(title) {
-            // What is under it in the middle too, such as a date, is no heading.
-            let under = (n + 1..lines.len())
-                .take_while(|m| look(*m).is_some_and(|l| l.centred))
-                .count();
-            likely.retain(|m| *m > n + under);
+            // What is under it in the middle too, such as a date, is no heading,
+            // but for one that looks like others further down.
+            let end = (n + 1..lines.len())
+                .find(|m| !look(*m).is_some_and(|l| l.centred))
+                .unwrap_or(lines.len());
+            let again = |m: &usize| likely.iter().any(|l| *l > end && look(*l) == look(*m));
+            let first = (likely.iter().copied())
+                .find(|m| (n + 1..end).contains(m) && again(m))
+                .unwrap_or(end);
+            likely.retain(|m| *m >= first.max(cover) && *m > n);
         }
         if let Some(n) = title {
             taken[n] = true;
@@ -775,6 +839,21 @@ impl Document {
         }
     }
 
+    /// How many of the pieces at `solid` are the cover: a first page with only
+    /// a few short lines on it, up to where the next page starts.
+    fn cover(&self, solid: &[usize], lines: &[Option<Line>]) -> usize {
+        let Some(end) = solid.iter().position(|b| self.is_page_break(*b)) else {
+            return 0;
+        };
+        let heading = |b: &usize| matches!(self.blocks()[*b].kind, BlockKind::Heading(_));
+        let short = |l: &Line| l.text.chars().count() <= LONGEST * 2;
+        let few = lines[..end].iter().flatten().count() <= ON_COVER
+            && lines[..end].iter().flatten().all(short)
+            && !solid[..end].iter().any(heading);
+        // One with nothing after it is all there is.
+        if few && end + 1 < solid.len() { end } else { 0 }
+    }
+
     /// How many of the headings at `likely` have a number typed before them,
     /// where Quoin would give each the same one.
     fn numbers_run<'a>(
@@ -848,7 +927,16 @@ impl Document {
         };
         let pieces: Vec<ByHand> = runs.iter().map(clauses::Run::by_hand).collect();
         let mentions = clauses && these.iter().any(|t| t.what == Meant::Mentions);
-        these.retain(|t| !matches!(t.what, Meant::Clauses | Meant::Mentions));
+        let follow = these.iter().any(|t| t.what == Meant::FigureMentions);
+        let captions = these.iter().filter(|t| t.what == Meant::Caption);
+        let typed = self.typed_numbers(&captions.copied().collect::<Vec<_>>());
+        let one_by_one = |t: &&ByHand| {
+            !matches!(
+                t.what,
+                Meant::Clauses | Meant::Mentions | Meant::FigureMentions
+            )
+        };
+        these.retain(one_by_one);
         these.extend(&pieces);
         let mut doc = self.clone();
         let mut centred = false;
@@ -895,6 +983,12 @@ impl Document {
             let mut next = doc.clone();
             let said: Vec<String> = runs.iter().flat_map(clauses::Run::numbers).collect();
             if mentions && next.point_mentions(&said).is_ok() {
+                doc = next;
+            }
+        }
+        if follow {
+            let mut next = doc.clone();
+            if next.point_figures(&typed).is_ok() {
                 doc = next;
             }
         }
@@ -1039,7 +1133,7 @@ impl Document {
             }
         }
         match &one.what {
-            Meant::HeadingNumbers | Meant::Clauses | Meant::Mentions => {}
+            Meant::HeadingNumbers | Meant::Clauses | Meant::Mentions | Meant::FigureMentions => {}
             Meant::Title => {
                 self.aside(first)?;
                 let colour = self.line(first).and_then(|l| l.colour);

@@ -42,6 +42,8 @@ pub(crate) struct Look {
     /// How far in a paragraph that follows another starts, in ems (#374),
     /// and whether there is no more between the two than between lines.
     indent: Option<(f64, bool)>,
+    /// Whether every other paragraph does so too (#551).
+    pub(crate) all_indented: bool,
     /// How many the text is in, from 1.
     pub(crate) columns: usize,
     /// Whether the title runs across them.
@@ -166,6 +168,25 @@ impl Look {
         self.indent.is_some()
     }
 
+    /// The space between two paragraphs, in twentieths of a point.
+    pub(crate) fn between(&self) -> f64 {
+        match self.indent {
+            Some((_, true)) => 0.0,
+            _ => self.spacing_after(),
+        }
+    }
+
+    fn spacing_after(&self) -> f64 {
+        let Some(letters) = self.letters(Part::Words) else {
+            return 160.0;
+        };
+        // As much as the templates' kit puts there, where nothing says.
+        match self.sheet().map(|s| s.spacing) {
+            Some(own) => own.unwrap_or(0.55 * letters.size) * 20.0,
+            None => 160.0 * letters.size / 11.0,
+        }
+    }
+
     /// The font of the text, where one was chosen.
     pub(crate) fn font(&self) -> Option<&str> {
         self.font.as_deref()
@@ -223,6 +244,7 @@ impl Look {
             bullet: s.bullet.as_deref().and_then(bullet),
             size: number(size, "pt"),
             line: s_leading.map(|l| l + LETTERS),
+            all_indented: (s.indent.as_deref()).is_some_and(|i| i.contains("all: true")),
             indent: s.indent.and_then(first_line).map(|ems| {
                 let between = number(s.spacing, "em").unwrap_or(1.2);
                 (
@@ -328,9 +350,14 @@ impl Look {
             // Takes back what the one before has under it.
             out.push_str("p { margin: 1em 0; }\np + p { margin-top: -1em; }\ntd > p + p, th > p + p { margin-top: -0.5em; }\n");
         }
+        // One in an item, a cell or a quotation is no paragraph of the text.
+        let these = match self.all_indented {
+            true => "body > p",
+            false => "p + p",
+        };
         let _ = writeln!(
             out,
-            "p + p {{ text-indent: {ems}em; }}\n[style*=\"text-align: center\"] > p, [style*=\"text-align: right\"] > p {{ text-indent: 0; }}"
+            "{these} {{ text-indent: {ems}em; }}\n[style*=\"text-align: center\"] > p, [style*=\"text-align: right\"] > p {{ text-indent: 0; }}"
         );
         out
     }
@@ -379,13 +406,7 @@ impl Look {
                 }
                 None => line,
             };
-            // As much as the templates' kit puts there, where nothing says.
-            let own = self.sheet().map(|s| s.spacing);
-            let after = match own {
-                Some(own) => own.unwrap_or(0.55 * letters.size) * 20.0,
-                None => 160.0 * letters.size / 11.0,
-            };
-            let after = after.round();
+            let after = self.spacing_after().round();
             return line.replace("w:after=\"160\"", &format!("w:after=\"{after}\""));
         }
         let Some((before, rest)) = line.split_once("<w:rPr>") else {
@@ -502,6 +523,9 @@ impl Look {
         match self.indent {
             Some((ems, close)) => {
                 let _ = writeln!(out, "\\setlength{{\\parindent}}{{{ems}em}}");
+                if self.all_indented {
+                    out.push_str("\\usepackage{indentfirst}\n");
+                }
                 if !close {
                     out.push_str("\\setlength{\\parskip}{0.5\\baselineskip}\n");
                 }

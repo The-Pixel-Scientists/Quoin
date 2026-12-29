@@ -49,6 +49,15 @@ fn a_look_reads_back_as_it_was_written() {
     assert_eq!(read[0].look, Some(everything()));
     assert_eq!(read[1].look, Some(words));
     assert_eq!(read[2].look, Some(StyleLook::default()));
+    // Headings in a dark box are as light as its words (issue #549).
+    let dark = StyleLook {
+        fill: Some("#1f3864".into()),
+        colour: Some("#ffffff".into()),
+        ..everything()
+    };
+    let file = with_style("", "panel", true, &dark);
+    assert!(file.contains("show heading: set text(fill: rgb(\"#ffffff\"))"));
+    assert_eq!(own_styles(&file)[0].look, Some(dark));
 }
 
 #[test]

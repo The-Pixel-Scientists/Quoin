@@ -41,7 +41,9 @@ or take it out. To have every main heading start one, see
 A font that is only on your computer is marked, because other people will see another in
 its place.
 
-**Between paragraphs** is a space, or an indented first line as in a novel or a journal.
+**Between paragraphs** is a space, or an indented first line as in a novel or a journal. There
+the first paragraph under a heading starts where the others do. If yours is to be indented
+too, pick *An indented first line, under headings too*.
 
 ## Columns
 

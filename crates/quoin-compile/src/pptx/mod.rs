@@ -620,8 +620,13 @@ impl Reader<'_> {
                                 .unwrap_or(1)
                                 .clamp(1, 200)
                         };
+                        let mut paras = self.aside(&cell.children);
+                        if table_look::is_on_dark(cell) {
+                            let runs = paras.iter_mut().flat_map(|p| &mut p.runs);
+                            runs.for_each(|r| r.look.colour = r.look.colour.or(Some(*b"ffffff")));
+                        }
                         Cell {
-                            paras: self.aside(&cell.children),
+                            paras,
                             head,
                             across: span("colspan"),
                             down: span("rowspan"),

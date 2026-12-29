@@ -96,6 +96,9 @@ export function contrast(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
+/** Whether white words are easier to read on a `#rrggbb` colour than black ones. */
+export const isDark = (colour: string): boolean => contrast('#ffffff', colour) > contrast('#000000', colour);
+
 /** The colours a look file has, and what people call them. */
 export const LOOK_COLOURS = [
   ['text', 'Text'],

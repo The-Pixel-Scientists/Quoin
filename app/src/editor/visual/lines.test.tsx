@@ -7,7 +7,7 @@ import { act, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { build, isIndented } from './model.ts';
+import { build, allIndented, isIndented } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -75,6 +75,10 @@ describe('a line across the page (issue #374)', () => {
 describe('paragraphs with an indented first line (issue #374)', () => {
   it('shows them so', () => {
     expect(open().container.querySelector('.q-indented .q-visual')).toBeTruthy();
+  });
+
+  it('knows those that are in under headings too (issue #551)', () => {
+    expect(['1.5em', '(amount: 2em, all: true)', '(amount: 2em, all: false)', undefined].map(allIndented)).toEqual([false, true, false, false]);
   });
 
   it('knows one from none', () => {

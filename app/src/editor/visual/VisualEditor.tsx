@@ -360,10 +360,14 @@ interface Props {
   hideSettings?: boolean;
   /** Paragraphs start with an indented line, and have no space between them (issue #374). */
   indented?: boolean;
+  /** So do those that follow no other (issue #551). */
+  indentedAll?: boolean;
   /** What a few letters stand for, as the person has it in Preferences. */
   swaps?: readonly Swap[];
   /** Main headings have a line under them (issue #507). */
   ruled?: boolean;
+  /** Whether the words of a dark cell are white. */
+  light?: boolean;
   /** Where the headings of each level stand, in a chapter as its main file says. */
   headingSides?: HeadingSides;
   /** The document's language, or null when it does not say. */
@@ -985,7 +989,7 @@ const sidesOf = (sides: HeadingSides) => Object.fromEntries(Object.entries(sides
 
 const NO_SWAPS: readonly Swap[] = [];
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, ruled = false, headingSides = NO_SIDES, swaps = NO_SWAPS, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, indentedAll = false, ruled = false, light = false, headingSides = NO_SIDES, swaps = NO_SWAPS, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -2939,5 +2943,5 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} style={sidesOf(headingSides)} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${ruled ? ' q-ruled' : ''}${hideSettings ? ' q-plain' : ''}`} />;
+  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} style={sidesOf(headingSides)} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${indentedAll ? ' q-indented-all' : ''}${ruled ? ' q-ruled' : ''}${light ? ' q-light' : ''}${hideSettings ? ' q-plain' : ''}`} />;
 });

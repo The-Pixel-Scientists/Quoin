@@ -94,7 +94,10 @@ const LINES = [
 ] as const;
 const PARAGRAPHS: Record<string, string> = { '1.1em': '1.65em', '1.7em': '2.25em' };
 /** How the start of a paragraph is shown (issue #374). */
-const STARTS = [['1.5em', 'An indented first line']] as const;
+const STARTS = [
+  ['1.5em', 'An indented first line'],
+  ['(amount: 1.5em, all: true)', 'An indented first line, under headings too'],
+] as const;
 /** The space between paragraphs that goes with the rest of the form: no more than between lines where the first of them is indented. */
 const between = (f: { leading: string; indent: string }) => (isIndented(f.indent) ? f.leading || '0.65em' : PARAGRAPHS[f.leading]);
 
@@ -189,6 +192,8 @@ export function inWords(value: string): string {
   const size = /^\(([\d.]+(?:cm|mm|in|pt)), ([\d.]+(?:cm|mm|in|pt))\)$/.exec(value);
   if (size) return `${spaced(size[1]!)} × ${spaced(size[2]!)}`;
   const sides = value.slice(1, -1).split(',').filter((s) => s.trim()).map((s) => s.split(':'));
+  const start = /^\(amount: ([\d.]+(?:cm|mm|in|pt|em)), all: true\)$/.exec(value);
+  if (start) return `${spaced(start[1]!)}, under headings too`;
   // Anything but a length for each side stays as it is written.
   if (!sides.every(([name, size, more]) => MARGIN_SIDES[name!.trim()] && size && /^ *[\d.]+(cm|mm|in|pt|em) *$/.test(size) && more === undefined)) return value;
   return sides.map(([name, size]) => `${spaced(size!)} ${MARGIN_SIDES[name!.trim()]}`).join(', ');

@@ -528,3 +528,90 @@ fn a_heading_in_a_box_and_dots_that_quoin_draws_are_seen() {
          #align(center)[• Two]\n\n#boxed[*Mind* the step.]\n\nThree.\n"
     );
 }
+
+/// Issue #549.
+#[test]
+fn the_largest_line_of_a_cover_is_the_title_and_the_others_are_no_headings() {
+    let middle = |words: &str| format!("#align(center)[{words}]\n\n");
+    let cover = [
+        middle("#text(size: 1.6em)[*A Service of Thanksgiving*]"),
+        middle("_for the life of_"),
+        middle("#text(size: 2em)[*Margaret Vale*]"),
+        "#v(4em)\n\n".into(),
+        middle("*St Hilda's, Lowport*"),
+    ];
+    let inside = middle("#text(size: 1.2em)[*Order of service*]") + "All stand.\n\n";
+    let source = cover.concat() + "#pagebreak()\n\n" + &inside;
+    let want = vec![
+        (Meant::Title, "Margaret Vale".into(), 1),
+        (Meant::Heading(1), "Order of service".into(), 1),
+    ];
+    assert_eq!(found(&source), want);
+    // The same line on every page is a heading of each.
+    let page = middle("#text(size: 2em)[*Part*]") + "Some words.\n\n#pagebreak()\n\n";
+    let pages = found(&(page.repeat(2) + &inside));
+    let parts = pages.iter().filter(|f| f.0 == Meant::Heading(1)).count();
+    assert_eq!(parts, 2, "{pages:?}");
+}
+
+/// Issue #549.
+#[test]
+fn small_capitals_right_under_the_title_are_a_heading_as_those_further_down() {
+    let part = |words: &str| {
+        format!("#align(center)[#text(size: 1.4em)[*#smallcaps[{words}]*]]\n\nSoup.\n\n")
+    };
+    let title = "#align(center)[#text(size: 2em)[*The Loft*]]\n\n#align(center)[Open daily]\n\n";
+    let source = title.to_string() + &part("To start") + &part("Mains");
+    let words: Vec<String> = found(&source).into_iter().map(|f| f.1).collect();
+    assert_eq!(words, ["The Loft", "To start", "Mains"]);
+    assert!(tidied(&source, &[]).contains("= #smallcaps[Mains]"));
+}
+
+/// Issue #551.
+#[test]
+fn a_heading_that_starts_where_the_others_do_is_seen() {
+    let source = "The boats came.\n\n#no-indent[*The Law*]\n\nIt was passed.\n";
+    let mut doc = Document::open(source, Config::default());
+    doc.use_own_styles("#let no-indent(body) = block(width: 100%, body)\n");
+    let patch = doc.make_real(&[0]).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert!(
+        doc.source().contains("\n\n= The Law\n\n"),
+        "{}",
+        doc.source()
+    );
+}
+
+/// Issue #552.
+#[test]
+fn places_that_say_a_table_follow_it() {
+    let source = "As Table 1 and Fig. 1 show (not table 2 or Table 1.2), it is so.\n\n\
+        *Table 1.* Boats by port\n\n#table(\n  columns: 1,\n  [a],\n)\n\n\
+        #image(\"a.png\")\n\nFigure 1: The quay\n\nSee Table~1.\n";
+    let all = found(source);
+    let said = (Meant::FigureMentions, "Table 1".into(), 3);
+    assert!(all.contains(&said), "{all:?}");
+    let made = tidied(source, &[]);
+    let words = "As @tab-boats-by-port and @fig-the-quay[Fig.] show (not table 2 or Table 1.2), it";
+    assert!(made.contains(words), "{made}");
+    assert!(made.contains(") <tab-boats-by-port>\n\n"), "{made}");
+    assert!(
+        made.contains(") <fig-the-quay>\n\nSee @tab-boats-by-port.\n"),
+        "{made}"
+    );
+    // Without its caption a table has no number, so its places stay typed.
+    let at = all.iter().position(|f| f.1 == "Boats by port").unwrap();
+    let made = tidied(source, &[at]);
+    assert!(
+        made.contains("As Table 1 and @fig-the-quay[Fig.] show"),
+        "{made}"
+    );
+    // In columns too.
+    let boxed = format!("#columns(2, gutter: 2em)[\n\n{source}\n]\n");
+    assert!(found(&boxed).contains(&said), "{:?}", found(&boxed));
+    // One that counts otherwise is none of them.
+    let other = source
+        .replace("Table 1.* Boats", "Table 4.* Boats")
+        .replace("Table~1", "Table 4");
+    assert!(tidied(&other, &[]).contains("See Table 4."));
+}
