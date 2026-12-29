@@ -200,6 +200,7 @@ fn no_words_are_lost_between_any_two_templates() {
         "letter",
         "invoice",
         "certificate",
+        "leaflet",
         "cv",
         "minutes",
         "thesis",

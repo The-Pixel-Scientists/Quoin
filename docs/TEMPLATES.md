@@ -20,8 +20,9 @@ my-report/
 ```
 
 `template/` is an ordinary Typst package folder. Quoin comes
-with nine, in `src-tauri/starters/`, each a complete example: Report,
-Article, Letter, CV, Minutes, Thesis, Briefing, Newsletter and Poster.
+with twelve, in `src-tauri/starters/`, each a complete example: Report,
+Article, Letter, Invoice, Certificate, Leaflet, CV, Minutes, Thesis, Briefing,
+Newsletter and Poster.
 
 ## Filling slots
 

@@ -1,7 +1,7 @@
 # Templates
 
 A template sets how a document looks and names the places its writing goes.
-Quoin comes with twelve starters:
+Quoin comes with thirteen starters:
 
 - **Plain**: a title and a blank page.
 - **Report**: a title block, a summary, contents and numbered pages.
@@ -12,6 +12,10 @@ Quoin comes with twelve starters:
 - **Certificate**: a page on its side with a line round it, a name in large letters
   and places to sign and date. With [a list of names](data.md#a-letter-or-certificate-for-each-person)
   it makes one for each person.
+- **Leaflet**: a sheet on its side to fold in three. The first page is the outside,
+  with the part that folds in, the back and the front, and the second page is the
+  inside. Print it on both sides and turn the paper on its short edge. The pages show
+  small marks where to fold, which are not printed.
 - **CV**: your work, study and skills in one column.
 - **Minutes**: who was there, numbered items and the actions.
 - **Thesis**: a title page, abstract, contents and numbered chapters.
@@ -25,6 +29,9 @@ Quoin comes with twelve starters:
    the File menu.
 2. Each one shows a picture of its first page. Pick one, then pick where the
    document should go.
+
+Or press Ctrl+K, type what you want to make, such as `invoice` or `flyer`, and press
+Enter.
 
 **Preferences** (Ctrl+,) has a setting for what **New document** starts from.
 

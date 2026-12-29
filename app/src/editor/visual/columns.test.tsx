@@ -96,6 +96,14 @@ it('offers only what would change the width of the table', () => {
   expect(offered('(20%, 20%)')).toEqual(['Table as wide as the text', 'Table as wide as its words']);
 });
 
+it('offers widths that suit the words, and the same for all (#517)', () => {
+  const offered = (widths: string | null, columns = 2) => tableChanges(cell({ widths, columns })).filter((c) => ['suit', 'even'].includes(c.id) && !c.not).map((c) => c.id);
+  expect(offered('2')).toEqual(['suit', 'even']);
+  expect(offered('(1.2fr, 0.8fr)')).toEqual(['suit', 'even']);
+  expect(offered('(1fr, 1fr)')).toEqual(['suit']);
+  expect(offered('(1fr,)', 1)).toEqual([]);
+});
+
 it('sets widths in numbers', async () => {
   const user = userEvent.setup();
   const apply = vi.fn(async (_: Edit) => null);

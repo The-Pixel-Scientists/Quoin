@@ -11,6 +11,7 @@ mod cells;
 mod lines;
 mod look;
 mod turn;
+mod widths;
 pub use cells::{Block as CellBlock, CellWords, CellsChange};
 pub use look::{Lines, Room, Shades};
 pub(crate) use look::{SIGNING, is_known};
@@ -61,6 +62,10 @@ pub enum TableChange {
     Wide,
     /// Makes each column as wide as what is in it.
     Fit,
+    /// Shares the width of the text by what is in each column (issue #517).
+    Suit,
+    /// Makes all of the columns as wide as each other.
+    Even,
 }
 
 /// One cell as written.
@@ -799,6 +804,8 @@ impl Document {
                 widths.ok_or(EditError::WrongKind)?;
                 draft.sides.push((range, shape.columns.to_string()));
             }
+            C::Suit => draft.sides.push(self.suit_columns(&shape)?),
+            C::Even => draft.sides.push(self.even_columns(&shape)?),
         }
         let (patch, caret) = self.write_table(&shape, &draft)?;
         Ok((patch, caret.unwrap_or(call.start)))

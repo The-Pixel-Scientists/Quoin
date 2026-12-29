@@ -255,6 +255,8 @@ export function tableChanges({ row, column, span, deep, part, rows, columns, wid
     { id: 'sortDown', name: 'Sort rows by it, Z to A', words: 'order column descending numbers' },
     { id: 'deleteColumn', name: 'Delete column', words: 'remove', not: columns < 2 },
     { id: 'wide', name: 'Table as wide as the text', words: 'full width of the page autofit window stretch even columns wider', not: isWide(now) },
+    { id: 'suit', name: 'Columns to suit their words', words: 'autofit automatic width balance best contents table wider narrower', not: columns < 2 },
+    { id: 'even', name: 'Columns all the same width', words: 'distribute columns evenly equal same width', not: columns < 2 || (now.every((w) => w === now[0]) && now[0] !== 'auto') },
     { id: 'fit', name: 'Table as wide as its words', words: 'autofit contents fit narrow shrink columns width', not: now.every((w) => w === 'auto') },
     { id: 'mergeDown', name: 'Merge with cell below', words: 'cells join span', not: row + deep >= part.to },
   ];
@@ -375,6 +377,8 @@ export function TableTools({ cell, fromRight = false, apply, addUp, multiply, as
         </Button>
       ),
     },
+    under('Columns', 'suit'),
+    under('Columns', 'even'),
     under('Columns', 'wide'),
     under('Columns', 'fit'),
     under('Columns', 'deleteColumn'),

@@ -15,7 +15,7 @@ import type { Backend, DocumentInfo } from './backend.ts';
 
 type ShellEvents = Parameters<typeof Desktop.listenToShell>[0];
 
-const shell = vi.hoisted(() => ({ on: null as ShellEvents | null, pending: [] as string[] }));
+const shell = vi.hoisted(() => ({ on: null as ShellEvents | null, pending: [] as string[], asked: [] as string[] }));
 
 vi.mock('../shell/desktop.ts', async (original) => ({
   ...(await original<typeof Desktop>()),
@@ -23,6 +23,7 @@ vi.mock('../shell/desktop.ts', async (original) => ({
   takePendingOpens: async () => shell.pending.splice(0),
   recentDocuments: async () => [],
   setWindowUnsaved: async () => {},
+  pickNewFolder: async (title: string) => (shell.asked.push(title), null),
 }));
 
 beforeEach(() => {
@@ -117,4 +118,16 @@ it('says so when no document is open', async () => {
   await waitFor(() => expect(shell.on).toBeTruthy());
   act(() => shell.on!.menu('change-template'));
   expect(await screen.findByText('Open the document that should have another template first.', {}, patient)).toBeTruthy();
+});
+
+it('starts from a template by its name in Find anything', async () => {
+  setup();
+  const user = userEvent.setup();
+  await screen.findByRole('button', { name: /Find anything/ });
+  await user.keyboard('{Control>}k{/Control}');
+  await user.paste('letter');
+  const [first] = await screen.findAllByRole('option');
+  expect(first!.textContent).toContain('Start from Letter…');
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(shell.asked).toEqual(['New document']));
 });

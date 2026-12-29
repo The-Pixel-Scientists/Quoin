@@ -452,6 +452,8 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
         Table::SortUp,
         Table::Wide,
         Table::Fit,
+        Table::Suit,
+        Table::Even,
     ]);
     let edit = Edit::ChangeTable {
         from,

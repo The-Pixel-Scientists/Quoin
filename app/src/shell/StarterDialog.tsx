@@ -25,6 +25,22 @@ export function useStarters(backend: Backend) {
   return { starters, refresh };
 }
 
+/** What people may call the shipped ones, for Find anything. */
+export const STARTER_WORDS: Record<string, string> = {
+  article: 'paper journal academic',
+  briefing: 'brief policy memo',
+  certificate: 'award diploma attendance prize',
+  cv: 'cv résumé resume curriculum vitae job application',
+  invoice: 'bill quote quotation estimate receipt payment',
+  leaflet: 'flyer brochure pamphlet trifold tri-fold fold in three',
+  letter: 'formal correspondence',
+  minutes: 'meeting agenda attendees apologies actions',
+  newsletter: 'news bulletin magazine',
+  poster: 'notice conference a1',
+  report: 'project business annual',
+  thesis: 'dissertation phd masters',
+};
+
 /** Which starter New document uses: the preset's, then the person's own choice, if the shell still has it. */
 export function starterFor(starters: Starter[], preset: string | undefined, usual: string): string {
   const known = (id: string | undefined) => !!id && (starters.length === 0 || starters.some((s) => s.id === id));
@@ -138,8 +154,8 @@ export function StarterDialog({
         )}
       >
         {picture && (
-          // Paper is white in the dark scheme too. The name says what it is.
-          <span className="flex aspect-[210/297] w-full items-start justify-center overflow-hidden rounded-sm border border-divider bg-[#fff]">{pictures[s.id] && <img src={pictures[s.id]} alt="" className="max-h-full w-full object-contain object-top" />}</span>
+          // Paper is white in the dark scheme too, and may be on its side. The name says what it is.
+          <span className="flex aspect-[210/297] w-full items-center justify-center overflow-hidden rounded-sm bg-sunken">{pictures[s.id] && <img src={pictures[s.id]} alt="" className="max-h-full max-w-full rounded-sm border border-divider bg-[#fff]" />}</span>
         )}
         <span className="flex items-start gap-2">
           <input type="radio" name="starter" className="mt-1 shrink-0 focus-visible:outline-none" checked={id === s.id} onChange={() => setId(s.id)} data-autofocus={id === s.id ? true : undefined} />

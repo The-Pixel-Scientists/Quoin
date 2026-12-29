@@ -658,7 +658,9 @@ export type TableChange =
   | 'sortUp'
   | 'sortDown'
   | 'wide'
-  | 'fit';
+  | 'fit'
+  | 'suit'
+  | 'even';
 
 /** A block of a table's cells: its first and last row and its first and last column. */
 export interface CellBlock {
