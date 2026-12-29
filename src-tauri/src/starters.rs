@@ -113,6 +113,14 @@ pub const SHIPPED: &[Shipped] = &[
         template: package!("invoice"),
     },
     Shipped {
+        id: "agreement",
+        name: "Agreement",
+        description: "A contract with numbered clauses, schedules and places to sign.",
+        main: include_str!("../starters/agreement/main.typ"),
+        example: include_str!("../starters/agreement/example.typ"),
+        template: package!("agreement"),
+    },
+    Shipped {
         id: "certificate",
         name: "Certificate",
         description: "On its side with a line round it, a name in large letters and places to sign. A list of names makes one for each.",

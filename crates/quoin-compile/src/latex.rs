@@ -310,7 +310,8 @@ pub(crate) fn escape(text: &str) -> String {
             '′' => out.push_str("\\ensuremath{'}"),
             '☐' => out.push_str(BOX),
             '☑' => {
-                let _ = write!(out, "\\rlap{{$\\checkmark$}}{BOX}");
+                // The box alone would not start a paragraph.
+                let _ = write!(out, "\\mbox{{\\rlap{{$\\checkmark$}}{BOX}}}");
             }
             '☒' => out.push_str("$\\boxtimes$"),
             // Asks for a sign that is no emoji.
@@ -1158,8 +1159,14 @@ impl<'a> Writer<'a> {
             }
             // It would stop LaTeX in a table, and do nothing twice over.
             "div" if let Some(space) = spaces::of(el) => {
-                // A cell is no higher than its words.
-                if !self.in_cell {
+                if self.in_cell {
+                    // Under the line of the words beside it, as they are at
+                    // the top. No words hold a cell open.
+                    if space.share.is_none() {
+                        let high = space.high;
+                        let _ = write!(self.out, "\\rule[-{high:.0}pt]{{0pt}}{{{high:.0}pt}}");
+                    }
+                } else {
                     let high = match space.share {
                         Some(share) => format!("\\stretch{{{share}}}"),
                         None => format!("{:.0}pt", space.high),

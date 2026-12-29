@@ -14,6 +14,7 @@ mod cite;
 mod clauses;
 mod edges;
 mod equations;
+mod forms;
 mod lines;
 mod links;
 mod package;
@@ -135,6 +136,7 @@ fn read_with(
         outline: false,
         heads: None,
         heads_in: None,
+        schedules: None,
         appendix: false,
         over_captions: None,
         index: None,
@@ -372,6 +374,8 @@ struct Word<'a> {
     /// The list that the headings before any appendix count in, and how many
     /// levels of it. Empty when they are not all in one.
     heads_in: Option<(String, usize)>,
+    /// The list of the schedules, whose headings count apart from the others.
+    schedules: Option<String>,
     /// The headings are those of an appendix.
     appendix: bool,
     /// The title over a list of figures or tables that comes next.

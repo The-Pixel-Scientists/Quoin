@@ -545,6 +545,12 @@ impl Numbering {
         self.kinds.get(id).map_or(id, String::as_str)
     }
 
+    /// Whether the numbers of the list `id` have a word before them.
+    pub(super) fn is_named(&self, id: &str) -> bool {
+        let text = self.texts.get(id).and_then(|t| t.first());
+        text.is_some_and(|(text, _)| text.starts_with(char::is_alphabetic))
+    }
+
     /// Whether the numbers at `level` of the list `id` are 1, 2, 3 after
     /// that of the level above, as in `%1.%2`.
     pub(super) fn is_under(&self, id: &str, level: usize) -> bool {

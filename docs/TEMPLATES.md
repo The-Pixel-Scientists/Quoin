@@ -20,9 +20,9 @@ my-report/
 ```
 
 `template/` is an ordinary Typst package folder. Quoin comes
-with thirteen, in `src-tauri/starters/`, each a complete example: Report,
-Article, Letter, Invoice, Certificate, Leaflet, CV, Minutes, Thesis, Briefing,
-Newsletter, Play script and Poster.
+with fourteen, in `src-tauri/starters/`, each a complete example: Report,
+Article, Letter, Invoice, Agreement, Certificate, Leaflet, CV, Minutes, Thesis,
+Briefing, Newsletter, Play script and Poster.
 
 ## Filling slots
 
@@ -204,7 +204,7 @@ document apart with `pour`, then lays each slot out with `put`:
 | From `kit.typ` | What it does |
 | --- | --- |
 | `slot(name)` | The marker. `lib.typ` must import it so that the document gets it |
-| `prompt[Say why.]` | A paragraph of `main.typ` that says what to write there. Only the preview has it. `prompt(level: 1)[First story]` is for a heading that the writer makes up, and `prompt(style: speech)[What they say]` for a paragraph in one of the template's styles. `lib.typ` must import it too |
+| `prompt[Say why.]` | A paragraph of `main.typ` that says what to write there. Only the preview has it. `prompt(level: 1)[First story]` is for a heading that the writer makes up, `prompt(style: speech)[What they say]` for a paragraph in one of the template's styles, and `prompt(item: true)[What has to be done.]` for an item of a numbered list. `lib.typ` must import it too |
 | `pour(body, manifest)` | Takes the document apart into the manifest's slots |
 | `put(slots, name)` | The slot's content, or its outline when it is empty in the preview |
 | `held(slots, name)` | The slot's content, or `none` |

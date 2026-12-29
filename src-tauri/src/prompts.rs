@@ -285,6 +285,22 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_for_an_item_becomes_one() {
+        let mut config = Config::default();
+        config
+            .add_declarations("[tool.quoin]\nprompts = [\"prompt\"]\n")
+            .unwrap();
+        let source = "+ One\n\n#prompt(item: true)[What to do.]\n";
+        let mut doc = EditorDoc::with(source, config);
+        assert!(doc.view(None).blocks.iter().any(|b| b.prompt));
+        let typed = json!({ "op": "insertText", "at": source.find("What").unwrap(), "text": "T" });
+        assert_eq!(after(&mut doc, &[typed]), "+ One\n\n+ T|\n");
+        let more = json!({ "op": "splitBlock", "at": 10 });
+        let shown = after(&mut doc, &[more]);
+        assert!(shown.starts_with("+ One\n\n+ T\n+ |"), "{shown}");
+    }
+
+    #[test]
     fn an_edit_that_changes_nothing_leaves_the_prompt() {
         let (from, to) = (at("Dear"), at("Dear name,") + 10);
         for edit in [

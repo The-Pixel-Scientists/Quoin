@@ -17,6 +17,7 @@ const STYLES: &str = r#"
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="table" w:styleId="Ruled"><w:name w:val="Ruled"/><w:tblPr><w:tblBorders><w:insideH w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>
 <w:style w:type="paragraph" w:styleId="H2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="Chapter"><w:name w:val="Chapter"/><w:basedOn w:val="H1"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/></w:style>
@@ -410,7 +411,7 @@ fn answers_to_tick_stay_in_their_line() {
     );
     assert_eq!(
         text,
-        "☐ Yes ☐ No\n\nAgreed: ☑ yes\n\n+ ☐ one\n\n#table(\n  columns: 2,\n  [☐ Yes], [b],\n)"
+        "☐ Yes ☐ No\n\nAgreed: ☒ yes\n\n+ ☐ one\n\n#table(\n  columns: 2,\n  [☐ Yes], [b],\n)"
     );
 }
 
@@ -586,7 +587,7 @@ fn lines_across_the_page_are_kept() {
             line,
             "Five",
             line,
-            "Six",
+            "#boxed[Six]",
             line,
             "Seven\n\nEight"
         ]
@@ -862,10 +863,15 @@ fn tables_keep_their_lines_and_colours() {
     );
     // A place to sign has a line where the name goes.
     let sign = row(&["Signed", &cell(&under, "")]) + &row(&["Name", &cell(&under, "")]);
-    assert_eq!(
-        table(&whole(&[]), &sign),
-        "stroke: none,\n  [Signed], table.cell(stroke: (bottom: 0.5pt))[],\n  [Name], table.cell(stroke: (bottom: 0.5pt))[]"
+    let (text, _) = body(&format!("<w:tbl>{}{sign}</w:tbl>", whole(&[])));
+    let signing = "#table(\n  columns: (auto, 1fr),\n  align: left + bottom,\n  stroke: (x, _) => if calc.odd(x) { (bottom: 0.5pt) },\n  [Signed], [],\n  [Name], [],\n)";
+    assert_eq!(text, signing);
+    // What a table says of its own lines goes over the design it has.
+    let none: String = all.iter().map(|s| line(s, "nil")).collect();
+    let styled = format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Ruled"/><w:tblBorders>{none}</w:tblBorders></w:tblPr>{sign}</w:tbl>"#
     );
+    assert_eq!(body(&styled).0, signing);
 
     let grey = |words: &str, fill: &str| cell(&behind(fill), words);
     let rows = [
@@ -1759,10 +1765,16 @@ fn agreement(body: &str) -> Imported {
         level(3, "lowerRoman", "(%4)"),
     ]
     .concat();
+    let schedules = [
+        level(0, "decimal", "Schedule %1"),
+        level(1, "upperRoman", "Part %2"),
+        level(2, "decimal", "%3."),
+    ]
+    .concat();
     let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
     let main = part("document", &format!("<w:body>{body}</w:body>"));
     let list = format!(
-        r#"<w:abstractNum w:abstractNumId="1">{levels}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#
+        r#"<w:abstractNum w:abstractNumId="1">{levels}</w:abstractNum><w:abstractNum w:abstractNumId="2">{schedules}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num>"#
     );
     let imported = read(&package(&[
         ("word/document.xml", main.as_bytes()),
@@ -1844,6 +1856,158 @@ fn clauses_count_under_their_headings() {
         assert!(imported.main.contains(quoin_source::ITEMS));
         assert!(imported.notes.is_empty(), "{:?}", imported.notes);
     }
+}
+
+#[test]
+fn schedules_keep_their_own_numbers() {
+    let schedule = |style: &str, level: u8, runs: &str| {
+        clause(style, level, runs).replace(r#"numId w:val="1""#, r#"numId w:val="3""#)
+    };
+    let see = [
+        t("The boats are those in "),
+        field(r"REF _Ref1 \r \h", &t("Schedule 1")),
+        t("."),
+    ];
+    let boats = marked("_Ref1", "Boats");
+    let bold = boats.replace("<w:r>", "<w:r><w:rPr><w:b/></w:rPr>");
+    // With the style of a heading, and only looking like one.
+    for (style, first) in [("H1", &boats), ("Normal", &bold)] {
+        let imported = agreement(
+            &[
+                clause("H1", 0, &t("Hire")),
+                clause("Normal", 1, &see.concat()),
+                schedule(style, 0, first),
+                schedule("H2", 1, &t("Rowing")),
+                schedule("Normal", 2, &t("Curlew, of 14 feet.")),
+                schedule("H2", 1, &t("Sailing")),
+                schedule("Normal", 2, &t("Heron, of 20 feet.")),
+                schedule("H1", 0, ""),
+            ]
+            .concat(),
+        );
+        let expected = "+ The boats are those in #link(<boats>)[Schedule 1].\n\n= Schedule 1: Boats <boats>\n\n== Part I: Rowing <unnumbered>\n\n#set enum(full: false, numbering: \"1.\")\n\n+ Curlew, of 14 feet.\n\n== Part II: Sailing <unnumbered>\n\n+ Heron, of 20 feet.\n\n= Schedule 2 <unnumbered>";
+        assert!(
+            imported.main.trim_end().ends_with(expected),
+            "{style} {}",
+            imported.main
+        );
+    }
+}
+
+#[test]
+fn lines_to_write_on_are_not_dots() {
+    let line = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+    for (words, expected) in [
+        ("Signed ..............", format!("Signed {line}")),
+        ("Signed: ______________ ", format!("Signed: {line}")),
+        ("………………", line.to_owned()),
+        ("And so on...", "And so on\\...".to_owned()),
+    ] {
+        assert_eq!(body(&p("Normal", &t(words))).0, expected);
+    }
+    let (text, _) = body(&p("Normal", &t("The ________ sat on the mat.")));
+    assert!(!text.contains("#box"), "{text}");
+}
+
+#[test]
+fn forms_have_room_to_write_in() {
+    let line = "#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+    let control = |kind: &str, words: &str| {
+        format!(
+            "<w:sdt><w:sdtPr><w:showingPlcHdr/>{kind}</w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>",
+            t(words)
+        )
+    };
+    let item = |words: &str| format!(r#"<w:listItem w:displayText="{words}" w:value="{words}"/>"#);
+    let hours = format!(
+        r#"<w:dropDownList><w:listItem w:displayText="Choose an item." w:value=""/>{}{}</w:dropDownList>"#,
+        item("Full time"),
+        item("Part time")
+    );
+    let begin = |data: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"><w:ffData>{data}</w:ffData></w:fldChar></w:r>"#
+        )
+    };
+    let field = |data: &str, code: &str, shown: &str| {
+        let sign = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+        [
+            begin(data),
+            format!("<w:r><w:instrText> {code} </w:instrText></w:r>"),
+            sign("separate"),
+            shown.to_owned(),
+            sign("end"),
+        ]
+        .concat()
+    };
+    let entries = r#"<w:listEntry w:val="Red"/><w:listEntry w:val="Blue"/>"#;
+    let signs = r#"<w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/>"#;
+    for (inside, expected) in [
+        (
+            t("Name: ") + &control("<w:text/>", "Click or tap here to enter text."),
+            format!("Name: {line}"),
+        ),
+        // Words that somebody chose say what goes there.
+        (
+            control("<w:text/>", "Name of the school"),
+            "Name of the school".into(),
+        ),
+        (
+            t("Hours: ") + &control(&hours, "Choose an item."),
+            "Hours: ☐~Full time ☐~Part time".into(),
+        ),
+        (
+            t("Name: ") + &field("<w:textInput/>", "FORMTEXT", &t("\u{2002}\u{2002}")),
+            format!("Name: {line}"),
+        ),
+        (
+            t("Name: ") + &field("<w:textInput/>", "FORMTEXT", &t("Ada")),
+            "Name: Ada".into(),
+        ),
+        (
+            field(
+                &format!("<w:ddList>{entries}</w:ddList>"),
+                "FORMDROPDOWN",
+                "",
+            ),
+            "☐~Red ☐~Blue".into(),
+        ),
+        (
+            field(
+                &format!(r#"<w:ddList><w:result w:val="1"/>{entries}</w:ddList>"#),
+                "FORMDROPDOWN",
+                "",
+            ),
+            "Blue".into(),
+        ),
+        (
+            t("Yes ") + &r(signs, "\u{f0a8}") + &t(" No ") + &r(signs, "o"),
+            "Yes ☐ No ☐".into(),
+        ),
+        (
+            t("By ____________ on ____________"),
+            format!("By {line} on {line}"),
+        ),
+    ] {
+        let (text, notes) = body(&p("Normal", &inside));
+        assert_eq!(text, expected);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    // A cell has room for an answer that no words hold open.
+    let empty = "<w:p/>".repeat(4);
+    let lines = r#"<w:tblPr><w:tblBorders><w:top w:val="single"/></w:tblBorders></w:tblPr>"#;
+    let (text, _) = body(&format!("<w:tbl>{lines}{}</w:tbl>", row(&[&empty])));
+    assert_eq!(text, "#box(width: 1fr, height: 2cm, stroke: 0.5pt)");
+    let high = r#"<w:tr><w:trPr><w:trHeight w:val="1701"/></w:trPr>"#;
+    let (text, _) = body(&format!(
+        "<w:tbl>{}{}{}</w:tbl>",
+        row(&["Name", ""]),
+        row(&["Address", &empty]),
+        row(&["Notes", ""]).replace("<w:tr>", high),
+    ));
+    let rows = "[Name], [],\n  [Address], [#v(2cm)],\n  [Notes], [#v(3cm)],";
+    assert!(text.contains(rows), "{text}");
 }
 
 #[test]

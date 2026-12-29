@@ -13,8 +13,8 @@ mod look;
 mod turn;
 mod widths;
 pub use cells::{Block as CellBlock, CellWords, CellsChange};
+pub(crate) use look::is_known;
 pub use look::{Lines, Room, Shades};
-pub(crate) use look::{SIGNING, is_known};
 
 use std::collections::HashMap;
 use std::ops::Range;

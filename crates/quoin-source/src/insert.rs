@@ -4,7 +4,7 @@
 // piece a person typed is quoted or escaped here, so what they write is
 // always words, never Typst.
 
-use crate::table::{Room, SIGNING};
+use crate::table::{Lines, Room};
 use crate::wide::UNCOUNTED;
 use crate::{DataItem, escape_markup, quote};
 
@@ -94,7 +94,7 @@ pub fn signing_markup(people: &[String], words: &[String]) -> Option<String> {
         format!("columns: ({columns}),"),
         "rows: 2.2em,".into(),
         "align: left + bottom,".into(),
-        format!("stroke: {SIGNING},"),
+        format!("stroke: {},", Lines::Signing.typst()?),
     ];
     let mut add = |names: &[String]| {
         let mut row = |cell: &dyn Fn(&str) -> String| {
@@ -210,11 +210,12 @@ mod tests {
     fn places_to_sign_are_next_to_each_other() {
         let all = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
         let words = all(&["Signed", "Date"]);
+        let signing = Lines::Signing.typst().unwrap();
         let one = signing_markup(&all(&["", " "]), &words).unwrap();
         assert_eq!(
             one,
             format!(
-                "#figure(\n  table(\n    columns: (auto, 1fr),\n    rows: 2.2em,\n    align: left + bottom,\n    stroke: {SIGNING},\n    [Signed], [],\n    [Date], [],\n  ),\n  numbering: none,\n)"
+                "#figure(\n  table(\n    columns: (auto, 1fr),\n    rows: 2.2em,\n    align: left + bottom,\n    stroke: {signing},\n    [Signed], [],\n    [Date], [],\n  ),\n  numbering: none,\n)"
             )
         );
         let three = signing_markup(&all(&["For A*B", "For C", "Witness"]), &words).unwrap();

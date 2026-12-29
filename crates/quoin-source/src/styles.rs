@@ -61,18 +61,24 @@ pub(crate) struct Styled {
     pub level: Option<u8>,
     /// Of one that says what a paragraph in a style is to be: that style.
     pub like: Option<String>,
+    /// It is a prompt that says what an item of a numbered list is to be.
+    pub item: bool,
 }
+
+/// What a prompt is for, when that is more than a paragraph: the level of a
+/// heading, a style, or an item of a numbered list.
+type For = (Option<u8>, Option<String>, bool);
 
 impl Styled {
     /// Nothing but its words are in the call.
     fn is_bare(&self) -> bool {
-        self.level.is_none() && self.like.is_none()
+        self.level.is_none() && self.like.is_none() && !self.item
     }
 }
 
-/// The `n` of `level: n` or the name of `style: name`, where that is all
-/// there is in the brackets.
-fn only_kind(inside: &[LinkedNode]) -> Option<(Option<u8>, Option<String>)> {
+/// The `n` of `level: n`, the name of `style: name`, or `item: true`, where
+/// that is all there is in the brackets.
+fn only_kind(inside: &[LinkedNode]) -> Option<For> {
     let [open, named, close] = inside else {
         return None;
     };
@@ -83,18 +89,19 @@ fn only_kind(inside: &[LinkedNode]) -> Option<(Option<u8>, Option<String>)> {
     match named.expr() {
         ast::Expr::Int(n) if named.name().as_str() == "level" => {
             let level = u8::try_from(n.get()).ok().filter(|n| (1..=6).contains(n))?;
-            Some((Some(level), None))
+            Some((Some(level), None, false))
         }
         ast::Expr::Ident(style) if named.name().as_str() == "style" => {
-            Some((None, Some(style.as_str().to_string())))
+            Some((None, Some(style.as_str().to_string()), false))
         }
+        ast::Expr::Bool(item) if named.name().as_str() == "item" => Some((None, None, item.get())),
         _ => None,
     }
 }
 
 /// Reads `node` as `name[body]`: an identifier and one content block, with
-/// no other arguments but the level of a heading, `name(level: 1)[body]`, or
-/// the style of a paragraph, `name(style: speech)[body]`.
+/// no other arguments but the level of a heading, `name(level: 1)[body]`, the
+/// style of a paragraph, `name(style: speech)[body]`, or `name(item: true)[body]`.
 pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if node.kind() != SyntaxKind::FuncCall {
         return None;
@@ -109,8 +116,8 @@ pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if content.kind() != SyntaxKind::ContentBlock {
         return None;
     }
-    let (level, like) = match parts.as_slice() {
-        [] => (None, None),
+    let (level, like, item) = match parts.as_slice() {
+        [] => (None, None, false),
         inside => only_kind(inside)?,
     };
     let markup = content
@@ -130,6 +137,7 @@ pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
         breaks: markup.children().any(|c| c.kind() == SyntaxKind::Parbreak),
         level,
         like,
+        item,
     })
 }
 

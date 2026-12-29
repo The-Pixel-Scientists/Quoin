@@ -8,10 +8,23 @@ use super::Word;
 use super::lines::{self, Placed};
 use super::sizes;
 use super::styles::twips;
-use crate::model::{Align, Block, Cell, Inline, Mark, Table, shares, without_mark};
+use crate::model::{Align, Block, Cell, Inline, Mark, Space, Table, shares, without_mark};
 use crate::notes::Kind;
 use crate::typst::is_row;
 use crate::xml::{attr, child, elements, is_on};
+
+/// How high an empty line is, and a row that has room for an answer rather
+/// than for one line of writing, in centimetres.
+const LINE: f64 = 0.5;
+const ANSWER: f64 = 1.6;
+
+/// How high the empty paragraph `p` is, which may say so itself.
+fn line_high(p: Node) -> f64 {
+    let spacing = child(p, "pPr").and_then(|p| child(p, "spacing"));
+    let exact = spacing.filter(|s| attr(*s, "lineRule") == Some("exact"));
+    let said = exact.and_then(|s| twips(s, "line"));
+    said.filter(|cm| *cm > 2.0 * LINE).unwrap_or(LINE)
+}
 
 impl Word<'_> {
     pub(super) fn table(&mut self, node: Node) -> Block {
@@ -69,6 +82,8 @@ impl Word<'_> {
             let mut at = number("gridBefore");
             let mut cells = Vec::new();
             let mut looks = Vec::new();
+            // How high the empty lines are in a cell with nothing else.
+            let mut empty = 0.0_f64;
             for blank in 0..at {
                 cells.push((blank, Cell::new(Vec::new()), false));
             }
@@ -94,6 +109,14 @@ impl Word<'_> {
                 let goes_on = merge.is_some_and(|m| attr(m, "val") != Some("restart"));
                 let mut cell = Cell::new(self.story(tc));
                 cell.columns = span;
+                if cell.blocks.is_empty() {
+                    let lines = elements(tc).filter(|n| n.tag_name().name() == "p");
+                    let high: Vec<f64> = lines.map(line_high).collect();
+                    // Two are what is left of a word that was there.
+                    if high.len() > 2 || high.iter().any(|cm| *cm > LINE) {
+                        empty = empty.max(high.iter().sum());
+                    }
+                }
                 // One side for the whole cell reads better than one for
                 // each paragraph in it.
                 let sides: Vec<Align> = cell
@@ -121,6 +144,18 @@ impl Word<'_> {
                 cells.push((at, cell, goes_on));
                 at += span;
             }
+            let high = settings
+                .and_then(|s| child(s, "trHeight"))
+                .and_then(|h| twips(h, "val"));
+            // Room for an answer, which no words hold open.
+            let room = high.filter(|cm| *cm >= ANSWER).unwrap_or(0.0).max(empty);
+            if room > 0.0
+                && let Some((_, cell, _)) =
+                    (cells.iter_mut()).find(|(_, cell, goes_on)| cell.blocks.is_empty() && !goes_on)
+            {
+                let room = (room * 10.0).round() / 10.0;
+                cell.blocks.push(Block::Space(Space::High(room)));
+            }
             rows.push(Row {
                 header: settings
                     .and_then(|s| child(s, "tblHeader"))
@@ -128,9 +163,7 @@ impl Word<'_> {
                 cells,
                 looks,
                 width: at,
-                high: settings
-                    .and_then(|s| child(s, "trHeight"))
-                    .and_then(|h| Some(twips(h, "val")? / 2.54 * 72.0)),
+                high: high.map(|cm| cm / 2.54 * 72.0),
             });
         }
         self.usual = usual;
