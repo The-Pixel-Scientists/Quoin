@@ -486,7 +486,8 @@
   let drawing(width) = {
     set text(size: 0.8em, fill: _quiet, hyphenate: false)
     set par(leading: 0.4em, spacing: 0.4em, justify: false, first-line-indent: 0pt, hanging-indent: 0pt)
-    context _draw(file, table, kind, x, y, names, height, colours, x-title, y-title, percent, digits, values, width)
+    // Room for the tails of the letters at its foot, which Typst leaves out.
+    block(inset: (bottom: 0.25em), context _draw(file, table, kind, x, y, names, height, colours, x-title, y-title, percent, digits, values, width))
   }
   // Typst has `target` only while web pages are switched on.
   let web = "target" in dictionary(std)

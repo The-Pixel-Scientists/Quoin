@@ -109,6 +109,23 @@ pub(super) fn is_name(node: Node) -> bool {
     (2..=4).contains(&words.len()) && words.iter().all(capital)
 }
 
+/// Whether the paragraph `node` ends a letter, such as "Yours sincerely,".
+pub(super) fn is_close(node: Node) -> bool {
+    const LAST: [&str; 8] = [
+        "yours",
+        "sincerely",
+        "faithfully",
+        "truly",
+        "regards",
+        "wishes",
+        "thanks",
+        "respectfully",
+    ];
+    let words = words_in(node).to_lowercase();
+    let mut each = words.split(|c: char| !c.is_alphabetic());
+    words.chars().count() <= 40 && !words.ends_with('.') && each.any(|w| LAST.contains(&w))
+}
+
 fn is_words(node: Node, most: usize) -> bool {
     is_words_with(node, most, &[])
 }

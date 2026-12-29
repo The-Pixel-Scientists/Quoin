@@ -8,7 +8,7 @@
 // folds in, the back and the front, and the second page has the three parts
 // inside, so that each is in its place once the sheet is folded.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, previewing, prompt, put, said, sheet, shows, slot
+#import "kit.typ": colour, dress, held, in-a-row, lay-out, pour, previewing, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -35,6 +35,21 @@
       pagebreak()
       part("flap")
       contact()
+    },
+    word: {
+      in-a-row(
+        (1, 1, 1),
+        gutter: (look.page.left + look.page.right) * 1mm,
+        page: true,
+        part("flap"),
+        (align: bottom, body: contact()),
+        (align: horizon, fill: colour(look, "tint"), body: {
+          title(put(slots, "title"))
+          for name in ("line", "picture") { part(name) }
+        }),
+      )
+      pagebreak()
+      put(slots, "body")
     },
     pages: context {
       // As much at each side of a fold as at the edge of the paper.

@@ -77,6 +77,7 @@ mod remarks;
 pub use lost::Fix;
 pub use references::{Beside, Contents, ContentsLine, Numbered, Printed};
 pub use remarks::{Remark, Said};
+mod rows;
 mod rules;
 mod sizes;
 mod smaller;
@@ -987,6 +988,7 @@ impl Compiler {
             let pages = docx_contents::pages(drawn);
             let mut look = look::Look::of(world, drawn);
             look.own = self.own_styles();
+            rows::settle_headings(document, &mut look);
             let used = |s: &&quoin_source::OwnStyle| own_styles::uses(document.root(), s);
             look.own.extend(looks.styles.iter().filter(used).cloned());
             let mut document = document.clone();
@@ -1639,26 +1641,26 @@ impl Libraries {
     /// Those for the copy that is for row `row` of a data file, or for a
     /// document of which there is one.
     fn new(row: Option<usize>) -> Self {
-        let pages = |preview| {
-            let library = Library::builder().with_inputs(inputs(preview, row));
+        let pages = |way: Option<&str>| {
+            let library = Library::builder().with_inputs(inputs(way, row));
             LazyHash::new(library.build())
         };
-        let mut spaces = Library::builder().with_inputs(inputs(false, row)).build();
+        let mut spaces = Library::builder().with_inputs(inputs(None, row)).build();
         spaces::measure(&mut spaces);
         Self {
-            preview: pages(true),
-            pages: pages(false),
+            preview: pages(Some("preview")),
+            pages: pages(None),
             spaces: LazyHash::new(spaces),
-            html: LazyHash::new(html_library(row)),
+            html: LazyHash::new(html_library(None, row)),
             word: LazyHash::new(docx::library(row)),
             latex: LazyHash::new(latex::library(row)),
         }
     }
 }
 
-fn html_library(row: Option<usize>) -> Library {
+fn html_library(way: Option<&str>, row: Option<usize>) -> Library {
     let mut library = Library::builder()
-        .with_inputs(inputs(false, row))
+        .with_inputs(inputs(way, row))
         .with_features([Feature::Html].into_iter().collect())
         .build();
     laid_out::keep_words(&mut library);
@@ -1672,14 +1674,15 @@ fn html_library(row: Option<usize>) -> Library {
     library
 }
 
-/// What `sys.inputs` holds in the page preview: `quoin: "preview"`. A
-/// template shows its empty slots when it finds this (issue #30). Exports
-/// do not set it, so an empty slot never reaches a finished document. In
-/// one copy of many, `row` is the row of the data file it is for.
-fn inputs(preview: bool, row: Option<usize>) -> Dict {
-    let preview = preview.then(|| ("quoin".into(), Value::Str("preview".into())));
+/// What `sys.inputs` holds. `quoin: "preview"` is for the page preview, where a
+/// template shows its empty slots (issue #30), and `quoin: "word"` for a Word
+/// document, where it says how its parts lie on the pages (issue #556). The
+/// other exports have neither. In one copy of many, `row` is the row of the
+/// data file it is for.
+fn inputs(way: Option<&str>, row: Option<usize>) -> Dict {
+    let way = way.map(|way| ("quoin".into(), Value::Str(way.into())));
     let row = row.map(|row| ("row".into(), Value::Str(row.to_string().into())));
-    preview.into_iter().chain(row).collect()
+    way.into_iter().chain(row).collect()
 }
 
 impl QuoinWorld {

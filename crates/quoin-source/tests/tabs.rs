@@ -59,3 +59,12 @@ fn the_rule_that_lines_them_up_goes_in_once() {
     assert_eq!(with_tabs(ready.clone()), ready);
     assert_eq!(with_tabs("One.\n".into()), "One.\n");
 }
+
+/// Issue #553.
+#[test]
+fn an_older_rule_gives_way_to_this_one() {
+    let ready = with_tabs("A\\u{9}b\n".into());
+    let was = ready.replace("let hang = it.hanging-indent.to-absolute(); ", "");
+    assert_ne!(was, ready);
+    assert_eq!(with_tabs(was), ready);
+}

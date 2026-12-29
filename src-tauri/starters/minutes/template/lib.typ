@@ -3,7 +3,7 @@
 // The Minutes template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, line-across, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -27,6 +27,15 @@
     flow: {
       title(put(slots, "title"))
       part("details")
+      section("present")
+      items
+      section("actions")
+      part("next")
+    },
+    word: {
+      title(put(slots, "title"))
+      part("details")
+      line-across(1.2pt + colour(look, "accent"))
       section("present")
       items
       section("actions")

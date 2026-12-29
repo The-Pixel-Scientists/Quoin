@@ -52,6 +52,13 @@ a new row. The numbers can also come from a file, and change when it does: see
   lost at the foot of a page, and **Let it go on over the pages** puts it right. It
   also says when words run off the paper.
 
+## Captions
+
+**Add a caption** in the table's tools gives it one, with a number that keeps up. It goes
+under the table. For all of them above, as most house styles have it, tick **Captions of
+tables above them** in **Settings**. Word and LaTeX files, web pages and e-books have them
+there too.
+
 ## Lines and colours
 
 - **Lines and shading** in the table's tools gives it all its lines, only those across,

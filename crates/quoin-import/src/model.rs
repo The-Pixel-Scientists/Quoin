@@ -56,6 +56,8 @@ pub struct Doc {
     pub heading_sides: BTreeMap<u8, Align>,
     /// Each main heading has a line under it.
     pub ruled: bool,
+    /// The captions of its tables are above them.
+    pub captions_above: bool,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     /// The sign of its bulleted lists, where it is none of the usual ones.
@@ -68,6 +70,8 @@ pub struct Doc {
     pub styles: Vec<Style>,
     /// Words are marked for the index.
     pub index: bool,
+    /// It has charts, which read their numbers from files.
+    pub charts: bool,
     /// References point at numbered items.
     pub items: bool,
     /// The numbered lists count under their headings from the first one on.
@@ -101,7 +105,7 @@ impl Doc {
             }
         }
         let starts = |b: &Block| match b {
-            Block::Heading { level: 1, .. } | Block::Outline(_) => true,
+            Block::Heading { level: 1, .. } | Block::Outline { .. } => true,
             Block::Bibliography { titled, .. } => *titled,
             _ => false,
         };
@@ -201,7 +205,7 @@ impl Doc {
             return;
         }
         for b in &mut self.blocks {
-            if let Block::Outline(depth) = b {
+            if let Block::Outline { depth, .. } = b {
                 *depth = Some(levels);
             }
         }
@@ -331,6 +335,16 @@ pub enum Space {
     Rest(f64),
 }
 
+impl Block {
+    /// The table of contents, as Typst writes it.
+    pub fn contents() -> Self {
+        Self::Outline {
+            depth: None,
+            title: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Paragraph(Vec<Inline>),
@@ -401,7 +415,11 @@ pub enum Block {
     /// The pages from here on lie on their side, or stand upright again.
     Turn(bool),
     /// The table of contents, to this level when there are headings below it.
-    Outline(Option<usize>),
+    Outline {
+        depth: Option<usize>,
+        /// Typst writes one in the document's language where there is none.
+        title: Option<String>,
+    },
     /// The list of figures, of tables or of another kind of thing.
     Captions {
         of: Captioned,
@@ -522,6 +540,8 @@ pub struct Picture {
     pub width: Option<Width>,
     /// Where across the page it is, on its own there and in no figure.
     pub side: Align,
+    /// The call that draws it, where that is a chart (issue #554).
+    pub chart: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1104,7 +1124,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::ColumnBreak
             | Block::NewPage(..)
             | Block::Turn(_)
-            | Block::Outline(_)
+            | Block::Outline { .. }
             | Block::Captions { .. }
             | Block::Appendix
             | Block::Index(_) => {}

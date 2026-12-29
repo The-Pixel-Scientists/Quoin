@@ -102,6 +102,7 @@ pub fn read(
         thanks: Vec::new(),
         made_title: false,
         centred_title: false,
+        captions_above: None,
         numbers_headings: true,
         chapters: false,
         contents: None,
@@ -254,6 +255,8 @@ struct Reader<'a> {
     made_title: bool,
     /// Whether a heading with the title's words says it is in the middle.
     centred_title: bool,
+    /// Whether the captions of tables are above them, where all are.
+    captions_above: Option<bool>,
     /// `secnumdepth` leaves room for at least the first kind of section.
     numbers_headings: bool,
     chapters: bool,
@@ -945,10 +948,10 @@ impl Reader<'_> {
                 self.end_paragraph();
                 self.made_title = true;
             }
-            "tableofcontents" => self.block(Block::Outline(None)),
+            "tableofcontents" => self.block(Block::contents()),
             // The list alone, with nothing over it.
             "@starttoc" => match self.input.group().trim() {
-                "toc" => self.block(Block::Outline(None)),
+                "toc" => self.block(Block::contents()),
                 "lof" => self.list_captions("figure", None),
                 "lot" => self.list_captions("table", None),
                 _ => {}
@@ -2932,6 +2935,15 @@ impl Reader<'_> {
         } else {
             blocks.remove(at)
         };
+        if let Block::Table(_) = content
+            && caption.is_some()
+        {
+            // Where most house styles have it, and LaTeX leaves it.
+            let above = inside.find("\\caption").zip(inside.find("\\begin{t"));
+            let above = above.is_some_and(|(caption, table)| caption < table);
+            let all = self.captions_above.get_or_insert(above);
+            *all &= above;
+        }
         let figure = Block::Figure {
             content: Box::new(content),
             caption,
@@ -2993,6 +3005,7 @@ impl Reader<'_> {
                 alt,
                 width,
                 side: Align::Auto,
+                chart: None,
             }),
             None => Inline::Text(format!("[{name}]")),
         };
@@ -3127,6 +3140,7 @@ impl Reader<'_> {
     fn finish(mut self) -> Doc {
         self.doc.page.running = self.running();
         let mut doc = std::mem::take(&mut self.doc);
+        doc.captions_above = self.captions_above == Some(true);
         doc.blocks = std::mem::take(&mut self.out);
         for file in std::mem::take(&mut self.files.missing) {
             self.notes.add(Kind::FileMissing, file);

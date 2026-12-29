@@ -7,6 +7,7 @@ use base64::engine::general_purpose::STANDARD;
 use roxmltree::Node;
 
 use super::blocks::is_hex;
+use super::charts;
 use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
@@ -664,6 +665,9 @@ impl Word<'_> {
             self.picture(&ids, alt.clone(), width, side, line);
         }
         let found = !pictures.is_empty() || !boxes.is_empty();
+        if !found && self.is_made_here(node, &alt, line) {
+            return;
+        }
         if let Some(high) = to_draw_in(node).filter(|_| pictures.is_empty()) {
             line.push(Inline::Call(quoin_source::empty_box(high)));
             return;
@@ -679,6 +683,50 @@ impl Word<'_> {
         if !alt.is_empty() {
             line.push(Inline::Text(alt));
         }
+    }
+
+    /// A chart, which Quoin draws from the numbers it has with it, or
+    /// SmartArt, which is a list of words (issue #554).
+    fn is_made_here(&mut self, node: Node, alt: &str, line: &mut Line) -> bool {
+        let find = |name: &str| node.descendants().find(|n| n.tag_name().name() == name);
+        let id = |name: &str, at: &str| find(name).and_then(|n| attr(n, at)).map(str::to_string);
+        let mut part = |id: String| {
+            let target = self.relations.get(&id).filter(|r| !r.external)?;
+            let target = target.target.clone();
+            Some((self.package.part(&target)?, target))
+        };
+        let mut put = |block: Block| line.breaks.push((line.done.len(), block));
+        if let Some((words, name)) = id("chart", "id").and_then(&mut part)
+            && let Some(chart) = charts::Chart::read(&words)
+        {
+            if let Some(title) = &chart.title {
+                let title = Inline::Marked(Mark::Strong, vec![Inline::Text(title.clone())]);
+                let title = vec![Block::Paragraph(vec![title])];
+                put(Block::Aligned(Align::Centre, title));
+            }
+            let alt = match alt.is_empty() {
+                true => chart.alt.clone(),
+                false => alt.to_string(),
+            };
+            let path = self.pictures.add_numbers(&name, chart.csv.clone());
+            put(Block::Picture(Picture {
+                alt,
+                width: None,
+                side: Align::Auto,
+                chart: Some(chart.call(path.clone())),
+                path,
+            }));
+            self.notes.add(Kind::Charts, "");
+            return true;
+        }
+        if let Some((words, _)) = id("relIds", "dm").and_then(&mut part)
+            && let Some(list) = charts::smart_art(&words)
+        {
+            put(list);
+            self.notes.add(Kind::SmartArt, "");
+            return true;
+        }
+        false
     }
 
     fn text_box(&mut self, node: Node) {
@@ -755,6 +803,7 @@ impl Word<'_> {
                         alt,
                         width: width.map(Width::Cm),
                         side,
+                        chart: None,
                     }));
                     return;
                 }

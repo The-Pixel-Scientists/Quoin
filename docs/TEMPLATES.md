@@ -214,7 +214,17 @@ document apart with `pour`, then lays each slot out with `put`:
 | `sheet(look)` | Paper and margins, for `set page(..)` |
 | `colour(look, name)` | A colour from `look.toml` |
 | `spans(look, 2, 1)`, `gutter(look)` | Column widths on the grid, here two thirds and one third |
-| `lay-out(pages:, flow:)` | `pages` for paper, `flow` for a web page, Word and LaTeX |
+| `lay-out(pages:, flow:, word:)` | `pages` for paper, `flow` for a web page and LaTeX, and `word` for a Word document, which gets `flow` where there is no `word` |
+
+Word lays its pages out itself, so `word` says only what goes where on them. It
+can have `pagebreak()`, `v(..)` with a height, `align(center, ..)` and these:
+
+| From `kit.typ` | What Word gets |
+| --- | --- |
+| `in-a-row((7, 5), a, b)` | The parts next to each other, here with 7 and 5 twelfths of the width. `gutter:` is the room between them, and `page: true` makes them as high as the page. A part can be a dictionary: `(body: .., fill: .., top: 0.6pt + black, frame: .., align: bottom)` |
+| `line-across(1pt + red)` | A line across the text |
+| `line-under.with(1pt + red)` | A line under headings: `show heading.where(level: 1): line-under.with(..)` |
+| `new-pages("i", from: 1)` | A new page, from where the pages count from the start again with such numbers. Those before the first one have no numbers where the document's first page has none |
 
 Put each slot on the page once, in the flow. Content in a page's header,
 footer, foreground or background is decoration to a screen reader, so slots

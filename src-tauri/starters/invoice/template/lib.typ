@@ -3,7 +3,7 @@
 // The Invoice template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, in-a-row, lay-out, line-across, pour, prompt, put, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -18,6 +18,14 @@
     flow: {
       title(put(slots, "title"))
       for name in ("sender", "recipient", "details") { part(name) }
+      put(slots, "body")
+      part("payment")
+    },
+    word: {
+      in-a-row((7, 5), title(put(slots, "title")), part("sender"))
+      line-across(1.2pt + colour(look, "accent"))
+      in-a-row((7, 5), part("recipient"), part("details"))
+      v(1.2em)
       put(slots, "body")
       part("payment")
     },

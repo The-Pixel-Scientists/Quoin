@@ -3,7 +3,7 @@
 // The Newsletter template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, said, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, lay-out, line-across, pour, prompt, put, said, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -23,6 +23,16 @@
     flow: {
       title(put(slots, "title"))
       for name in ("issue", "picture", "lead") { part(name) }
+      put(slots, "body")
+      section("dates")
+      section("contact")
+    },
+    word: {
+      title(put(slots, "title"))
+      line-across(3pt + colour(look, "accent"))
+      part("issue")
+      line-across(0.6pt + colour(look, "rule"))
+      for name in ("picture", "lead") { part(name) }
       put(slots, "body")
       section("dates")
       section("contact")

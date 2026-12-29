@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::columns::Columns;
 use super::indents::Place;
 use super::lines::shade;
-use super::next_line::{goes_on, is_line, is_name};
+use super::next_line::{goes_on, is_close, is_line, is_name};
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
 use super::{MAX_DEPTH, Target, Word, equations, forms, sizes, words_in};
@@ -272,9 +272,21 @@ impl Word<'_> {
 
     /// Typst makes the table of contents, once.
     pub(super) fn contents(&mut self, out: &mut Vec<Piece>) {
-        if !std::mem::replace(&mut self.outline, true) {
-            out.push(Piece::Block(Block::Outline(None)));
+        if std::mem::replace(&mut self.outline, true) {
+            return;
         }
+        // Typst writes the heading over it too (issue #554).
+        let over = match out.last() {
+            Some(Piece::Block(Block::Heading { body, .. } | Block::Paragraph(body))) => plain(body),
+            _ => String::new(),
+        };
+        let said = over.trim().trim_end_matches(':').to_lowercase();
+        let title = quoin_source::CONTENTS.contains(&said.as_str());
+        let title = title.then(|| out.pop()).map(|_| over.trim().to_string());
+        out.push(Piece::Block(Block::Outline {
+            depth: None,
+            title: title.filter(|_| !(self.english && said == "contents")),
+        }));
     }
 
     /// The field of the contents list that the words here are in.
@@ -429,7 +441,7 @@ impl Word<'_> {
             let at = at.saturating_sub(gone).min(line.done.len());
             let (before, after) = line.done.split_at(at);
             if is_empty(after) || !is_empty(before) && !matches!(role, Role::Body | Role::Own(_)) {
-                later.push(Piece::Block(next));
+                later.push(broken_off(next));
                 continue;
             }
             if !is_empty(before) {
@@ -441,7 +453,7 @@ impl Word<'_> {
                 gone += at;
                 self.place(before, role.clone(), style.as_deref(), settings, out);
             }
-            out.push(Piece::Block(next));
+            out.push(broken_off(next));
         }
         let (over, under) = self.ruled(node, &line, &role, style.as_deref());
         if over {
@@ -779,8 +791,7 @@ impl Word<'_> {
             let look = Look::read(None, settings);
             let look = look.over(style.map(|s| self.styles.look(s)).unwrap_or_default());
             let indent = look.indent;
-            // In a cell, it is the cell that has a side.
-            let side = look.align.filter(|_| self.depth <= 3);
+            let side = look.align;
             for r in &mut runs {
                 if let (Inline::Picture(p), Some(side)) = (r, side)
                     && p.side == Align::Auto
@@ -900,7 +911,18 @@ impl Word<'_> {
             Some(Piece::Columns(_, as_it_is)) => Some(as_it_is.as_ref()),
             last => last,
         };
-        let after_item = matches!(last, Some(Piece::Item { .. } | Piece::More(_)));
+        let after_item = match last {
+            Some(Piece::Item { .. } | Piece::More(_)) => true,
+            // A picture in an item, with words under it.
+            Some(Piece::Pictures { set_in: true, .. }) => {
+                let rest = out
+                    .iter()
+                    .rev()
+                    .find(|p| !matches!(p, Piece::Pictures { .. }));
+                matches!(rest, Some(Piece::Item { .. } | Piece::More(_)))
+            }
+            _ => false,
+        };
         let more = after_item && indent > SET_IN && !styled;
         // A cell or a note is deeper.
         if self.depth <= 3
@@ -1147,6 +1169,10 @@ impl Word<'_> {
                     } else {
                         None
                     };
+                    if let Some(Block::Table(_)) = content {
+                        let all = self.captions_above.get_or_insert(above);
+                        *all &= above;
+                    }
                     match content {
                         Some(content) => {
                             let words = plain(&rest);
@@ -1273,6 +1299,18 @@ pub(super) fn pictures(mut runs: Vec<Inline>) -> Block {
                 .collect();
             Block::Paragraph(spaced)
         }
+    }
+}
+
+/// What stands between two parts of a paragraph.
+fn broken_off(block: Block) -> Piece {
+    match block {
+        Block::Picture(chart) => Piece::Pictures {
+            runs: vec![Inline::Picture(chart)],
+            bookmarks: Vec::new(),
+            set_in: false,
+        },
+        other => Piece::Block(other),
     }
 }
 
@@ -1638,7 +1676,8 @@ fn space_of(node: Node) -> Option<Space> {
     let mut upper = node.prev_siblings().filter(Node::is_element);
     let upper = upper.find(|n| !empty(n));
     let short = |n: Option<Node>| n.is_some_and(|n| is_line(n) || is_name(n));
-    let signed = lines > 2 && short(upper) && short(next);
+    let signed = lines > 2 && short(upper) && short(next)
+        || lines == 2 && next.is_some() && upper.is_some_and(is_close);
     (signed && lines <= MANY || (SOME..=MANY).contains(&lines)).then_some(Space::Lines(lines))
 }
 

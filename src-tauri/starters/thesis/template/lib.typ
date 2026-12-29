@@ -3,7 +3,7 @@
 // The Thesis template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, new-pages, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -43,6 +43,26 @@
       section("abstract")
       section("acknowledgements")
       contents
+      chapters
+    },
+    word: {
+      v(6cm)
+      align(center, {
+        title(put(slots, "title"))
+        v(1.5em)
+        part("author")
+        v(5cm)
+        part("degree")
+        part("date")
+      })
+      // The pages before the first chapter count in small roman numerals.
+      new-pages(if look.page.numbers { "i" } else { "" })
+      section("abstract")
+      if shows(slots, "acknowledgements") { pagebreak() }
+      section("acknowledgements")
+      pagebreak()
+      contents
+      new-pages(if look.page.numbers { "1" } else { "" })
       chapters
     },
     pages: {

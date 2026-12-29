@@ -104,7 +104,13 @@ pub(crate) fn of(
             Words::Text(text) => text.chars().any(char::is_alphanumeric),
             _ => false,
         };
-        !sheet.drawings.is_empty() || runs.flat_map(|r| &r.words).any(letters)
+        // One in the middle of the foot is where Word has it anyway.
+        let up = |l: &Line| {
+            l.runs()
+                .any(|r| r.words.iter().any(|w| matches!(w, Words::Page(_))))
+        };
+        let moved = template && sheet.edges[0].iter().any(up);
+        !sheet.drawings.is_empty() || moved || runs.flat_map(|r| &r.words).any(letters)
     };
     let pages = drawn.pages();
     // Where the first few have none, no more will.

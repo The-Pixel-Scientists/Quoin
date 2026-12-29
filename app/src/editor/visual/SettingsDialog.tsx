@@ -213,6 +213,8 @@ interface Form {
   headingFill: string;
   /** `true` where each main heading has a line under it. */
   ruled: string;
+  /** The captions of tables are above them. */
+  captionsAbove: string;
   bullet: string;
   leading: string;
   indent: string;
@@ -245,7 +247,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', beside: r.beside ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', headingFill: s.headingFill ?? '', ruled: s.ruled ? 'true' : '', captionsAbove: s.captionsAbove ? 'true' : '', bullet: s.bullet ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), hyphenate: s.hyphenate ?? '', fill: s.fill ?? '', chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', behind: r.behind?.path ?? '', behindFirst: r.behind?.first ? 'true' : '', bareFirst: r.bareFirst ? 'true' : '', beside: r.beside ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -265,7 +267,7 @@ const anyRuns = (f: Form, own: ByHand) => {
 /** The edits that turn `was` into `now`, one argument each. */
 export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string, /** What the document has in Typst of its own. */ own: ByHand = {}): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'par' | 'par.line' | 'chapters', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'table' | 'par' | 'par.line' | 'chapters', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
@@ -279,6 +281,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   if (was.bullet !== now.bullet) set('list', 'marker', now.bullet || null);
   if (was.headingFill !== now.headingFill) set('heading text', 'fill', now.headingFill || null);
   if (was.ruled !== now.ruled) set('heading', 'line under', now.ruled || null);
+  if (was.captionsAbove !== now.captionsAbove) set('table', 'captions above', now.captionsAbove || null);
   if (was.leading !== now.leading) set('par', 'leading', now.leading || null);
   if (was.indent !== now.indent) set('par', 'first-line-indent', now.indent || null);
   if (was.leading !== now.leading || was.indent !== now.indent) {
@@ -635,6 +638,7 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             {!templated && (
               <div className="flex flex-col self-end">
                 <Tick label="Line under each main heading" on={form.ruled !== ''} onChange={(on) => put('ruled')(on ? 'true' : '')} />
+                <Tick label="Captions of tables above them" on={form.captionsAbove !== ''} onChange={(on) => put('captionsAbove')(on ? 'true' : '')} />
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
                 <Tick label="Break long words at the ends of lines" on={breaksWords(form)} onChange={(on) => put('hyphenate')(on === (form.justify !== '') ? '' : String(on))} />
                 {counted}

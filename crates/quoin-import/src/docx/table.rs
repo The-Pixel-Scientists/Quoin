@@ -133,6 +133,7 @@ impl Word<'_> {
                     .iter()
                     .map(|b| match b {
                         Block::Aligned(side, _) => *side,
+                        Block::Picture(p) => p.side,
                         _ => Align::Auto,
                     })
                     .collect();
@@ -146,6 +147,10 @@ impl Word<'_> {
                         .into_iter()
                         .flat_map(|b| match b {
                             Block::Aligned(_, inner) => inner,
+                            Block::Picture(mut p) => {
+                                p.side = Align::Auto;
+                                vec![Block::Picture(p)]
+                            }
                             other => vec![other],
                         })
                         .collect();

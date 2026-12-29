@@ -51,6 +51,7 @@ use crate::numbers::Form;
 use crate::own_styles;
 use crate::page_refs;
 use crate::remarks::{self, Remark, Remarks};
+use crate::rows;
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
@@ -100,6 +101,7 @@ pub(crate) fn docx(
     }
     let mut w = Writer {
         world,
+        bare: found.counts_on && paper.starts_bare,
         drawn: drawn.unwrap_or_default(),
         letters: letterhead.map(Letterhead::fonts).unwrap_or_default(),
         running,
@@ -195,6 +197,8 @@ struct Found<'a> {
     headings: Vec<(usize, Option<&'a str>)>,
     /// The pages count from the start again somewhere.
     counts: bool,
+    /// The same, where a template says it.
+    counts_on: bool,
 }
 
 impl<'a> Found<'a> {
@@ -205,6 +209,7 @@ impl<'a> Found<'a> {
             };
             self.ids.extend(attr(e, "id"));
             self.counts |= turns::count(e).is_some();
+            self.counts_on |= turns::count(e).is_some_and(|c| c.within);
             let mut place = place;
             match (attr(e, "role"), place) {
                 (Some("doc-endnotes"), _) => place = Place::Notes,
@@ -360,7 +365,7 @@ pub(crate) struct RunStyle {
 /// Typst's library for a Word document, which has pages where a web page
 /// has none.
 pub(crate) fn library(row: Option<usize>) -> Library {
-    let mut library = crate::html_library(row);
+    let mut library = crate::html_library(Some("word"), row);
     turns::keep(&mut library);
     docx_cites::keep(&mut library);
     library
@@ -429,6 +434,8 @@ pub(crate) struct Writer<'a> {
     /// The headers and footers that a template draws, which take the place
     /// of `edges`.
     drawn: Vec<Drawn>,
+    /// Whether the pages have no numbers yet.
+    bare: bool,
     /// The fonts in them.
     letters: Vec<String>,
     running: &'a Running,
@@ -843,7 +850,7 @@ impl Writer<'_> {
     /// The settings of the section that the writing is in.
     fn section(&self) -> String {
         let mut out = String::from("<w:sectPr>");
-        for edge in &self.drawn {
+        for edge in self.drawn.iter().filter(|_| !self.bare) {
             // The first page is in the first section.
             if edge.pages == "first" && self.section > 0 {
                 continue;
@@ -861,7 +868,7 @@ impl Writer<'_> {
             "2"
         };
         for (inside, name) in self.edges.iter().zip(["header", "footer"]) {
-            if inside.is_some() && self.drawn.is_empty() {
+            if inside.is_some() && self.drawn.is_empty() && !self.bare {
                 let _ = write!(
                     out,
                     "<w:{name}Reference w:type=\"default\" r:id=\"r{name}{other}\"/>"
@@ -946,6 +953,7 @@ impl Writer<'_> {
         self.runs_on = false;
         self.new_page = false;
         self.starts = (count.next, Some(count.from));
+        self.bare = false;
         if let Some(look) = count.look {
             if !count.within {
                 self.figures[1] = Some(look.clone());
@@ -1467,6 +1475,25 @@ impl Writer<'_> {
                 if !self.index(el) {
                     self.children(el);
                 }
+            }
+            "div" if let Some(row) = rows::of(el) => {
+                self.finish_paragraph();
+                let across = self.room.is_none() && !self.across && self.look.columns > 1;
+                if across {
+                    self.go_across(true);
+                }
+                self.row(&row);
+                if across {
+                    self.go_across(false);
+                }
+            }
+            "hr" if let Some(line) = rows::line(el) => {
+                self.finish_paragraph();
+                let line = line.border("bottom", 1);
+                let _ = write!(
+                    self.body,
+                    "<w:p><w:pPr><w:pBdr>{line}</w:pBdr><w:spacing w:before=\"0\" w:line=\"120\" w:lineRule=\"exact\"/></w:pPr></w:p>"
+                );
             }
             "hr" => {
                 self.start_paragraph(Some("Rule"));
@@ -2211,6 +2238,107 @@ impl Writer<'_> {
         self.lists = lists;
         self.room = outside;
         self.body.push_str("</w:tbl><w:p/>");
+    }
+
+    /// Parts of a template that stand next to each other (issue #556): a
+    /// table with no lines but their own.
+    fn row(&mut self, row: &rows::Row) {
+        let gutter = (row.gutter * 20.0) as usize * (row.cells.len() - 1);
+        let room = self.text_width().saturating_sub(gutter) as f64;
+        let gutter = (row.gutter * 20.0) as usize;
+        let page = match std::mem::take(&mut self.new_page) {
+            true => {
+                "<w:p><w:pPr><w:pageBreakBefore/><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p>"
+            }
+            false => "",
+        };
+        self.body.push_str(page);
+        self.body.push_str(
+            "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"0\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>",
+        );
+        for (n, cell) in row.cells.iter().enumerate() {
+            if n > 0 && gutter > 0 {
+                let _ = write!(self.body, "<w:gridCol w:w=\"{gutter}\"/>");
+            }
+            let _ = write!(self.body, "<w:gridCol w:w=\"{:.0}\"/>", room * cell.share);
+        }
+        self.body
+            .push_str("</w:tblGrid><w:tr><w:trPr><w:cantSplit/>");
+        if row.whole_page {
+            // Less a little for the line that Word needs under a table.
+            let high = self.paper.text_height(self.sideways[0]).saturating_sub(120);
+            let _ = write!(
+                self.body,
+                "<w:trHeight w:val=\"{high}\" w:hRule=\"atLeast\"/>"
+            );
+        }
+        self.body.push_str("</w:trPr>");
+        let outside = self.room;
+        let lists = std::mem::take(&mut self.lists);
+        for (n, cell) in row.cells.iter().enumerate() {
+            if n > 0 && gutter > 0 {
+                let _ = write!(
+                    self.body,
+                    "<w:tc><w:tcPr><w:tcW w:w=\"{gutter}\" w:type=\"dxa\"/></w:tcPr><w:p/></w:tc>"
+                );
+            }
+            self.row_cell(cell, (room * cell.share) as usize);
+        }
+        self.lists = lists;
+        self.room = outside;
+        self.body.push_str("</w:tr></w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p>");
+    }
+
+    fn row_cell(&mut self, cell: &rows::Cell, width: usize) {
+        let _ = write!(
+            self.body,
+            "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/>"
+        );
+        let line = |stroke: &Option<rows::Stroke>, side| match stroke {
+            Some(stroke) => stroke.border(side, 0),
+            None => String::new(),
+        };
+        let top = line(&cell.top.as_ref().or(cell.frame.as_ref()).cloned(), "top");
+        let rest = ["left", "bottom", "right"].map(|side| line(&cell.frame, side));
+        let lines = top + &rest.concat();
+        if !lines.is_empty() {
+            let _ = write!(self.body, "<w:tcBorders>{lines}</w:tcBorders>");
+        }
+        if let Some(fill) = &cell.fill {
+            let _ = write!(
+                self.body,
+                "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>"
+            );
+        }
+        let [side, top, bottom] = PANEL_EDGES;
+        let side = if cell.is_panel() { side } else { 0 };
+        if side > 0 {
+            let _ = write!(
+                self.body,
+                "<w:tcMar><w:top w:w=\"{top}\" w:type=\"dxa\"/><w:left w:w=\"{side}\" w:type=\"dxa\"/><w:bottom w:w=\"{bottom}\" w:type=\"dxa\"/><w:right w:w=\"{side}\" w:type=\"dxa\"/></w:tcMar>"
+            );
+        } else if cell.top.is_some() {
+            let _ = write!(
+                self.body,
+                "<w:tcMar><w:top w:w=\"{}\" w:type=\"dxa\"/></w:tcMar>",
+                bottom
+            );
+        }
+        if let Some(down) = cell.down {
+            let _ = write!(self.body, "<w:vAlign w:val=\"{down}\"/>");
+        }
+        self.body.push_str("</w:tcPr>");
+        self.room = Some(width.saturating_sub(2 * side));
+        let start = self.body.len();
+        self.on_top = true;
+        self.children(cell.inside);
+        self.finish_paragraph();
+        self.on_top = false;
+        // A cell must end with a paragraph.
+        if self.body.len() == start || self.body.ends_with("</w:tbl>") {
+            self.body.push_str("<w:p/>");
+        }
+        self.body.push_str("</w:tc>");
     }
 
     /// What a template stands on a panel of `colour`: a table of one row,

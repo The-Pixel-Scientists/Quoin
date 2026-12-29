@@ -59,7 +59,10 @@ pub(super) fn instead(t: Node, in_cell: bool) -> Option<String> {
 /// What the paragraph `p` of a cover is, where all of it is the title of the
 /// file or what goes under it.
 pub(super) fn on_cover(p: Node) -> Option<Role> {
-    let control = all(p, "sdt").next()?;
+    // The paragraph is in the control, or the other way round.
+    let around = p.parent_element()?.parent_element();
+    let around = around.filter(|n| n.tag_name().name() == "sdt");
+    let control = all(p, "sdt").next().or(around)?;
     let words = |n: Node| all(n, "t").filter_map(|t| t.text()).collect::<String>();
     if words(control).trim().is_empty() || words(control).trim() != words(p).trim() {
         return None;

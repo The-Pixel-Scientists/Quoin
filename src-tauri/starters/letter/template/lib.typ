@@ -3,7 +3,7 @@
 // The Letter template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, in-a-row, lay-out, pour, prompt, put, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -22,6 +22,16 @@
       for name in ("sender", "recipient", "date") { part(name) }
       subject
       put(slots, "body")
+      part("sign-off")
+    },
+    word: {
+      in-a-row((7, 5), [], part("sender"))
+      v(1.5em)
+      part("recipient")
+      part("date")
+      subject
+      put(slots, "body")
+      v(1em)
       part("sign-off")
     },
     pages: {

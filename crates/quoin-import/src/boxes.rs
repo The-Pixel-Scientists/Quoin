@@ -249,7 +249,7 @@ fn one(style: String, mut inside: Vec<Block>, place: Place) -> Vec<Block> {
                 | Block::NewPage(..)
                 | Block::Turn(_)
                 | Block::Appendix
-                | Block::Outline(_)
+                | Block::Outline { .. }
                 | Block::Captions { .. }
                 | Block::Index(_)
                 | Block::Bibliography { .. }

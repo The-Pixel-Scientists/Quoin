@@ -3,7 +3,7 @@
 // The Briefing template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, said, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, in-a-row, lay-out, line-across, pour, prompt, put, said, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -26,6 +26,25 @@
       section("ask")
       put(slots, "body")
       part("contact")
+    },
+    word: {
+      title(put(slots, "title"))
+      part("details")
+      let points = if shows(slots, "points") { (fill: colour(look, "tint"), body: section("points")) }
+      let ask = if shows(slots, "ask") {
+        (top: 3pt + colour(look, "accent"), frame: 0.6pt + colour(look, "rule"), body: section("ask"))
+      }
+      if points != none and ask != none {
+        in-a-row((7, 5), gutter: gutter(look), points, ask)
+      } else {
+        section("points")
+        section("ask")
+      }
+      put(slots, "body")
+      if shows(slots, "contact") {
+        line-across(0.6pt + colour(look, "rule"))
+        part("contact")
+      }
     },
     pages: {
       set page(..sheet(look), columns: look.page.columns, numbering: if look.page.numbers { "1" })

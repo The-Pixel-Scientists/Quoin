@@ -10,10 +10,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, Document, EVEN_COLUMNS,
-    HEADING_LINES, INDEX_FILE, ITEMS, LIGHT_WORDS, LONG_TABLES, NextPage, STYLES_FILE, TAB,
-    TITLE_ACROSS, TOGETHER, TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks,
-    unnumbered_rule, with_tabs, with_ticks,
+    APPENDIX, CAPTIONS_ABOVE, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, DATA_FILE,
+    DATA_FUNCTIONS, Document, EVEN_COLUMNS, HEADING_LINES, INDEX_FILE, ITEMS, LIGHT_WORDS,
+    LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER, TOGETHER_FITS, UNNUMBERED,
+    code_lines, code_words, round_blocks, unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -163,6 +163,9 @@ pub fn write(doc: &Doc) -> String {
     if doc.ruled {
         out.push_str(HEADING_LINES);
     }
+    if doc.captions_above {
+        out.push_str(CAPTIONS_ABOVE);
+    }
     if doc.centred_title {
         out.push_str("#show title: set align(center)\n");
     }
@@ -183,6 +186,10 @@ pub fn write(doc: &Doc) -> String {
     }
     if doc.index {
         let _ = writeln!(out, "\n#import \"/{INDEX_FILE}\": index-mark, index-list");
+    }
+    if doc.charts {
+        let functions = DATA_FUNCTIONS.join(", ");
+        let _ = writeln!(out, "\n#import \"/{DATA_FILE}\": {functions}");
     }
 
     if let Some(title) = &doc.title {
@@ -550,6 +557,15 @@ fn block(b: &Block) -> String {
         },
         Block::Code { language, text } => code_lines(text, language.as_deref()),
         Block::Table(t) => table(t),
+        // Only a figure can say what a chart shows.
+        Block::Picture(Picture {
+            chart: Some(call),
+            alt,
+            ..
+        }) => format!(
+            "#figure(\n  {call},\n  numbering: none,\n  alt: {},\n)",
+            string(alt)
+        ),
         Block::Picture(picture) => match picture.side {
             Align::Centre => format!("#align(center, {})", image(picture)),
             Align::Right => format!("#align(right, {})", image(picture)),
@@ -566,6 +582,10 @@ fn block(b: &Block) -> String {
             let written = match &**inside {
                 Block::Picture(picture) => format!("#{}", image(picture)),
                 other => block(other),
+            };
+            let shown = match &**inside {
+                Block::Picture(picture) => picture.chart.as_ref().map(|_| picture.alt.as_str()),
+                _ => None,
             };
             // Inside a call the `#` in front of another call goes.
             let inside = match (&**inside, written.strip_prefix('#')) {
@@ -589,6 +609,9 @@ fn block(b: &Block) -> String {
             if let Some(caption) = caption {
                 let caption = content(caption);
                 let _ = writeln!(out, "  caption: [{caption}],");
+            }
+            if let Some(alt) = shown {
+                let _ = writeln!(out, "  alt: {},", string(alt));
             }
             if let Some(name) = named {
                 let _ = writeln!(out, "  kind: {},", kind(name));
@@ -649,8 +672,14 @@ fn block(b: &Block) -> String {
             })
         }
         Block::Turn(side) => format!("#set page(flipped: {side})"),
-        Block::Outline(None) => "#outline()".into(),
-        Block::Outline(Some(depth)) => format!("#outline(depth: {depth})"),
+        Block::Outline { depth, title } => {
+            let title = title
+                .as_ref()
+                .map(|t| format!("title: [{}]", content(&[Inline::Text(t.clone())])));
+            let depth = depth.map(|d| format!("depth: {d}"));
+            let said: Vec<String> = title.into_iter().chain(depth).collect();
+            format!("#outline({})", said.join(", "))
+        }
         Block::Captions { of, title } => {
             let kind = match of {
                 Captioned::Pictures => "image".into(),
@@ -702,6 +731,9 @@ fn high(space: &Space) -> String {
 }
 
 fn image(p: &Picture) -> String {
+    if let Some(chart) = &p.chart {
+        return chart.clone();
+    }
     let mut out = format!("image({}", string(&p.path));
     let alt = p.alt.split_whitespace().collect::<Vec<_>>().join(" ");
     if !alt.is_empty() {

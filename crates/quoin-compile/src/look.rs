@@ -27,6 +27,8 @@ pub(crate) struct Look {
     heading_fill: Option<String>,
     /// Whether each main heading has a line under it (#507).
     pub(crate) ruled: bool,
+    /// How a template has that line, as Word says it.
+    pub(crate) ruled_as: Option<String>,
     /// The sign of every bulleted list.
     bullet: Option<char>,
     /// In points.
@@ -241,6 +243,7 @@ impl Look {
             heading_font: name(s.heading_font),
             heading_fill: s.heading_fill.as_deref().and_then(digits),
             ruled: s.ruled,
+            ruled_as: None,
             bullet: s.bullet.as_deref().and_then(bullet),
             size: number(size, "pt"),
             line: s_leading.map(|l| l + LETTERS),
@@ -309,7 +312,9 @@ impl Look {
             let mut line = self.worn(line);
             let main = ["Heading1", "TOCHeading"].map(|s| format!("w:styleId=\"{s}\""));
             if self.ruled && main.iter().any(|s| line.contains(s)) {
-                line = line.replacen("<w:keepNext/>", &format!("<w:keepNext/>{UNDER}"), 1);
+                let under = self.ruled_as.as_deref().unwrap_or(UNDER);
+                let under = format!("<w:keepNext/><w:pBdr>{under}</w:pBdr>");
+                line = line.replacen("<w:keepNext/>", &under, 1);
             }
             let level = (1..=6).find(|n| line.contains(&format!("w:styleId=\"Heading{n}\"")));
             let side = match title {
@@ -538,8 +543,7 @@ impl Look {
 }
 
 /// A line under a paragraph in Word.
-const UNDER: &str =
-    "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"auto\"/></w:pBdr>";
+const UNDER: &str = "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"auto\"/>";
 
 /// The font `name`, as Word sets it.
 pub(crate) fn fonts(name: &str) -> String {

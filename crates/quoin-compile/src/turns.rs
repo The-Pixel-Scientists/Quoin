@@ -363,6 +363,8 @@ pub(crate) struct Paper {
     /// How far the header and the footer are from the edges of the paper,
     /// where a template says.
     pub(crate) edges: Option<[u32; 2]>,
+    /// Whether the first page has no number, and later ones do.
+    pub(crate) starts_bare: bool,
 }
 
 impl Paper {
@@ -378,7 +380,10 @@ impl Paper {
         let text = source.map_or(String::new(), |s| s.text().to_string());
         let document = Document::open(text, Config::default());
         let own = document.argument("page", "flipped").map(|f| f == "true");
-        let drawn = drawn.and_then(|d| d.pages().first()).map(|p| {
+        let pages = drawn.map_or(&[][..], |d| d.pages());
+        let mut numbered = pages.iter().map(|p| p.numbering.is_some());
+        let starts_bare = numbered.next() == Some(false) && numbered.any(|n| n);
+        let drawn = pages.first().map(|p| {
             let size = p.frame.size();
             (twips(size.x), twips(size.y))
         });
@@ -411,6 +416,7 @@ impl Paper {
             columns: look.columns.clamp(1, 45),
             gutter: sheet.map(|s| mm(s.gutter) as usize),
             lines: settings.lines.is_some(),
+            starts_bare,
             ..Self::new(size, side, margins.unwrap_or_default())
         }
     }
@@ -436,6 +442,7 @@ impl Paper {
             lines: false,
             gutter: None,
             edges: None,
+            starts_bare: false,
         }
     }
 
@@ -509,6 +516,12 @@ impl Paper {
     pub(crate) fn sides(&self) -> [f64; 2] {
         let [_, right, _, left] = self.margins;
         [left, self.size.0 - right].map(|n| f64::from(n) / 20.0)
+    }
+
+    /// How high the words of a page are.
+    pub(crate) fn text_height(&self, side: bool) -> usize {
+        let [top, _, bottom, _] = self.margins;
+        self.turned(side).1.saturating_sub(top + bottom) as usize
     }
 
     /// Across one column, and between two of them.

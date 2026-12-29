@@ -103,6 +103,7 @@ pub fn check(imported: &Imported) {
                 && *t != quoin_source::TITLE_ACROSS.trim_end()
                 && !t.starts_with("#show math.equation")
                 && *t != quoin_source::LONG_TABLES.trim_end()
+                && *t != quoin_source::CAPTIONS_ABOVE.trim_end()
                 && *t != quoin_source::TOGETHER_FITS.trim_end()
                 && *t != quoin_source::EVEN_COLUMNS.trim_end()
                 && *t != quoin_source::LIGHT_WORDS.trim_end()

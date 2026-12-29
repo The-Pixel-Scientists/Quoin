@@ -86,6 +86,16 @@ describe('a document sent as one file (issue #279)', () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
+  it('offers to import a Word file chosen in Open (#554)', async () => {
+    const { opened, imported } = setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => shell.on!.open('C:\\docs\\Plan.docx'));
+    await screen.findByRole('dialog', { name: 'Import Plan.docx?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Choose a folder' }));
+    await waitFor(() => expect(imported).toHaveBeenCalledWith('/docs/theirs', 'C:\\docs\\Plan.docx'));
+    expect(opened).not.toHaveBeenCalledWith('C:\\docs\\Plan.docx');
+  });
+
   it('asks before opening one that is dropped', async () => {
     const { imported } = setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });

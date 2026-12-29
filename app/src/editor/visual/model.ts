@@ -311,6 +311,8 @@ export interface DocSettings {
   chapters?: 'true' | 'right';
   /** Each main heading has a line under it (issue #507). */
   ruled?: boolean;
+  /** The captions of tables are above them (issue #554). */
+  captionsAbove?: boolean;
   /** Whether the words of a dark cell are white (#549). */
   light?: boolean;
   /** Where the title stands, if not where lines start (issue #430). */
@@ -447,7 +449,7 @@ export type Edit =
   | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string; /** Where the cursor is, past letters just typed. */ typed?: number }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'list' | 'table' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */

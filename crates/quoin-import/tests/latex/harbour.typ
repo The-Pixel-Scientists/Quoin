@@ -12,6 +12,7 @@
 #show ref: it => { let to = it.element; if it.form != "normal" or to == none or to.func() in (heading, figure, footnote) or to.func() == math.equation and to.block { it } else { if type(it.supplement) == content { it.supplement + sym.space.nobreak }; link(it.target, ("", ..state("list-number", ()).at(it.target)).join().trim(".", at: end)) } }
 #set math.equation(numbering: "(1)")
 #show math.equation.where(block: true): it => if it.numbering == none or it.has("label") { it } else { counter(math.equation).update(n => n - 1); math.equation(block: true, numbering: none, it.body) }
+#show figure.where(kind: table): set figure.caption(position: top)
 
 #title[Harbour safety review]
 

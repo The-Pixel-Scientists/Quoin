@@ -30,7 +30,8 @@ pub use markdown::pasted as pasted_markdown;
 
 use std::path::Path;
 
-use quoin_source::{INDEX_FILE, INDEX_TYPST, STYLES_FILE, with_next, with_style};
+use quoin_compile::data::DATA_LIBRARY;
+use quoin_source::{DATA_FILE, INDEX_FILE, INDEX_TYPST, STYLES_FILE, with_next, with_style};
 
 /// Blocks as Typst, without a document's settings, for putting into one.
 pub fn markup(blocks: &[model::Block]) -> String {
@@ -133,6 +134,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     doc.settle_dark_cells();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
+    }
+    if doc.charts {
+        pictures.files.push((DATA_FILE.into(), DATA_LIBRARY.into()));
     }
     let mut styles = String::new();
     for s in &doc.styles {
