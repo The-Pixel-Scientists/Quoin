@@ -14,7 +14,7 @@ const box = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** What it becomes. */
 function becomes(one: ByHand): string {
   if (one.what === 'heading') return `Heading ${one.level}`;
-  return { title: 'Title', numbers: '', bullets: 'Bulleted list', list: 'Numbered list', clauses: 'Numbered clauses', mentions: '', figures: '', caption: 'Caption', contents: 'Table of contents' }[one.what];
+  return { title: 'Title', numbers: '', bullets: 'Bulleted list', boxes: 'List to tick off', list: 'Numbered list', clauses: 'Numbered clauses', mentions: '', figures: '', caption: 'Caption', contents: 'Table of contents' }[one.what];
 }
 
 interface Props {

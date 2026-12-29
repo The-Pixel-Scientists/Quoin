@@ -615,3 +615,16 @@ fn places_that_say_a_table_follow_it() {
         .replace("Table~1", "Table 4");
     assert!(tidied(&other, &[]).contains("See Table 4."));
 }
+
+#[test]
+fn lines_with_a_box_are_a_list_to_tick_off() {
+    let text = "□ a needle\n\n□ *2 mm* twine\n\n☑ scissors\n\nAre you well?\n\n□ Yes □ No\n";
+    assert_eq!(found(text), [(Meant::Boxes, "a needle".into(), 3)]);
+    let made = tidied(text, &[]);
+    let (settings, words) = made.split_once("\n\n").unwrap();
+    assert!(settings.starts_with("#show list: it =>"), "{made}");
+    assert_eq!(
+        words,
+        "- ☐ a needle\n- ☐ *2 mm* twine\n- ☑ scissors\n\nAre you well?\n\n□ Yes □ No\n"
+    );
+}

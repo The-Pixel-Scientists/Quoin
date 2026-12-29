@@ -1188,6 +1188,7 @@ fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &mut Notes) {
                         *run = Inline::Jump {
                             label: label.clone(),
                             body: words.clone(),
+                            page: false,
                         };
                     }
                     (Some(label), _) => {
@@ -1218,7 +1219,11 @@ fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &mut Notes) {
                 Some(t) if labels.contains_key(&t) => {
                     let label = labels[&t].clone();
                     used.insert(t);
-                    *run = Inline::Jump { label, body: words };
+                    *run = Inline::Jump {
+                        label,
+                        body: words,
+                        page: false,
+                    };
                 }
                 Some(t) => {
                     notes.add(Kind::LinkBroken, format!("#{t}"));

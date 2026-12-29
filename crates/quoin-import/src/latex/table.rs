@@ -143,8 +143,8 @@ impl Reader<'_> {
         let fills = rows.iter().chain(&body).enumerate();
         let fills = fills.flat_map(|(n, row)| row.iter().map(move |c| (n, c.fill)));
         let shades = known_shades(&fills.collect::<Vec<_>>());
-        if let Some(shades) = shades {
-            table.shades = shades;
+        if let Some((shades, colour)) = shades {
+            (table.shades, table.colour) = (shades, colour);
         }
         table.room = Room::of(&heights);
         // Lines to write on, each after what goes there.

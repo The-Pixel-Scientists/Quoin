@@ -24,11 +24,19 @@ impl Word<'_> {
         let mut in_words = HashSet::new();
         let labels = &self.labels;
         let notes = &mut *self.notes;
+        let numbered = doc.page.running.numbers.is_some();
+        each_runs(&mut doc.blocks, &mut |runs| {
+            follow_pages(runs, &mut |label| {
+                let (to, _) = labels.get(label).filter(|_| numbered && english)?;
+                used.insert(to.clone());
+                Some(to.clone())
+            });
+        });
         let mut settle = |run| match run {
             Inline::Link { url, body } if url.trim().is_empty() || url.len() > 8000 => {
                 vec![Inline::Text(plain(&body))]
             }
-            Inline::Jump { label, body } => {
+            Inline::Jump { label, body, .. } => {
                 let words = plain(&body);
                 let Some((to, target)) = labels.get(&label) else {
                     // Word hides its own names behind a "_".
@@ -46,6 +54,7 @@ impl Word<'_> {
                         false => vec![Inline::Jump {
                             label: to.clone(),
                             body,
+                            page: false,
                         }],
                     };
                 }
@@ -70,6 +79,7 @@ impl Word<'_> {
                         vec![Inline::Jump {
                             label: to.clone(),
                             body,
+                            page: false,
                         }]
                     }
                 }
@@ -88,7 +98,7 @@ impl Word<'_> {
             let notes = &mut *self.notes;
             each_runs(&mut doc.blocks, &mut |runs| {
                 swap(runs, &mut |run| match run {
-                    Inline::Jump { label, body } if in_words.contains(&label) => {
+                    Inline::Jump { label, body, .. } if in_words.contains(&label) => {
                         let words = plain(&body);
                         notes.add(Kind::LinkBroken, words.trim());
                         vec![Inline::Text(words)]
@@ -111,6 +121,38 @@ impl Word<'_> {
             }
         });
     }
+}
+
+/// Has "page 3" follow what it is about, which `label` gives the label of. A
+/// number with no such word before it, as in a list that somebody made by
+/// hand, stays as it reads.
+fn follow_pages(runs: &mut Vec<Inline>, label: &mut dyn FnMut(&str) -> Option<String>) {
+    for at in 0..runs.len() {
+        let (before, rest) = runs.split_at_mut(at);
+        let Inline::Jump {
+            label: of,
+            page: true,
+            ..
+        } = &rest[0]
+        else {
+            continue;
+        };
+        if let Some(Inline::Text(words)) = before.last_mut()
+            && let Some(left) = without_end(words, "page ")
+            && !left.ends_with(char::is_alphanumeric)
+            && let Some(to) = label(of)
+        {
+            words.truncate(left.len());
+            rest[0] = Inline::Reference(to, Reference::Page);
+        }
+    }
+    let read = |run| match run {
+        Inline::Jump {
+            body, page: true, ..
+        } => body,
+        other => vec![other],
+    };
+    *runs = std::mem::take(runs).into_iter().flat_map(read).collect();
 }
 
 /// Puts what `f` makes of each run in its place, outside in.

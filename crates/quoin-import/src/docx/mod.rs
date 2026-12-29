@@ -196,7 +196,9 @@ fn read_with(
     let first = word.sections.first().and_then(|s| s.split);
     word.columns = first.unwrap_or(page.columns);
     word.find_clauses(body);
-    let hyphens = word.setting("autoHyphenation");
+    let hyphens = word
+        .setting("autoHyphenation")
+        .map(|on| on && !word.styles.whole_words);
     let mut blocks = word.story(body);
     let indent = word.indents.first_line(word.styles.text_size());
     let all_indented = word.indents.of_all();

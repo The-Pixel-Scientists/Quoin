@@ -942,9 +942,9 @@ fn table(t: &Table) -> String {
         out.push_str("  align: left + bottom,\n");
     }
     for (name, value) in [
-        ("inset", t.room.typst()),
-        ("stroke", t.lines.typst()),
-        ("fill", t.shades.typst()),
+        ("inset", t.room.typst().map(str::to_owned)),
+        ("stroke", t.lines.typst().map(str::to_owned)),
+        ("fill", t.shades.typst(t.colour)),
     ] {
         if let Some(value) = value {
             let _ = writeln!(out, "  {name}: {value},");
@@ -1339,7 +1339,7 @@ impl Writer {
                     self.call(&format!("link({})[{body}]", string(url)));
                 }
             }
-            Inline::Jump { label, body } => {
+            Inline::Jump { label, body, .. } => {
                 let body = self.inner_link(&tidy(&unlinked(body)));
                 self.call(&format!("link(<{label}>)[{body}]"));
             }

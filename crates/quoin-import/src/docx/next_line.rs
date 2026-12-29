@@ -31,7 +31,16 @@ impl Word<'_> {
             return false;
         };
         let to_side = self.is_to_side(before);
-        if !is_words(node, if to_side { SMALL } else { SHORT }) || !to_side && !is_line(before) {
+        let words = match to_side {
+            // Another such line goes on with a list, as of names and numbers.
+            // Dishes and what they cost stand apart from each other.
+            true => {
+                let costs = words_in(node).contains(['£', '$', '€']);
+                is_words(node, SMALL) || !costs && self.is_to_side(node)
+            }
+            false => is_words(node, SHORT) && is_line(before),
+        };
+        if !words {
             return false;
         }
         let ends = words_in(before);

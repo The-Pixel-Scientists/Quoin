@@ -16,6 +16,8 @@ use crate::xml::{attr, child, elements};
 const LETTER: i64 = 90;
 /// How wide the text of a page is where the file does not say.
 const TEXT: i64 = 9026;
+/// The room between two columns, where Word leaves it as it comes.
+const BETWEEN: i64 = 708;
 /// The room at both sides of a cell.
 const CELL: i64 = 216;
 
@@ -138,7 +140,9 @@ impl Word<'_> {
             let wide = attr(wide, "w").filter(|_| attr(wide, "type") == Some("dxa"))?;
             Some(wide.parse::<i64>().ok()? - CELL)
         });
-        let width = cell.unwrap_or(self.text_width);
+        let columns = i64::try_from(self.columns).unwrap_or(1).max(1);
+        let column = (self.text_width - (columns - 1) * BETWEEN) / columns;
+        let width = cell.unwrap_or(column);
         let at_side = |s: &Stop| s.side == Side::Right && s.at * 20 >= width * 17;
         let halfway = |s: &Stop| (width * 4..width * 6).contains(&(s.at * 10));
         // Sums in a row under another end at the same place, which the side

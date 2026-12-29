@@ -15,7 +15,7 @@ mod widths;
 pub use cells::{Block as CellBlock, CellWords, CellsChange};
 pub(crate) use lines::on_one_line;
 pub(crate) use look::is_known;
-pub use look::{LIGHT_WORDS, Lines, Room, Shades, is_dark};
+pub use look::{LIGHT_WORDS, Lines, Room, Shades, is_dark, pale};
 
 use std::collections::HashMap;
 use std::ops::Range;

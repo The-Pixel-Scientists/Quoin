@@ -175,8 +175,8 @@ impl Doc {
     /// a rule, and takes the white off those that have it themselves.
     pub fn settle_dark_cells(&mut self) {
         let mut any = false;
-        each_cell(&mut self.blocks, &mut |cell| {
-            if !cell.fill.is_some_and(is_dark) {
+        each_cell(&mut self.blocks, &mut |cell, behind| {
+            if !behind.is_some_and(is_dark) {
                 return;
             }
             any = true;
@@ -469,6 +469,8 @@ pub struct Table {
     pub beside: bool,
     pub lines: Lines,
     pub shades: Shades,
+    /// What those are in, where it isn't grey.
+    pub colour: Option<[u8; 3]>,
     pub room: Room,
     /// Rows repeated at the top of each page.
     pub header: Vec<Vec<Cell>>,
@@ -507,19 +509,43 @@ impl Cell {
 }
 
 /// The shades that Quoin has for a table that are those of its cells, each by
-/// its row and the colour behind it. `None` where they have none, or others.
-pub(crate) fn known_shades(cells: &[(usize, Option<[u8; 3]>)]) -> Option<Shades> {
-    let as_known = |s: &Shades| {
-        cells
-            .iter()
-            .all(|(row, fill)| match (fill, s.behind(*row)) {
-                (Some(fill), Some(grey)) => fill.iter().all(|part| part.abs_diff(grey) <= 12),
-                (fill, grey) => fill.is_none() && grey.is_none(),
+/// its row and the colour behind it, and what they are in where it isn't grey
+/// (issue #564). `None` where they have none, or others.
+pub(crate) fn known_shades(
+    cells: &[(usize, Option<[u8; 3]>)],
+) -> Option<(Shades, Option<[u8; 3]>)> {
+    let first = |rows: &[usize]| cells.iter().find(|(r, _)| rows.contains(r))?.1;
+    let of_top = first(&[0]);
+    let of_rows = first(&[2]).or(first(&[1]));
+    let colour = of_top.or(of_rows.map(of_pale))?;
+    let rows = cells.iter().map(|(row, _)| *row).max()? + 1;
+    let as_known = |s: Shades, colour: Option<[u8; 3]>| {
+        // Word begins with the row right under the first one.
+        [0, 1].into_iter().any(|from| {
+            cells.iter().all(|(row, fill)| {
+                let as_ours = if *row == 0 { 0 } else { row + from };
+                match (fill, s.behind(as_ours, colour)) {
+                    (Some(fill), Some(ours)) => {
+                        let near = |(a, b): (&u8, u8)| a.abs_diff(b) <= 14;
+                        fill.iter().zip(ours).all(near)
+                    }
+                    (fill, ours) => fill.is_none() && ours.is_none(),
+                }
             })
+        })
     };
-    let some = cells.iter().any(|(_, fill)| fill.is_some());
     let all = [Shades::Top, Shades::Rows, Shades::Both];
-    all.into_iter().find(|s| some && as_known(s))
+    let grey = all.into_iter().find(|s| as_known(*s, None));
+    let known = |s: &Shades| {
+        let least = if *s == Shades::Top { 2 } else { 3 };
+        rows >= least && as_known(*s, Some(colour))
+    };
+    (grey.map(|s| (s, None))).or_else(|| Some((all.into_iter().find(known)?, Some(colour))))
+}
+
+/// The colour that `pale` is a pale one of, as `quoin_source::pale` makes it.
+pub(crate) fn of_pale(pale: [u8; 3]) -> [u8; 3] {
+    pale.map(|part| (255.0 - f64::from(255 - part) * 5.0).max(0.0) as u8)
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -581,6 +607,8 @@ pub enum Inline {
     Jump {
         label: String,
         body: Vec<Inline>,
+        /// The words are the number of the page that it is on.
+        page: bool,
     },
     /// A footnote where it is first marked. The name lets later marks
     /// point at the same note.
@@ -1136,7 +1164,8 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
 const WHITE: &str = "ffffff";
 
 /// Calls `f` on every cell of the tables in `blocks`.
-fn each_cell(blocks: &mut [Block], f: &mut dyn FnMut(&mut Cell)) {
+/// Calls `f` on every cell of every table, with the colour behind it.
+fn each_cell(blocks: &mut [Block], f: &mut dyn FnMut(&mut Cell, Option<[u8; 3]>)) {
     for b in blocks {
         match b {
             Block::List { items, .. } => items.iter_mut().for_each(|i| each_cell(i, f)),
@@ -1145,9 +1174,12 @@ fn each_cell(blocks: &mut [Block], f: &mut dyn FnMut(&mut Cell)) {
                 each_cell(body, f)
             }
             Block::Table(t) => {
-                for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
-                    f(cell);
-                    each_cell(&mut cell.blocks, f);
+                for (n, row) in t.header.iter_mut().chain(&mut t.rows).enumerate() {
+                    let behind = t.shades.behind(n, t.colour);
+                    for cell in row {
+                        f(cell, cell.fill.or(behind));
+                        each_cell(&mut cell.blocks, f);
+                    }
                 }
             }
             Block::Figure { content, .. } => each_cell(std::slice::from_mut(content), f),

@@ -118,7 +118,7 @@ pub use settings::{
 pub use styles::{Style, Styles};
 mod table;
 pub use table::{
-    CellBlock, CellWords, CellsChange, LIGHT_WORDS, Lines, Room, Shades, TableChange, is_dark,
+    CellBlock, CellWords, CellsChange, LIGHT_WORDS, Lines, Room, Shades, TableChange, is_dark, pale,
 };
 pub use turned::Way;
 mod unnumbered;

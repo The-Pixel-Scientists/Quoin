@@ -518,8 +518,8 @@ export type Edit =
   /** The same for all the cells in `block`, or with their words. */
   | { op: 'changeCells'; from: number; to: number; block: CellBlock; change: CellsChange }
   | { op: 'markCells'; from: number; to: number; block: CellBlock; look: CellsLook }
-  /** Gives a table other lines or shades (issue #416). */
-  | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades; room?: Room }
+  /** Gives a table other lines or shades (issue #416), in greys or in `colour` (issue #564). */
+  | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades; colour?: [number, number, number] | null; room?: Room }
   /** Puts a colour behind the cells in `block`, or takes it off. */
   /** New words for cells of a table, by row and column, all in one go (issue #466). */
   | { op: 'writeCells'; from: number; to: number; cells: { row: number; column: number; text: string }[] }
@@ -739,6 +739,8 @@ export interface CellPlace {
   /** The lines and shades of the table. */
   lines: LinesNow;
   shades: Shades | 'own';
+  /** What those are in, where it isn't grey, as `#1f3a5f` (issue #564). */
+  tint: string | null;
   /** How much room its words have over and under them. */
   room: Room | 'own';
   /** The colour behind this cell, when it has one of its own. */
@@ -1636,27 +1638,35 @@ const LINES: Record<string, LinesNow> = {
   '(x, _) => if calc.odd(x) { (bottom: 0.5pt) }': 'signing',
 };
 const SHADES: Record<string, Shades> = {
-  '(_, y) => if y == 0 { luma(225) }': 'top',
-  '(_, y) => if y > 0 and calc.even(y) { luma(242) }': 'rows',
-  '(_, y) => if y == 0 { luma(225) } else if calc.even(y) { luma(242) }': 'both',
+  '(_, y) => if y == 0 { top }': 'top',
+  '(_, y) => if y > 0 and calc.even(y) { rows }': 'rows',
+  '(_, y) => if y == 0 { top } else if calc.even(y) { rows }': 'both',
 };
+/** A pale one of a colour, as Typst's `lighten(80%)` has it. */
+export const pale = (hex: string) => `#${[1, 3, 5].map((i) => Math.round(255 - (255 - parseInt(hex.slice(i, i + 2), 16)) * 0.2).toString(16).padStart(2, '0')).join('')}`;
+/** What is behind a row, counted from the first, in greys or in `tint`. */
+export function shadeBehind(shades: Shades | 'own', tint: string | null, row: number): string | null {
+  if (row === 0) return shades === 'top' || shades === 'both' ? (tint ?? '#e1e1e1') : null;
+  return row % 2 === 0 && (shades === 'rows' || shades === 'both') ? (tint ? pale(tint) : '#f2f2f2') : null;
+}
 
 const ROOMS: Record<string, Room> = { '(y: 9pt)': 'more', '(y: 14pt)': 'write' };
 
 /** The lines, shades and room a table says it has. */
-function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; room: Room | 'own'; behind: (row: number) => string | null } {
+function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; tint: string | null; room: Room | 'own'; behind: (row: number) => string | null } {
   const known = <T>(name: string, all: Record<string, T>): T | 'document' | 'own' => {
     const is = named(args, name);
     return !is ? 'document' : ((is.type === 'value' && all[is.source]) || 'own');
   };
-  const shades = known('fill', SHADES);
   const fill = named(args, 'fill');
-  const every = shades === 'own' && fill ? fillOf(fill) : null;
-  const behind = (row: number) => {
-    if (row === 0 && (shades === 'top' || shades === 'both')) return '#e1e1e1';
-    return row > 0 && row % 2 === 0 && (shades === 'rows' || shades === 'both') ? '#f2f2f2' : every;
-  };
-  return { lines: known('stroke', LINES), shades, room: known('inset', ROOMS), behind };
+  const written = fill?.type === 'value' ? fill.source : '';
+  const tint = /rgb\("(#[\da-f]{6})"\)/.exec(written)?.[1] ?? null;
+  // The same words for the greys and for each colour.
+  const [top, every] = tint ? [`rgb("${tint}")`, `rgb("${tint}").lighten(80%)`] : ['luma(225)', 'luma(242)'];
+  const shades = !fill ? 'document' : (SHADES[written.replaceAll(`{ ${every} }`, '{ rows }').replaceAll(`{ ${top} }`, '{ top }')] ?? 'own');
+  const own = shades === 'own' && fill ? fillOf(fill) : null;
+  const behind = (row: number) => shadeBehind(shades, tint, row) ?? own;
+  return { lines: known('stroke', LINES), shades, tint: shades === 'own' ? null : tint, room: known('inset', ROOMS), behind };
 }
 
 /** The sides in the `stroke:` of one cell, such as `(top: 0.5pt, bottom: 0.5pt)`. */
@@ -2212,7 +2222,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
       const columns = columnCount(widths);
       const laid = layCells(table.args, columns);
-      const { lines, shades, room, behind: shadeOf } = linesOf(table.args);
+      const { lines, shades, tint, room, behind: shadeOf } = linesOf(table.args);
       const single = laid.cells.some((c) => c.edges !== '');
       const rows: PMNode[][] = [];
       let cellAt = at + 1;
@@ -2246,7 +2256,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           empty: content.range.start + 1,
           runs,
           editable: true,
-          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, room, behind, turned, bare: fig.bare, ...across },
+          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, tint, room, behind, turned, bare: fig.bare, ...across },
         });
         rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
         cellAt = end + 1;

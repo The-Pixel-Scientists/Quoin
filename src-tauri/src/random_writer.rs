@@ -447,6 +447,7 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
             to,
             lines,
             shades,
+            colour: *dice.of(&[None, Some([0x1f, 0x38, 0x64]), Some([0xf2, 0xc1, 0x4e])]),
             room: Some(*dice.of(&[Room::More, Room::Write, Room::Document])),
         };
         return (edit, true);

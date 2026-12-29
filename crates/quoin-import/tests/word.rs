@@ -3165,3 +3165,187 @@ fn captions_of_tables_stay_above_them() {
     assert!(main(caption.clone() + &table).contains(rule));
     assert!(!main(table + &caption).contains(rule));
 }
+
+#[test]
+fn the_page_that_something_is_on_is_followed() {
+    let body = [
+        p("H1", r#"<w:bookmarkStart w:id="1" w:name="_Ref1"/><w:r><w:t>Lines</w:t></w:r><w:bookmarkEnd w:id="1"/>"#),
+        p("Normal", &(t("See page ") + &field(r"PAGEREF _Ref1 \h", &t("3")) + &t("."))),
+        p("Normal", &(t("Lines, ") + &field(r"PAGEREF _Ref1 \h", &t("3")))),
+        p("Normal", &(t("It is on page ") + &field(r"PAGEREF _Gone \h", &t("9")))),
+    ]
+    .concat();
+    let made = read(&document(&format!(
+        "{body}<w:sectPr><w:footerReference r:id=\"foot\"/></w:sectPr>"
+    )))
+    .unwrap()
+    .main;
+    assert!(
+        made.ends_with(
+            "= Lines <lines>\n\nSee #ref(<lines>, form: \"page\").\n\nLines, 3\n\nIt is on page 9\n"
+        ),
+        "{made}"
+    );
+    // Typst has no such reference where the pages have no numbers.
+    let made = read(&document(&body)).unwrap().main;
+    assert!(made.contains("See page 3."), "{made}");
+}
+
+#[test]
+fn dots_go_up_to_the_side_of_a_column() {
+    let dots = |name: &str, number: &str| {
+        let words = [t(name), "<w:r><w:tab/></w:r>".into(), t(number)].concat();
+        format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="4150"/></w:tabs><w:spacing w:after="0"/></w:pPr>{words}</w:p>"#
+        )
+    };
+    let list = dots("Bakery", "960 100") + &dots("Church office", "960 003");
+    let made = |columns: u8| {
+        let ends = format!("<w:p><w:pPr>{}</w:pPr></w:p>", section(columns));
+        let top = format!("<w:p><w:pPr>{}</w:pPr></w:p>", section(1));
+        let body = p("Normal", &t("List")) + &top + &list + &ends + &p("Normal", &t("End."));
+        read(&document(&body)).unwrap().main
+    };
+    let two = made(2);
+    assert!(
+        two.contains(&format!(
+            "Bakery #{dots} 960 100 \\ Church office #{dots} 960 003",
+            dots = quoin_source::DOTS
+        )),
+        "{two}"
+    );
+    assert!(!made(1).contains(quoin_source::DOTS));
+}
+
+/// Issue #563: two paragraphs that somebody joined with changes tracked are
+/// one, and one that went leaves nothing behind.
+#[test]
+fn paragraphs_joined_with_changes_tracked_are_one() {
+    let gone = r#"<w:pPr><w:rPr><w:del w:id="1" w:author="Sam"/></w:rPr></w:pPr>"#;
+    let took = r#"<w:del w:id="2" w:author="Sam"><w:r><w:delText>All this went.</w:delText></w:r></w:del>"#;
+    let joined = [
+        format!("<w:p>{gone}{}</w:p>", t("First half")),
+        format!("<w:p>{gone}{took}</w:p>"),
+        p("Normal", &t(" and second.")),
+        p("Normal", &t("Another.")),
+        format!("<w:p>{gone}{}</w:p>", t("The last.")),
+    ];
+    let main = body(&joined.concat()).0;
+    assert!(
+        main.ends_with("First half and second.\n\nAnother.\n\nThe last."),
+        "{main}"
+    );
+}
+
+/// Issue #563: LibreOffice says of every file that long words are broken and
+/// of every paragraph that they aren't, and not which style is the usual one.
+#[test]
+fn a_file_that_libreoffice_saved_looks_as_it_did() {
+    let part = |name: &str, inside: &str| format!("<w:{name} {NAMES}>{inside}</w:{name}>");
+    let styles = part(
+        "styles",
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:suppressAutoHyphens w:val="true"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:styleId="Heading"><w:name w:val="Heading"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="200"/><w:jc w:val="both"/></w:pPr>
+<w:rPr><w:sz w:val="20"/><w:lang w:val="en-GB"/></w:rPr></w:style>"#,
+    );
+    let file = package(&[
+        (
+            "word/_rels/document.xml.rels",
+            br#"<Relationships><Relationship Id="s" Type="x/styles" Target="styles.xml"/><Relationship Id="t" Type="x/settings" Target="settings.xml"/></Relationships>"#,
+        ),
+        (
+            "word/document.xml",
+            part("document", &format!("<w:body>{}{}</w:body>", p("Normal", &t("One line")), p("Normal", &t("Another")))).as_bytes(),
+        ),
+        ("word/styles.xml", styles.as_bytes()),
+        (
+            "word/settings.xml",
+            part("settings", r#"<w:autoHyphenation w:val="true"/>"#).as_bytes(),
+        ),
+    ]);
+    let main = read(&file).unwrap().main;
+    assert!(main.contains("size: 10pt, hyphenate: false)"), "{main}");
+    assert!(main.contains("justify: true"), "{main}");
+    assert!(main.ends_with("One line\n\nAnother\n"), "{main}");
+}
+
+/// Issue #564: a table with one of Word's designs has its colours, its bold
+/// first column and its bold last row, where the table has them on.
+#[test]
+fn a_table_with_one_of_words_designs_keeps_its_colours() {
+    let part = |name: &str, inside: &str| format!("<w:{name} {NAMES}>{inside}</w:{name}>");
+    let of = |kind: &str, bold: bool, fill: &str| {
+        let bold = if bold { "<w:rPr><w:b/></w:rPr>" } else { "" };
+        let fill = match fill {
+            "" => String::new(),
+            f => format!(r#"<w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{f}"/></w:tcPr>"#),
+        };
+        format!(r#"<w:tblStylePr w:type="{kind}">{bold}{fill}</w:tblStylePr>"#)
+    };
+    let design = |id: &str, looks: &[String]| {
+        let looks = looks.concat();
+        format!(
+            r#"<w:style w:type="table" w:styleId="{id}"><w:name w:val="{id}"/><w:tblPr><w:tblBorders><w:insideH w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>{looks}</w:style>"#
+        )
+    };
+    let blue = [
+        of("firstRow", true, "4472C4"),
+        of("lastRow", true, ""),
+        of("firstCol", true, ""),
+        of("band1Horz", false, "D9E2F3"),
+    ];
+    let grey = [of("firstRow", true, ""), of("band1Horz", false, "F2F2F2")];
+    let styles = format!("{STYLES}{}{}", design("Blue", &blue), design("Grey", &grey));
+    let styles = part("styles", &styles);
+    let row = |words: [&str; 2]| {
+        let cells = words.map(|w| format!("<w:tc>{}</w:tc>", p("Normal", &t(w))));
+        format!("<w:tr>{}</w:tr>", cells.concat())
+    };
+    let rows = [
+        ["Berth", "Boats"],
+        ["North", "12"],
+        ["South", "9"],
+        ["All", "21"],
+    ]
+    .map(row);
+    let table = |style: &str, look: &str| {
+        let rows = rows.concat();
+        let main = format!(
+            r#"<w:body><w:tbl><w:tblPr><w:tblStyle w:val="{style}"/><w:tblLook w:val="{look}"/></w:tblPr>{rows}</w:tbl></w:body>"#
+        );
+        let file = package(&[
+            (
+                "word/_rels/document.xml.rels",
+                br#"<Relationships><Relationship Id="s" Type="x/styles" Target="styles.xml"/></Relationships>"#,
+            ),
+            ("word/document.xml", part("document", &main).as_bytes()),
+            ("word/styles.xml", styles.as_bytes()),
+        ]);
+        let imported = read(&file).unwrap();
+        check(&imported);
+        imported.main
+    };
+    let main = table("Blue", "04A0");
+    let text = "#table(
+  columns: 2,
+  stroke: (x: none, y: 0.5pt),
+  fill: (_, y) => if y == 0 { rgb(\"#4472c4\") } else if calc.even(y) { rgb(\"#4472c4\").lighten(80%) },
+  table.header[Berth][Boats],
+  [*North*], [12],
+  [*South*], [9],
+  [*All*], [21],
+)";
+    assert!(main.contains(text), "{main}");
+    assert!(main.contains(quoin_source::LIGHT_WORDS), "{main}");
+    // The last row and no first column, and no colours in the rows.
+    let main = table("Blue", "0660");
+    assert!(main.contains("{ rgb(\"#4472c4\") },\n"), "{main}");
+    assert!(main.contains("  [North], [12],\n"), "{main}");
+    assert!(main.contains("  [*All*], [*21*],\n"), "{main}");
+    let main = table("Grey", "0420");
+    assert!(main.contains("calc.even(y) { luma(242) },\n"), "{main}");
+    assert!(main.contains("table.header[Berth][Boats]"), "{main}");
+    assert!(!main.contains(quoin_source::LIGHT_WORDS), "{main}");
+}

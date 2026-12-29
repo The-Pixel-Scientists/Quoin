@@ -77,6 +77,36 @@ pub(super) enum Piece {
     Ends(bool, Option<usize>),
 }
 
+/// Whether somebody took out the end of the paragraph `node` with changes
+/// tracked, so that the one after it goes on with its words.
+fn runs_on(node: Node) -> bool {
+    let end = child(node, "pPr").and_then(|p| child(p, "rPr"));
+    let gone = end.is_some_and(|e| child(e, "del").or_else(|| child(e, "moveFrom")).is_some());
+    let next = node.next_siblings().skip(1).find(|n| !is_between(*n));
+    gone && next.is_some_and(|n| n.tag_name().name() == "p")
+        && child(node, "pPr").is_some_and(|p| child(p, "sectPr").is_none())
+}
+
+/// The paragraphs that run on into `node`, the first of them first.
+fn run_into<'a, 'b>(node: Node<'a, 'b>) -> Vec<Node<'a, 'b>> {
+    let before = node.prev_siblings().skip(1).filter(|n| !is_between(*n));
+    let mut found: Vec<_> = before
+        .take_while(|n| n.tag_name().name() == "p" && runs_on(*n))
+        .collect();
+    found.reverse();
+    found
+}
+
+/// Whether `node` between two paragraphs is no more than a sign for
+/// something else, or space in the file.
+fn is_between(node: Node) -> bool {
+    let name = node.tag_name().name();
+    !node.is_element()
+        || ["bookmark", "comment", "move", "proofErr", "perm"]
+            .iter()
+            .any(|s| name.starts_with(s))
+}
+
 impl Word<'_> {
     pub(super) fn pieces(&mut self, node: Node, out: &mut Vec<Piece>) {
         // Wrappers around blocks nest too, though never deep in real files.
@@ -335,6 +365,10 @@ impl Word<'_> {
     }
 
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
+        if runs_on(node) {
+            self.notes.add(Kind::TrackedChanges, "");
+            return;
+        }
         if sizes::is_drop_cap(node) {
             self.dropped = Some(words_in(node)).filter(|w| !w.is_empty());
             return;
@@ -370,6 +404,9 @@ impl Word<'_> {
         }
         let among = sizes::round(node, &role, &self.styles, self.usual);
         let among = std::mem::replace(&mut self.among, among);
+        for before in run_into(node) {
+            self.runs(before, &mut line, 0);
+        }
         self.runs(node, &mut line, 0);
         self.among = among;
         self.keeps_tabs = outside;

@@ -12,7 +12,7 @@ import { ColourDialog } from './ColourDialog.tsx';
 import { TableLookDialog } from './TableLookDialog.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { CellPlace, Edit, EditorView } from './model.ts';
-import { build } from './model.ts';
+import { build, shadeBehind } from './model.ts';
 import looks from './looks-view.json';
 
 const view = looks as EditorView;
@@ -155,4 +155,39 @@ it('offers one line after words such as “Name:”, and an empty box in place o
   await user.clear(high);
   await user.type(high, '2,5{Enter}');
   expect(send).toHaveBeenCalledWith({ op: 'insertEmptyBox', at: 12, high: 2.5 });
+});
+
+it('shades the rows in a colour (#564)', async () => {
+  const user = userEvent.setup();
+  const { edits, apply } = sent();
+  const cell = cells[0]!;
+  const range = { from: cell.table.start, to: cell.table.end };
+  const { rerender } = render(<TableLookDialog cell={cell} apply={apply} onClose={() => {}} />);
+  await user.click(screen.getByRole('radio', { name: 'The top row and every other row' }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Colour of the shading' }), 'Dark blue');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setTableLook', ...range, shades: 'both', colour: [31, 58, 95] }));
+  // Back to grey says only the rows.
+  rerender(<TableLookDialog key="blue" cell={{ ...cell, shades: 'top', tint: '#1f3a5f' }} apply={apply} onClose={() => {}} />);
+  expect(screen.getByRole('combobox', { name: 'Colour of the shading' })).toHaveProperty('value', 'rgb("#1f3a5f")');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Colour of the shading' }), 'Grey');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setTableLook', ...range, shades: 'top' }));
+  await user.click(within(screen.getByRole('group', { name: 'Shading' })).getByRole('radio', { name: 'As in the rest of the document' }));
+  expect(screen.queryByRole('combobox', { name: 'Colour of the shading' })).toBeNull();
+});
+
+it('reads the colours that the shell writes', () => {
+  expect([shadeBehind('both', '#1f3864', 0), shadeBehind('both', '#1f3864', 1), shadeBehind('both', '#1f3864', 2)]).toEqual(['#1f3864', null, '#d2d7e0']);
+  expect([shadeBehind('rows', null, 0), shadeBehind('rows', null, 2)]).toEqual([null, '#f2f2f2']);
+  const coloured = (fill: string) => {
+    const now = JSON.stringify(view).replace(JSON.stringify('(_, y) => if y > 0 and calc.even(y) { luma(242) }').slice(1, -1), JSON.stringify(fill).slice(1, -1));
+    const cell = build(JSON.parse(now) as EditorView).blocks.find((b) => b.role === 'cell')!.cell!;
+    return [cell.shades, cell.tint];
+  };
+  const blue = 'rgb("#1f3a5f")';
+  expect(coloured(`(_, y) => if y == 0 { ${blue} }`)).toEqual(['top', '#1f3a5f']);
+  expect(coloured(`(_, y) => if y > 0 and calc.even(y) { ${blue}.lighten(80%) }`)).toEqual(['rows', '#1f3a5f']);
+  expect(coloured(`(_, y) => if y == 0 { ${blue} } else if calc.even(y) { ${blue}.lighten(80%) }`)).toEqual(['both', '#1f3a5f']);
+  expect(coloured(`(_, y) => if y == 1 { ${blue} }`)).toEqual(['own', null]);
 });

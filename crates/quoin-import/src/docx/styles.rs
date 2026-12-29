@@ -289,6 +289,9 @@ pub(super) struct Styles {
     /// As in [`Look`], where no style says.
     pub(super) apart: Option<f64>,
     pub(super) after: Option<f64>,
+    /// Words stay whole at the end of a line, in a file that has the others
+    /// broken. LibreOffice says both of every file.
+    pub(super) whole_words: bool,
     /// Paragraphs run from the right unless they say otherwise.
     pub(super) from_right: bool,
     /// What Word checks the spelling in: ordinary text, text that runs from
@@ -314,6 +317,28 @@ pub(super) enum Role {
     Own(String),
 }
 
+/// The style of a paragraph that names none, among the `styles` of a file.
+/// LibreOffice doesn't say which that is, and calls it by Word's name.
+pub(super) fn usual_style<'a, 'b>(styles: Node<'a, 'b>) -> Option<Node<'a, 'b>> {
+    let of_paragraphs = || {
+        elements(styles)
+            .filter(|n| n.tag_name().name() == "style" && attr(*n, "type") == Some("paragraph"))
+    };
+    let says = |n: &Node| matches!(attr(*n, "default"), Some("1" | "true" | "on"));
+    let named = |n: &Node| {
+        let name = child(*n, "name").and_then(|n| attr(n, "val"));
+        name.is_some_and(|n| n.eq_ignore_ascii_case("normal"))
+    };
+    of_paragraphs()
+        .find(says)
+        .or_else(|| of_paragraphs().find(named))
+}
+
+/// Whether words stay whole at the ends of lines, where `paragraph` says.
+fn keeps_words(paragraph: Option<Node>) -> Option<bool> {
+    child(paragraph?, "suppressAutoHyphens").map(|n| is_on(n))
+}
+
 impl Styles {
     pub(super) fn read(text: &str) -> Self {
         let Ok(tree) = Document::parse(text) else {
@@ -330,8 +355,10 @@ impl Styles {
             out.after = look.after.or(child(defaults, "pPrDefault").map(|_| 0.0));
             out.default_justified = is_justified(paragraph);
             out.from_right = paragraph.is_some_and(is_from_right);
+            out.whole_words = keeps_words(paragraph).unwrap_or(false);
             out.spells(run);
         }
+        let usual = usual_style(tree.root_element()).and_then(|s| attr(s, "styleId"));
         for s in elements(tree.root_element()).filter(|n| n.tag_name().name() == "style") {
             let Some(id) = attr(s, "styleId") else {
                 continue;
@@ -340,12 +367,11 @@ impl Styles {
                 out.tables.insert(id.to_string(), TableStyle::read(s));
             }
             let paragraph = child(s, "pPr");
-            if attr(s, "type") == Some("paragraph")
-                && matches!(attr(s, "default"), Some("1" | "true" | "on"))
-            {
+            if attr(s, "type") == Some("paragraph") && usual == Some(id) {
                 out.normal = Some(id.to_string());
                 out.default_justified |= is_justified(paragraph);
                 out.from_right |= paragraph.is_some_and(is_from_right);
+                out.whole_words = keeps_words(paragraph).unwrap_or(out.whole_words);
                 out.spells(child(s, "rPr"));
             }
             let shown = child(s, "name")
