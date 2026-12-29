@@ -1017,6 +1017,32 @@
   color: var(--color-muted);
   user-select: none;
 }
+/* A heading in a cell (issue #538), whose sign is the number that the pages
+   print before it. */
+.q-visual .q-line-heading {
+  font-weight: 650;
+  line-height: 1.25;
+  margin-block: 0.5em 0.3em;
+}
+.q-visual .q-line-heading:first-child {
+  margin-block-start: 0;
+}
+.q-visual .q-line-h1 {
+  font-size: 1.6em;
+}
+.q-visual .q-line-h2 {
+  font-size: 1.3em;
+}
+.q-visual .q-line-h3 {
+  font-size: 1.12em;
+}
+.q-visual .q-sign-heading {
+  width: auto;
+  margin-inline-start: 0;
+}
+.q-visual .q-sign-heading:not(:empty) {
+  margin-inline-end: 0.3em;
+}
 .q-visual .q-cell-header {
   font-weight: 650;
   background: var(--color-sunken);

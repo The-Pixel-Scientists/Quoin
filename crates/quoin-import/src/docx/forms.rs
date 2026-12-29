@@ -9,6 +9,7 @@ use roxmltree::Node;
 
 use super::blocks::all;
 use super::runs::symbol;
+use super::styles::Role;
 use crate::model::BOXES;
 use crate::xml::{attr, child, elements};
 
@@ -30,6 +31,13 @@ pub(super) fn instead(t: Node, in_cell: bool) -> Option<String> {
         .chain(parts)
         .filter_map(|n| n.text())
         .collect();
+    // The title and such that the whole file has, on a cover or in a header.
+    if child(settings, "dataBinding").is_some()
+        && words.trim_start().starts_with('[')
+        && words.trim_end().ends_with(']')
+    {
+        return Some(String::new());
+    }
     // Others may say what goes there, such as "Name of the school".
     let own = ["Click or tap ", "Click here to enter ", "Choose an item"];
     if !own.iter().any(|w| words.trim_start().starts_with(w)) {
@@ -46,6 +54,24 @@ pub(super) fn instead(t: Node, in_cell: bool) -> Option<String> {
         Some(attr(item, "displayText").unwrap_or(value))
     });
     Some(blank(choices, in_cell))
+}
+
+/// What the paragraph `p` of a cover is, where all of it is the title of the
+/// file or what goes under it.
+pub(super) fn on_cover(p: Node) -> Option<Role> {
+    let control = all(p, "sdt").next()?;
+    let words = |n: Node| all(n, "t").filter_map(|t| t.text()).collect::<String>();
+    if words(control).trim().is_empty() || words(control).trim() != words(p).trim() {
+        return None;
+    }
+    let bound = child(child(control, "sdtPr")?, "dataBinding")?;
+    let of = attr(bound, "xpath")?;
+    let is = |name: &str| of.contains(name);
+    match () {
+        () if is(":title[") => Some(Role::Title),
+        () if is(":subject[") => Some(Role::Subtitle),
+        () => None,
+    }
 }
 
 /// The same for the field of an older form that starts at `n`, with words to

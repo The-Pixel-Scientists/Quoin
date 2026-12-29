@@ -6,17 +6,19 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use roxmltree::Node;
 
+use super::blocks::is_hex;
 use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
 use super::tabs::Tab;
 use super::{MAX_DEPTH, Word, forms, remarks, sizes};
+use crate::boxes::look;
 use crate::model::{BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
 use crate::xml::{attr, child, elements, is_on};
-use quoin_source::{DOTS, TO_RIGHT};
+use quoin_source::{DOTS, StyleLook, TO_RIGHT};
 
 /// A field, or anything else that holds runs, being read.
 pub(super) struct Field {
@@ -65,6 +67,8 @@ pub(super) struct Line {
     pub(super) signs: String,
     /// Its equation has a number at its side.
     pub(super) numbered: bool,
+    /// Its only tab is before its first words.
+    pub(super) set_in: bool,
 }
 
 /// The last words of `inline`, inside its marks.
@@ -88,6 +92,14 @@ impl Line {
         }
     }
 
+    /// The runs that the next goes after.
+    fn here(&mut self) -> &mut Vec<Inline> {
+        match self.open.last_mut() {
+            Some((_, body)) => body,
+            None => &mut self.done,
+        }
+    }
+
     /// The start of a comment's words, which goes in with the next of them
     /// so that their marks are written as they would be without it.
     pub(super) fn sign_start(&mut self, sign: &str) {
@@ -100,11 +112,7 @@ impl Line {
         if sign.is_empty() {
             return;
         }
-        let body = match self.open.last_mut() {
-            Some((_, body)) => body,
-            None => &mut self.done,
-        };
-        match body.last_mut().and_then(last_words) {
+        match self.here().last_mut().and_then(last_words) {
             Some(words) => words.push_str(sign),
             None => self.push(Inline::Text(sign.into())),
         }
@@ -357,6 +365,11 @@ impl Word<'_> {
     ) {
         let text = |t: &str| Inline::Text(t.to_string());
         match n.tag_name().name() {
+            // Spaces with a line under them are there to be written on.
+            "t" if look.underline == Some(true) && is_long_space(n) => {
+                flush(line, runs, look, own);
+                push_blank(line.here());
+            }
             "t" => {
                 let mut words = std::mem::take(&mut line.signs);
                 match forms::instead(n, self.depth > 3) {
@@ -381,10 +394,7 @@ impl Word<'_> {
                     return;
                 }
                 flush(line, runs, look, own);
-                let here = match line.open.last_mut() {
-                    Some((_, body)) => body,
-                    None => &mut line.done,
-                };
+                let here = line.here();
                 match tab {
                     Tab::Line => push_blank(here),
                     Tab::Dots => here.push(Inline::Call(DOTS.into())),
@@ -671,7 +681,13 @@ impl Word<'_> {
         self.boxes = outer;
         if !blocks.is_empty() {
             self.notes.add(Kind::TextBoxes, "");
-            self.boxes.extend(blocks);
+            match shape_look(node).filter(|_| !self.cover) {
+                Some(look) => {
+                    let style = self.box_style(look);
+                    self.boxes.push(Block::Boxed(style, blocks));
+                }
+                None => self.boxes.extend(blocks),
+            }
         }
     }
 
@@ -796,6 +812,43 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
 /// The tag of a content control, which only its maker reads.
 pub(super) fn tag<'a>(control: Node<'a, '_>) -> Option<&'a str> {
     attr(child(child(control, "sdtPr")?, "tag")?, "val")
+}
+
+/// How the text box looks that `inside` is the words of, or nothing for one
+/// that shows no more than them.
+fn shape_look(inside: Node) -> Option<StyleLook> {
+    let named = |names: [&str; 3]| {
+        let mut around = inside.ancestors().skip(1);
+        around.find(|a| names.contains(&a.tag_name().name()))
+    };
+    let is_off = |n: Node, name| matches!(attr(n, name), Some("f" | "false" | "0"));
+    let (fill, line) = if let Some(shape) = named(["wsp", "sp", "wsp"]) {
+        let looks = child(shape, "spPr")?;
+        // Its own style draws it where nothing else is said.
+        let styled = child(shape, "style").is_some();
+        let line = match child(looks, "ln") {
+            Some(line) => child(line, "noFill").is_none(),
+            None => styled,
+        };
+        let solid = child(looks, "solidFill");
+        let filled = solid.is_some() || styled && child(looks, "noFill").is_none();
+        let own = solid.and_then(|s| attr(child(s, "srgbClr")?, "val"));
+        (filled.then_some(own), line)
+    } else {
+        let shape = named(["shape", "rect", "roundrect"])?;
+        let own = attr(shape, "fillcolor").and_then(|c| c.split(' ').next()?.strip_prefix('#'));
+        let filled = !is_off(shape, "filled");
+        (filled.then_some(own), !is_off(shape, "stroked"))
+    };
+    let colour = fill.flatten().filter(|c| c.len() == 6 && is_hex(c));
+    let colour = colour.filter(|c| !c.eq_ignore_ascii_case("ffffff"));
+    (line || colour.is_some()).then(|| look(colour, None))
+}
+
+/// Whether `t` is so many spaces that nobody typed them between words.
+fn is_long_space(t: Node) -> bool {
+    let words = t.text().unwrap_or_default();
+    words.chars().count() > 5 && words.chars().all(char::is_whitespace)
 }
 
 /// Whether the content control `n` is a box to tick, and one that is ticked.

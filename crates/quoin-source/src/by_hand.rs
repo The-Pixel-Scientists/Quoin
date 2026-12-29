@@ -12,7 +12,12 @@ use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 use crate::counting::SIGNS;
 use crate::items::counted;
 use crate::marks::between;
-use crate::{Across, Block, BlockKind, Document, EditError, Patch, callee_name, sign_len};
+use crate::pieces::ACROSS;
+use crate::settings::{HEADING_TEXT, RULED};
+use crate::tabs::TAB;
+use crate::{
+    Across, Block, BlockKind, Document, EditError, Patch, StyleLook, callee_name, sign_len,
+};
 
 /// The most letters a heading made by hand has.
 const LONGEST: usize = 100;
@@ -90,6 +95,8 @@ struct Line {
     range: Range<usize>,
     text: String,
     look: Look,
+    /// The colour of all its letters, as Typst.
+    colour: Option<String>,
     /// Whether it has more in it than words, such as an equation.
     mixed: bool,
 }
@@ -228,7 +235,8 @@ fn held_in<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
 }
 
 /// How the whole of `text` looks, and whether it is plain words but for that.
-fn look_of(text: &str) -> (Look, bool) {
+fn look_of(text: &str) -> (Look, Option<String>, bool) {
+    let mut colour = None;
     let mut look = Look {
         size: 1.0,
         strong: false,
@@ -240,6 +248,12 @@ fn look_of(text: &str) -> (Look, bool) {
     loop {
         let quiet = |k: SyntaxKind| matches!(k, SyntaxKind::Space | SyntaxKind::Hash);
         let parts: Vec<LinkedNode> = node.children().filter(|n| !quiet(n.kind())).collect();
+        // A number, a tab and the words may each be in bold.
+        let strong = |n: &LinkedNode| n.kind() == SyntaxKind::Strong;
+        let tab = |n: &LinkedNode| n.kind() == SyntaxKind::Escape && n.leaf_text() == TAB;
+        if parts.len() > 1 && parts.iter().all(|n| strong(n) || tab(n)) {
+            look.strong = true;
+        }
         let [one] = parts.as_slice() else { break };
         let Some(next) = held_in(one) else { break };
         let callee = one.children().next().and_then(|c| callee_name(c.get()));
@@ -251,6 +265,10 @@ fn look_of(text: &str) -> (Look, bool) {
                 let size = text[one.offset()..next.offset()].split_once("size: ");
                 let size = size.and_then(|(_, s)| s[..s.find("em")?].trim().parse::<f64>().ok());
                 look.size *= size.unwrap_or(1.0);
+                let fill = text[one.offset()..next.offset()].split_once("fill: ");
+                let fill = fill.and_then(|(_, s)| Some(&s[..s.find(')')? + 1]));
+                let known = |c: &&str| c.starts_with("rgb(\"") && c.ends_with("\")");
+                colour = colour.or(fill.filter(known).map(str::to_string));
             }
             _ => break,
         }
@@ -269,7 +287,7 @@ fn look_of(text: &str) -> (Look, bool) {
                 | SyntaxKind::Link
         )
     };
-    (look, node.get().children().all(words))
+    (look, colour, node.get().children().all(words))
 }
 
 impl Document {
@@ -324,7 +342,7 @@ impl Document {
             || self.title_words(block).is_some()
             || self.is_quotation(block)
             || self.is_page_break(block)
-            || self.styled_words(block).is_some()
+            || (self.styled_words(block).is_some() && self.hung(block).is_none())
             || self.slot_marker(block).is_some()
         {
             return None;
@@ -337,15 +355,44 @@ impl Document {
         }
         let whole = b.range.start..b.range.start + s[b.range.clone()].trim_end().len();
         let range = aligned.map_or(whole, |(words, _)| words);
+        let range = self.hung(block).unwrap_or(range);
         let text = self.plain_text(range.clone());
-        let (look, plain) = look_of(&s[range.clone()]);
+        let (look, colour, plain) = look_of(&s[range.clone()]);
         (!text.trim().is_empty()).then_some(Line {
             block,
             range,
             text,
             look: Look { centred, ..look },
+            colour,
             mixed: !plain,
         })
+    }
+
+    /// The words of the paragraph at `block` where its style does no more than
+    /// set its other lines further in, as those with a typed number often are.
+    fn hung(&self, block: usize) -> Option<Range<usize>> {
+        let words = self.styled_words(block)?;
+        let name = self.paragraph_style(block)?;
+        let style = self.own_styles().iter().find(|s| s.name == name)?;
+        let look = style.look.as_ref()?;
+        let only = StyleLook {
+            hang: look.hang,
+            ..StyleLook::default()
+        };
+        (look.hang.is_some() && *look == only).then_some(words)
+    }
+
+    /// Has the paragraph at `block` start its lines where the others do.
+    fn unhang(&mut self, block: usize) -> Result<(), EditError> {
+        let Some(words) = self.hung(block) else {
+            return Ok(());
+        };
+        let patch = Patch {
+            range: self.own_words(block),
+            text: self.source()[words].into(),
+        };
+        self.apply_locked(&patch)?;
+        Ok(())
     }
 
     /// The table or picture in block `b` that has no caption: where its call is.
@@ -678,12 +725,13 @@ impl Document {
         let mut centred = false;
         // For each heading, whether it had no number.
         let mut without = Vec::new();
+        let shared = self.shared_colour(&these);
         // From the last, so that the ones before stay where they are.
         these.sort_by_key(|t| std::cmp::Reverse(t.blocks.start));
         for one in these {
             let mut next = doc.clone();
             // One that can't be is left as it is, and the others are made.
-            match next.make_one(one, numbers) {
+            match next.make_one(one, numbers, shared.as_deref()) {
                 Ok(()) => doc = next,
                 Err(_) => continue,
             }
@@ -711,7 +759,66 @@ impl Document {
             let patch = doc.set_doc_setting("title", "align", Some("center"))?;
             doc.apply_locked(&patch)?;
         }
+        if let Some(colour) = &shared {
+            let patch = doc.set_doc_setting(HEADING_TEXT, "fill", Some(colour))?;
+            doc.apply_locked(&patch)?;
+        }
+        if !without.is_empty() {
+            let mut next = doc.clone();
+            if next.rule_headings().is_ok() {
+                doc = next;
+            }
+        }
         Ok(self.whole_between(&doc))
+    }
+
+    /// The colour that the main headings among `these` have, where no other
+    /// heading has a different one and the document has none already.
+    fn shared_colour(&self, these: &[&ByHand]) -> Option<String> {
+        let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+        if self.blocks().iter().any(real) {
+            return None;
+        }
+        let heads = these.iter().filter_map(|t| match t.what {
+            Meant::Heading(level) => Some((level, self.line(t.blocks.start)?.colour)),
+            _ => None,
+        });
+        let heads: Vec<(u8, Option<String>)> = heads.collect();
+        let main = heads.iter().map(|(level, _)| *level).min()?;
+        let shared = heads.iter().find_map(|(_, colour)| colour.clone())?;
+        let goes = |(level, colour): &(u8, Option<String>)| match colour {
+            Some(colour) => *colour == shared,
+            None => *level > main,
+        };
+        heads.iter().all(goes).then_some(shared)
+    }
+
+    /// Has the main headings draw the line under them, where each of them has
+    /// one of its own there.
+    fn rule_headings(&mut self) -> Result<(), EditError> {
+        let blocks = self.blocks();
+        let lines: Option<Vec<usize>> = (0..blocks.len())
+            .filter(|i| blocks[*i].kind == BlockKind::Heading(1))
+            .map(|i| {
+                let solid = |n: &usize| !matches!(blocks[*n].kind, BlockKind::Break);
+                let next = (i + 1..blocks.len()).find(solid)?;
+                let text = self.source()[blocks[next].range.clone()].trim();
+                (text == ACROSS).then_some(next)
+            })
+            .collect();
+        let Some(lines) = lines.filter(|l| l.len() > 1) else {
+            return Ok(());
+        };
+        for line in lines.into_iter().rev() {
+            let (patch, _) = self.remove_piece(line)?;
+            self.apply_locked(&patch)?;
+        }
+        if self.ruled().is_none() {
+            let (func, name) = RULED;
+            let patch = self.set_doc_setting(func, name, Some("true"))?;
+            self.apply_locked(&patch)?;
+        }
+        Ok(())
     }
 
     /// The patch that makes this document read as `next` does, which cuts
@@ -747,13 +854,31 @@ impl Document {
 
     /// Makes `one` of them real, a heading without the number typed before it
     /// where Quoin is to number them.
-    fn make_one(&mut self, one: &ByHand, numbers: bool) -> Result<(), EditError> {
+    fn make_one(
+        &mut self,
+        one: &ByHand,
+        numbers: bool,
+        shared: Option<&str>,
+    ) -> Result<(), EditError> {
         let first = one.blocks.start;
+        if !matches!(one.what, Meant::Contents | Meant::HeadingNumbers) {
+            for block in one.blocks.clone() {
+                self.unhang(block)?;
+            }
+        }
         match &one.what {
             Meant::HeadingNumbers => {}
             Meant::Title => {
                 self.aside(first)?;
+                let colour = self.line(first).and_then(|l| l.colour);
                 self.plainly(first)?;
+                // The rule for the headings is one for the title too.
+                if let Some(colour) = colour.filter(|c| shared != Some(c)) {
+                    let words = self.own_words(first);
+                    let text = format!("#text(fill: {colour})[{}]", &self.source()[words.clone()]);
+                    let patch = Patch { range: words, text };
+                    self.apply(&patch)?;
+                }
                 let patch = self.set_title(first)?;
                 self.apply(&patch)?;
             }

@@ -690,10 +690,11 @@ function endLine(view: PMView) {
   if (now && node.nodeType === Node.TEXT_NODE && now.anchorNode !== node) now.collapse(node, offset);
 }
 
-/** What the line of a cell with the cursor is: an item of a list, or none. */
+/** What the line of a cell with the cursor is: an item of a list, a heading, or neither. */
 function lineIn({ $head }: Selection): BlockKind {
   const marks = [...$head.marks(), ...($head.nodeBefore?.marks ?? [])];
-  const marker = marks.find((m) => m.type.name === 'line')?.attrs['marker'] as string | undefined;
+  const { marker, depth } = (marks.find((m) => m.type.name === 'line')?.attrs ?? {}) as { marker?: string; depth?: number };
+  if (marker === 'heading') return { type: 'heading', level: depth! };
   return { type: marker === undefined ? 'paragraph' : marker === 'enum' ? 'enum_item' : 'list_item' };
 }
 
@@ -1707,7 +1708,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const put: Edit = { op: 'setBlockKind', block: block.index, kind, ...here };
           return level === null || latest.current.headingSides[level] === side ? [put] : [put, { op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: side }];
         }
-        if (block?.role === 'cell' && ['paragraph', 'listItem', 'enumItem'].includes(kind.type)) {
+        if (block?.role === 'cell' && ['paragraph', 'heading', 'listItem', 'enumItem'].includes(kind.type)) {
           const r = state.selection instanceof TextSelection ? toSourceRange(bb, from, to) : null;
           return r ? [{ op: 'listInCell', ...r, kind }] : [];
         }

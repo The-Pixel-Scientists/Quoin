@@ -244,3 +244,122 @@ fn a_typed_table_of_contents_is_kept_up_from_then_on() {
     let menu = "*Menu*\n\nTea\\.\\.\\.\\.2\n\nCoffee\\.\\.\\.\\.3\n\nCake\\.\\.\\.\\.4\n\n*Drinks*\n\nAsk us.\n";
     assert!(found(menu).iter().all(|f| f.0 != Meant::Contents));
 }
+
+#[test]
+fn numbers_with_a_tab_and_lines_further_in_are_seen() {
+    let item = |words: &str| format!("#hanging-indent[{words}]\n\n");
+    let source = [
+        "The harbour users met in December.\n\n".to_string(),
+        item("*1\\.*\\u{9}*Minutes of the last meeting*"),
+        "These were agreed.\n\n".into(),
+        item("*2\\.*\\u{9}*Any other business*"),
+        item("a)\\u{9}Rosa asked for a new notice board."),
+        item("b)\\u{9}The slipway is slippery."),
+        item("Rosa Vale. _Tides_. Quay Press."),
+    ]
+    .concat();
+    let styles = "#let hanging-indent(body) = block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() })\n";
+    let open = || {
+        let mut doc = Document::open(source.clone(), Config::default());
+        doc.use_own_styles(styles);
+        doc
+    };
+    let mut doc = open();
+    let what: Vec<_> = doc.by_hand().into_iter().map(|f| f.what).collect();
+    assert_eq!(
+        what,
+        [
+            Meant::HeadingNumbers,
+            Meant::Heading(1),
+            Meant::Heading(1),
+            Meant::Numbers
+        ]
+    );
+    let patch = doc.make_real(&[0, 1, 2, 3]).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    let made = doc.source();
+    for part in [
+        "\n= Minutes of the last meeting\n",
+        "\n= Any other business\n",
+        "+ Rosa asked for a new notice board.\n+ The slipway is slippery.\n",
+        // A list of sources keeps its style.
+        "#hanging-indent[Rosa Vale. _Tides_. Quay Press.]",
+    ] {
+        assert!(made.contains(part), "{made}");
+    }
+}
+
+#[test]
+fn what_is_in_a_box_of_the_documents_own_is_seen() {
+    let source = "= Skills\n\nOne.\n\n#boxed[\n\n*At a glance*\n\nTen years on boats\n\n• One\n\n• Two\n\n]\n\nMore.\n";
+    let config = Config {
+        paragraph_styles: vec!["boxed".into()],
+        ..Config::default()
+    };
+    let mut doc = Document::open(source, config);
+    let all = doc.by_hand();
+    let whats: Vec<&Meant> = all.iter().map(|f| &f.what).collect();
+    assert_eq!(whats, [&Meant::Heading(2), &Meant::Bullets]);
+    let patch = doc.make_real(&[0, 1]).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "= Skills\n\nOne.\n\n#boxed[\n\n== At a glance\n\nTen years on boats\n\n- One\n- Two\n\n]\n\nMore.\n"
+    );
+}
+
+#[test]
+fn a_line_under_each_heading_goes_with_the_headings() {
+    let line = "#line(length: 100%)\n\n";
+    let head = |words: &str| format!("#text(size: 1.3em)[*{words}*]\n\n");
+    let cv = |last: &str| {
+        let heads = ["Work", "School", "Skills"].map(head);
+        let [one, two, three] = heads;
+        format!(
+            "#text(size: 2em)[*Jo Marsh*]\n\nBoats.\n\n{one}{line}A.\n\n{two}{line}B.\n\n{three}{last}C.\n"
+        )
+    };
+    let made = tidied(&cv(line), &[]);
+    assert!(
+        made.contains("#show heading.where(level: 1): set block("),
+        "{made}"
+    );
+    assert!(
+        made.ends_with("= Work\n\nA.\n\n= School\n\nB.\n\n= Skills\n\nC.\n"),
+        "{made}"
+    );
+    let coloured = |words: &str, title: &str| {
+        let words = words.replace("*]\n", "*]]\n");
+        let words = words.replace("#text(size: 2em)", &format!("{title}#text(size: 2em)"));
+        words.replace(
+            "#text(size: 1.3em)",
+            "#text(fill: rgb(\"#1f3864\"))[#text(size: 1.3em)",
+        )
+    };
+    let navy = "#text(fill: rgb(\"#1f3864\"))[";
+    let blue = tidied(&coloured(&cv(line), navy), &[]);
+    assert!(
+        blue.contains("or(title): set text(fill: rgb(\"#1f3864\"))\n"),
+        "{blue}"
+    );
+    assert!(blue.contains("#title[Jo Marsh]"), "{blue}");
+    // A smaller one in black goes with them, and a main one does not.
+    let with = |more: &str| tidied(&(coloured(&cv(line), navy) + more), &[]);
+    assert!(with("\n*Boats*\n\nD.\n").contains("or(title): set text(fill"));
+    let black = with("\n#text(size: 1.3em)[*Boats*]\n\nD.\n");
+    assert!(!black.contains("or(title)"), "{black}");
+    let red = "#text(fill: rgb(\"#c00000\"))[";
+    let red = tidied(&coloured(&cv(line), red), &[]);
+    assert!(
+        red.contains("#title[#text(fill: rgb(\"#c00000\"))[Jo Marsh]]"),
+        "{red}"
+    );
+    assert!(blue.contains("= Work\n\nA."), "{blue}");
+    // One without a line would get one.
+    let kept = tidied(&cv(""), &[]);
+    assert!(!kept.contains("#show"), "{kept}");
+    assert!(
+        kept.contains("= Work\n\n#line(length: 100%)\n\nA."),
+        "{kept}"
+    );
+}

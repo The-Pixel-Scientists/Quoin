@@ -54,7 +54,7 @@ export type Inline =
   | { type: 'call'; name: string; args?: Arg[]; range: SourceRange; marks: Mark[] }
   | { type: 'comment'; range: SourceRange }
   /** Where an item of a list in a cell starts (issue #441). Its words follow, up to `end`. */
-  | { type: 'item'; sign: 'bullet' | 'enum' | 'tick' | 'done'; number?: number; depth: number; /** How many numbered lists it is in. */ level: number; range: SourceRange; end: number };
+  | { type: 'item'; sign: 'bullet' | 'enum' | 'tick' | 'done' | 'heading'; number?: number; depth: number; /** How many numbered lists it is in, or the level of a heading. */ level: number; range: SourceRange; end: number };
 
 export type BlockKind =
   | { type: 'paragraph' }
@@ -890,7 +890,7 @@ export function drawnEquation(chip: PMNode): HTMLElement {
   return el;
 }
 
-const SIGNS: Readonly<Record<string, string>> = { tick: '☐', done: '☑' };
+const SIGNS: Readonly<Record<string, string>> = { tick: '☐', done: '☑', heading: '' };
 
 export const schema = new Schema({
   nodes: {
@@ -1118,7 +1118,7 @@ export const schema = new Schema({
       attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, page: { default: null }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, /** Its caption, with the number the pages print. */ caption: { default: null }, /** That caption is plain words. */ plain: { default: false }, /** It is as a letter on the line. */ within: { default: false }, ...rowAttrs },
       toDOM: (n) => ['span', { class: 'q-picture q-shot', contenteditable: 'false' }, n.attrs['path'] as string],
     },
-    // What an item of a list in a cell starts with (issue #441).
+    // What an item of a list in a cell starts with (issue #441), or a heading there: its number, if the pages print one.
     sign: {
       group: 'inline',
       inline: true,
@@ -1136,10 +1136,10 @@ export const schema = new Schema({
     },
   },
   marks: {
-    // The line of a list in a cell that words are in. First, so that it is around the others.
+    // The line of a list in a cell that words are in, or the heading, whose level is its `depth`. First, so that it is around the others.
     line: {
       attrs: { from: { default: 0 }, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
-      toDOM: (m) => ['span', { class: 'q-line', style: `margin-inline-start: ${1.3 + 1.3 * (m.attrs['depth'] as number)}em` }, 0],
+      toDOM: ({ attrs: { marker, depth } }) => (marker === 'heading' ? ['span', { class: `q-line q-line-heading q-line-h${depth as number}`, role: 'heading', 'aria-level': String(depth) }, 0] : ['span', { class: 'q-line', style: `margin-inline-start: ${1.3 + 1.3 * (depth as number)}em` }, 0]),
     },
     strong: { toDOM: () => ['strong', 0] },
     emph: { toDOM: () => ['em', 0] },
@@ -2049,10 +2049,12 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     for (const [n, i] of inlines.entries()) {
       while (lines.length > 0 && i.range.start >= lines.at(-1)!.end) lines.pop();
       if (i.type === 'item') {
-        const number = i.number === undefined ? null : inPattern(pattern === CLAUSES ? '1.' : pattern, i.level, i.number);
-        const mark = schema.marks['line']!.create({ from: i.range.start, depth: i.depth, marker: i.sign, number });
+        const heading = i.sign === 'heading';
+        const number = heading ? (before.get(i.range.start) ?? null) : i.number === undefined ? null : inPattern(pattern === CLAUSES ? '1.' : pattern, i.level, i.number);
+        const depth = heading ? i.level : i.depth;
+        const mark = schema.marks['line']!.create({ from: i.range.start, depth, marker: i.sign, number });
         lines.push({ mark, end: i.end });
-        content.push(schema.nodes['sign']!.create({ from: i.range.start, to: i.range.end, marker: i.sign, number, depth: i.depth }, null, [...around, mark]));
+        content.push(schema.nodes['sign']!.create({ from: i.range.start, to: i.range.end, marker: i.sign, number, depth }, null, [...around, mark]));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range, sign: true });
         at += 1;
         continue;

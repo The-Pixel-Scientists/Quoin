@@ -27,6 +27,7 @@ mod styles;
 mod table;
 mod tabs;
 mod template;
+mod typed;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
@@ -155,6 +156,7 @@ fn read_with(
         text_width: tabs::text_width(body),
         tabs: Default::default(),
         keeps_tabs: false,
+        cover: false,
         size: Page::default().size,
         columns: 1,
         page_columns: 1,
@@ -397,6 +399,8 @@ struct Word<'a> {
     tabs: (Option<NodeId>, HashMap<NodeId, tabs::Tab>),
     /// Whether what is read now lines words up with them.
     keeps_tabs: bool,
+    /// Whether that is on the cover that Word puts in front.
+    cover: bool,
     /// The document's paper.
     size: PageSize,
     /// How many columns the text is in, from 1, and most of the document.
@@ -473,6 +477,7 @@ impl Word<'_> {
                     PageBreak | ColumnBreak | NewPage(..) | Turn(_) | Bibliography { .. }
                 )
             });
+            blocks = typed::lists(blocks);
         }
         blocks
     }
@@ -881,11 +886,7 @@ impl Word<'_> {
             usual_names(&mut doc.blocks);
         }
         if !doc.numbered {
-            for b in on_page_mut(&mut doc.blocks) {
-                if let Block::Heading { unnumbered, .. } = b {
-                    *unnumbered = false;
-                }
-            }
+            no_numbers(&mut doc.blocks);
             doc.numbered = drop_typed_numbers(&mut doc.blocks);
         }
 
@@ -939,6 +940,25 @@ fn usual_names(blocks: &mut [Block]) {
             Block::Terms(terms) => terms.iter_mut().for_each(|(_, b)| usual_names(b)),
             Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
                 usual_names(inner)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Has no heading say that it has no number, where none has one.
+fn no_numbers(blocks: &mut [Block]) {
+    for b in blocks {
+        match b {
+            Block::Heading { unnumbered, .. } => *unnumbered = false,
+            Block::Table(t) => {
+                let cells = t.header.iter_mut().chain(&mut t.rows).flatten();
+                cells.for_each(|c| no_numbers(&mut c.blocks));
+            }
+            Block::List { items, .. } => items.iter_mut().for_each(|i| no_numbers(i)),
+            Block::Terms(terms) => terms.iter_mut().for_each(|(_, b)| no_numbers(b)),
+            Block::Quote(inner) | Block::Aligned(_, inner) | Block::Boxed(_, inner) => {
+                no_numbers(inner)
             }
             _ => {}
         }

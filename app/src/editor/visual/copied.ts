@@ -79,7 +79,7 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
 
 const MARKS = {
   ...DOMSerializer.marksFromSchema(schema),
-  line: (mark: Mark): DOMOutputSpec => ['div', { class: `q-item q-${mark.attrs['marker'] as string}`, 'data-depth': String(mark.attrs['depth']), 'data-number': (mark.attrs['number'] as string | null) ?? undefined }, 0],
+  line: (mark: Mark): DOMOutputSpec => mark.attrs['marker'] === 'heading' ? [`h${mark.attrs['depth'] as number}`, { class: 'q-block' }, 0] : ['div', { class: `q-item q-${mark.attrs['marker'] as string}`, 'data-depth': String(mark.attrs['depth']), 'data-number': (mark.attrs['number'] as string | null) ?? undefined }, 0],
   link: (mark: Mark): DOMOutputSpec => {
     const url = mark.attrs['url'] as string | null;
     return isAddress(url) ? ['a', { href: url }, 0] : ['span', 0];
@@ -163,7 +163,7 @@ export class Copier extends DOMSerializer {
 }
 
 /** What stands before the words of an item. */
-const signOf = ({ attrs }: PMNode) => `${'  '.repeat(attrs['depth'] as number)}${(attrs['number'] as string | null) ?? BOXES[attrs['marker'] as string] ?? '-'} `;
+const signOf = ({ attrs }: PMNode) => (attrs['marker'] === 'heading' ? ((attrs['number'] as string | null) ?? '') : `${'  '.repeat(attrs['depth'] as number)}${(attrs['number'] as string | null) ?? BOXES[attrs['marker'] as string] ?? '-'} `);
 
 const leafText = (leaf: PMNode) => (leaf.type.name === 'chip' ? chipText(leaf) : leaf.type.name === 'sign' ? `\n${signOf(leaf)}` : '');
 

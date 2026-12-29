@@ -22,6 +22,8 @@ a new row. The numbers can also come from a file, and change when it does: see
   the lines and choose **Bulleted item** or **Numbered item** in the menu beside
   **Pages**. Enter starts the next item, and Enter on an empty one ends the list.
   Backspace at the start of an item takes it out.
+- For a heading in a cell, such as at the side of a CV, choose **Heading 1**, **2** or **3**
+  in the same menu.
 - When a table has grown too wide, **Swap rows and columns** under **More** in its tools
   turns it the other way round. The first column becomes the header row.
 - Cells copied from a spreadsheet and pasted in a table go into its cells, from the one

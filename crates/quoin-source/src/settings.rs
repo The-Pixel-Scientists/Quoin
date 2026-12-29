@@ -94,7 +94,7 @@ pub struct DocSettings {
 }
 
 /// `#show heading: set text(..)`, by the name the form gives that rule.
-const HEADING_TEXT: &str = "heading text";
+pub(crate) const HEADING_TEXT: &str = "heading text";
 
 /// Lets a reference to a heading that has no number read as the heading's
 /// words (#215). Typst itself stops there. A heading that refers to itself
@@ -124,7 +124,7 @@ const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
 pub const HEADING_LINES: &str = "#show heading.where(level: 1): set block(width: 100%, inset: (bottom: 0.3em), stroke: (bottom: 0.5pt))\n";
 
 /// The name the form gives that rule.
-const RULED: (&str, &str) = ("heading", "line under");
+pub(crate) const RULED: (&str, &str) = ("heading", "line under");
 
 /// The side of the title. An `#align` round the title would hide it from the
 /// writing, so it is a rule.
@@ -316,7 +316,7 @@ impl Document {
     }
 
     /// Where the rule is that draws a line under each main heading.
-    fn ruled(&self) -> Option<Range<usize>> {
+    pub(crate) fn ruled(&self) -> Option<Range<usize>> {
         let rule = HEADING_LINES.trim_start_matches('#').trim_end();
         let found = self.show_rule(|text| (text == rule).then_some(()))?;
         Some(found.0)

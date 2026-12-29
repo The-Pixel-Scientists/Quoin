@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import { describe, expect, it } from 'vitest';
 
+import headings from './cell-headings-view.json';
 import lists from './cell-lists-view.json';
 import { build, toPm, toSourceRange } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
@@ -16,7 +17,7 @@ import type { Place, VisualEditorHandle } from './VisualEditor.tsx';
 const view = lists as EditorView;
 const after = (words: string) => view.source.indexOf(words) + words.length;
 
-function open() {
+function open(view: EditorView = lists as EditorView) {
   const edits: Edit[] = [];
   const places: (Place | null)[] = [];
   const ref = createRef<VisualEditorHandle>();
@@ -66,8 +67,8 @@ describe('lists in the cells of a table (issue #441)', () => {
     act(() => editor.reveal(after('After')));
     expect(places.at(-1)!.line).toEqual({ type: 'paragraph' });
     act(() => editor.setKind({ type: 'listItem' }));
-    // A heading has no place in a cell.
-    act(() => editor.setKind({ type: 'heading', level: 1 }));
+    // The title has no place in a cell.
+    act(() => editor.setKind({ type: 'title' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'listInCell', from: after('After'), to: after('After'), kind: { type: 'listItem' } }]));
   });
 
@@ -84,5 +85,55 @@ describe('lists in the cells of a table (issue #441)', () => {
     const [one, two] = [...new DOMParser().parseFromString(data['text/html']!, 'text/html').querySelectorAll('td')];
     expect(one!.innerHTML).toBe('<ul class="q-block"><li>two leeks</li><li>stock<ol class="q-block"><li>hot</li></ol></li><li></li></ul>');
     expect(two!.querySelector('ol')!.getAttribute('start')).toBe('3');
+  });
+});
+
+describe('headings in the cells of a table (issue #538)', () => {
+  const headed = headings as EditorView;
+  const in2 = (words: string) => headed.source.indexOf(words) + words.length;
+
+  it('draws them as headings, without their signs', () => {
+    const { box } = open(headed);
+    const found = [...box.querySelectorAll('.q-cell [role="heading"]')].map((h) => [h.getAttribute('aria-level'), h.textContent]);
+    expect(found).toEqual([
+      ['1', 'Skills'],
+      ['2', 'Boats'],
+    ]);
+    expect(box.querySelector('.q-cell .q-chip-locked')).toBeNull();
+  });
+
+  it('says that a line is one, and makes one of another', async () => {
+    const { places, edits, editor, box } = open(headed);
+    act(() => editor.reveal(in2('Boats')));
+    expect(places.at(-1)!.line).toEqual({ type: 'heading', level: 2 });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    act(() => editor.reveal(in2('== ')));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toHaveLength(2));
+    act(() => editor.reveal(in2('Plain')));
+    act(() => editor.setKind({ type: 'heading', level: 1 }));
+    await waitFor(() => expect(edits).toHaveLength(3));
+    expect(edits).toEqual([
+      { op: 'returnInCell', at: in2('Boats') },
+      { op: 'leaveList', at: in2('== ') },
+      { op: 'listInCell', from: in2('Plain'), to: in2('Plain'), kind: { type: 'heading', level: 1 } },
+    ]);
+  });
+
+  it('copies them as headings', () => {
+    const { box } = open(headed);
+    const cells = [...box.querySelectorAll<HTMLElement>('.q-cell')];
+    act(() => {
+      getSelection()!.setBaseAndExtent(cells[0]!, 0, cells[1]!, cells[1]!.childNodes.length);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    const data: Record<string, string> = {};
+    fireEvent.copy(box, { clipboardData: { clearData: () => {}, setData: (type: string, text: string) => (data[type] = text) } });
+    const td = new DOMParser().parseFromString(data['text/html']!, 'text/html').querySelector('td')!;
+    expect(td.querySelector('h1')!.textContent).toBe('Skills');
+    expect(td.querySelector('h2')!.textContent).toBe('Boats');
+    expect(td.querySelector('li')!.textContent).toBe('rope');
+    expect(data['text/plain']).toBe('Skills\nBoats\n- rope\tPlain');
   });
 });

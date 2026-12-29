@@ -255,3 +255,48 @@ fn the_lines_of_a_cell_become_a_list_and_back() {
     let nested = "[\n    - |a\n      + in\n    - b|\n  ]";
     assert_eq!(plain(nested), "[\n    |a\n      + in\n\n    b|\n  ]");
 }
+
+#[test]
+fn headings_in_a_cell_are_written_in() {
+    let doc = open(&table("[\n    = Work\n\n    Boats.\n  ]"));
+    let shown = format!("{:?}", doc.view());
+    assert!(shown.contains("sign: Heading"), "{shown}");
+    assert!(shown.contains("level: 1"), "{shown}");
+    assert!(!shown.contains("Chip"), "{shown}");
+
+    assert_eq!(
+        enter("[\n    == Work|\n\n    Boats.\n  ]"),
+        "[\n    == Work\n\n    |\\ Boats.\n  ]"
+    );
+    assert_eq!(
+        enter("[\n    = Work|\n    - Boats\n  ]"),
+        "[\n    = Work\n\n    |\n    - Boats\n  ]"
+    );
+    assert_eq!(enter("[= Work|]"), "[= Work\n\n   |]");
+    assert_eq!(enter("[= Wo|rk]"), "[= Wo\n\n   |rk]");
+    assert_eq!(leave("[= |Work]"), "[|Work]");
+    assert_eq!(
+        leave("[\n    A.\n    = |Work\n    Boats.\n  ]"),
+        "[\n    A.\n\n    |Work\n\n    Boats.\n  ]"
+    );
+    assert_eq!(typed("[= |]", "W"), "[= W|]");
+    assert_eq!(typed("[= Wo|k]", "r"), "[= Wor|k]");
+}
+
+#[test]
+fn a_line_in_a_cell_becomes_a_heading_and_back() {
+    let made = |cell: &str, kind: Option<BlockKind>| {
+        made(cell, |doc, at| {
+            let (patch, now) = doc.list_in_cell(at..at, kind.as_ref()).unwrap();
+            (patch, now.start)
+        })
+    };
+    let two = Some(BlockKind::Heading(2));
+    let done = "[== Wo|rk\n\n   Boats]";
+    assert_eq!(made("[Wo|rk \\ Boats]", two.clone()), done);
+    assert_eq!(made("[= Wo|rk\n\nBoats]", two.clone()), done);
+    assert_eq!(made("[- Wo|rk\n- Boats]", two), "[== Wo|rk\n   - Boats]");
+    assert_eq!(made("[== Wo|rk\n\nBoats]", None), "[Wo|rk \\ Boats]");
+    let item = Some(BlockKind::ListItem);
+    assert_eq!(made("[== Wo|rk\n\nBoats]", item), "[- Wo|rk\n\n   Boats]");
+}

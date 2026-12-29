@@ -138,7 +138,7 @@ pub enum Inline {
     /// A comment inside a paragraph.
     Comment { range: Range<usize> },
     /// Where an item of a list in brackets starts, such as in a cell
-    /// (issue #441). Its words follow, up to `end`, with the items in it.
+    /// (issue #441), or a heading. Its words follow, up to `end`, with the items in it.
     Item {
         sign: ItemSign,
         /// The number of one in a numbered list.
@@ -146,7 +146,7 @@ pub enum Inline {
         number: Option<usize>,
         /// How many items it is in.
         depth: usize,
-        /// How many of them have a number.
+        /// How many of them have a number, or the level of a heading.
         level: usize,
         /// Its sign, with the space after it.
         range: Range<usize>,
@@ -162,6 +162,7 @@ pub enum ItemSign {
     Enum,
     Tick,
     Done,
+    Heading,
 }
 
 /// Strong or emphasis around a run.
@@ -490,6 +491,7 @@ impl Walker<'_> {
         });
         let range = inner_sign(self.doc.source(), o, marker.len());
         let sign = match self.src(&range).chars().rfind(|c| ticks::BOXES.contains(c)) {
+            _ if n.kind() == SyntaxKind::Heading => ItemSign::Heading,
             _ if number.is_some() => ItemSign::Enum,
             Some(sign) if sign == ticks::BOXES[0] => ItemSign::Tick,
             Some(_) => ItemSign::Done,
@@ -500,7 +502,10 @@ impl Walker<'_> {
             sign,
             number,
             depth: self.items.len(),
-            level: self.items.iter().filter(|numbered| **numbered).count(),
+            level: match sign {
+                ItemSign::Heading => marker.len(),
+                _ => self.items.iter().filter(|numbered| **numbered).count(),
+            },
             range,
             end: (o + n.len()).max(words),
         });

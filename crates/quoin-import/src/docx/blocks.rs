@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::lines::shade;
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level, twips};
-use super::{MAX_DEPTH, Target, Word, equations, sizes, words_in};
+use super::{MAX_DEPTH, Target, Word, equations, forms, sizes, words_in};
 use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
@@ -153,12 +153,11 @@ impl Word<'_> {
                 }
             }
             "sdt" => {
-                let contents = child(n, "sdtPr")
+                let gallery = child(n, "sdtPr")
                     .and_then(|p| child(p, "docPartObj"))
                     .and_then(|p| child(p, "docPartGallery"))
-                    .and_then(|g| attr(g, "val"))
-                    == Some("Table of Contents");
-                if contents {
+                    .and_then(|g| attr(g, "val"));
+                if gallery == Some("Table of Contents") {
                     let first = all(n, "p").next();
                     if first.is_some_and(|p| self.starts_page(p)) {
                         out.push(Piece::Block(Block::PageBreak));
@@ -167,7 +166,11 @@ impl Word<'_> {
                 } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
                     out.push(Piece::Block(Works::list()));
                 } else if let Some(inside) = child(n, "sdtContent") {
-                    self.pieces(inside, out);
+                    if gallery == Some("Cover Pages") {
+                        self.cover(inside, out);
+                    } else {
+                        self.pieces(inside, out);
+                    }
                 }
             }
             "AlternateContent" => {
@@ -198,8 +201,27 @@ impl Word<'_> {
         }
     }
 
+    /// The cover from Word's own gallery in `node`, with its title and what
+    /// is under that first. Their text boxes come in any order.
+    fn cover(&mut self, node: Node, out: &mut Vec<Piece>) {
+        let mut found = Vec::new();
+        let outside = std::mem::replace(&mut self.cover, true);
+        self.pieces(node, &mut found);
+        self.cover = outside;
+        found.sort_by_key(|p| match p {
+            Piece::Block(Block::Heading { level: 0, .. }) => 0,
+            Piece::Block(Block::Paragraph(runs))
+                if matches!(&runs[..], [Inline::Marked(Mark::Emphasis, _)]) =>
+            {
+                1
+            }
+            _ => 2,
+        });
+        out.extend(found);
+    }
+
     /// The style of the document's own for a box that looks like `look`.
-    fn box_style(&mut self, look: StyleLook) -> String {
+    pub(super) fn box_style(&mut self, look: StyleLook) -> String {
         let same = |(_, s): &&(String, Style)| s.look == look && !s.character;
         match self.styled.iter().find(same) {
             Some((_, style)) => style.name.clone(),
@@ -292,6 +314,8 @@ impl Word<'_> {
             .map(str::to_string)
             .or_else(|| self.styles.normal.clone());
         let role = self.role_of(style.as_deref(), settings);
+        let on_cover = self.cover.then(|| forms::on_cover(node)).flatten();
+        let role = on_cover.unwrap_or(role);
         let role = self.role_in_list(role, self.list_of(style.as_deref(), settings).as_ref());
 
         let was_contents = self.contents_field();
@@ -321,6 +345,9 @@ impl Word<'_> {
         line.close_to(0);
         settle_rules(&mut line.done);
         settle_gaps(&mut line.done);
+        let tab = |r: &&Inline| **r == Inline::Tab;
+        line.set_in =
+            line.done.first() == Some(&Inline::Tab) && line.done.iter().filter(tab).count() == 1;
         settle_tabs(&mut line.done);
         for f in &mut self.fields {
             f.wraps = 0;
@@ -492,6 +519,7 @@ impl Word<'_> {
             mut bookmarks,
             caption,
             numbered,
+            set_in,
             ..
         } = line;
         let empty = is_empty(&runs);
@@ -737,6 +765,21 @@ impl Word<'_> {
                         style: self.box_style(look),
                         body: runs,
                     },
+                    // All of its lines are further in then, as those of the
+                    // one before are after its first.
+                    None if hangs.is_some() && set_in => {
+                        if bookmarks.is_empty()
+                            && let Some(Piece::Block(Block::Styled { style, body })) =
+                                out.last_mut()
+                            && *style == self.hanging_style(hangs.unwrap_or_default())
+                            && is_label(body)
+                        {
+                            body.push(Inline::LineBreak);
+                            body.append(&mut runs);
+                            return;
+                        }
+                        Block::Paragraph(runs)
+                    }
                     None if hangs.is_some() => Block::Styled {
                         style: self.hanging_style(hangs.unwrap_or_default()),
                         body: runs,
@@ -1480,6 +1523,16 @@ fn space_of(node: Node) -> Option<Space> {
     (SOME..=MANY)
         .contains(&lines)
         .then_some(Space::Lines(lines))
+}
+
+/// Whether `runs` start with words and a tab, as "Present:" has names after
+/// it, and with no number.
+fn is_label(runs: &[Inline]) -> bool {
+    let tab = runs.iter().position(|r| *r == Inline::Tab);
+    tab.is_some_and(|at| {
+        let words = plain(&runs[..at]);
+        words.chars().filter(|c| c.is_alphabetic()).count() > 2
+    })
 }
 
 /// Whether `runs` print nothing.

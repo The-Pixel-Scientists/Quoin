@@ -159,22 +159,25 @@
                   "type": "text"
                 },
                 {
-                  "exact": false,
-                  "marks": [],
+                  "depth": 0,
+                  "end": 155,
+                  "level": 1,
                   "range": {
-                    "end": 146,
-                    "start": 144
-                  },
-                  "text": "\n\n",
-                  "type": "text"
-                },
-                {
-                  "label": "= Heading",
-                  "range": {
-                    "end": 155,
+                    "end": 148,
                     "start": 146
                   },
-                  "type": "chip"
+                  "sign": "heading",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 155,
+                    "start": 148
+                  },
+                  "text": "Heading",
+                  "type": "text"
                 },
                 {
                   "depth": 0,
@@ -368,8 +371,8 @@
       "tables": 0
     },
     "blocks": 3,
-    "characters": 54,
-    "words": 9
+    "characters": 60,
+    "words": 10
   },
   "running": {
     "footer": "",

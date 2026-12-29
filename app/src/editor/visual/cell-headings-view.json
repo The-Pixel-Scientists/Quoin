@@ -1,0 +1,229 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 20,
+                "start": 19
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "depth": 0,
+                  "end": 38,
+                  "level": 1,
+                  "range": {
+                    "end": 32,
+                    "start": 30
+                  },
+                  "sign": "heading",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 38,
+                    "start": 32
+                  },
+                  "text": "Skills",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 52,
+                  "level": 2,
+                  "range": {
+                    "end": 47,
+                    "start": 44
+                  },
+                  "sign": "heading",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 52,
+                    "start": 47
+                  },
+                  "text": "Boats",
+                  "type": "text"
+                },
+                {
+                  "depth": 0,
+                  "end": 64,
+                  "level": 0,
+                  "range": {
+                    "end": 60,
+                    "start": 58
+                  },
+                  "sign": "bullet",
+                  "type": "item"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 64,
+                    "start": 60
+                  },
+                  "text": "rope",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 68,
+                "start": 24
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 76,
+                    "start": 71
+                  },
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 81,
+                    "start": 76
+                  },
+                  "text": "Plain",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 84,
+                    "start": 81
+                  },
+                  "text": " ",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 85,
+                "start": 70
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 88,
+            "start": 0
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 88,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 90,
+        "start": 88
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 96,
+            "start": 90
+          },
+          "text": "After.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 97,
+            "start": 96
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 97,
+        "start": 90
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": [
+      30,
+      44
+    ]
+  },
+  "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 4
+    },
+    "blocks": 2,
+    "characters": 31,
+    "words": 5
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#table(\n  columns: 2,\n  [\n    = Skills\n\n    == Boats\n\n    - rope\n  ], [\n    Plain\n  ],\n)\n\nAfter.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}
