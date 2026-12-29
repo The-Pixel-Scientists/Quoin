@@ -2,6 +2,9 @@
 tests/corpus/** -text
 crates/quoin-import/tests/word/** -text
 crates/quoin-import/tests/latex/** -text
+crates/quoin-import/tests/odt/** -text
+crates/quoin-import/tests/rtf/** -text
+crates/quoin-import/tests/web/** -text
 
 # Built into the app and copied into documents: the same bytes on every system.
 src-tauri/starters/** text eol=lf
