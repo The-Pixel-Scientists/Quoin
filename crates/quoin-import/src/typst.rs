@@ -12,7 +12,8 @@ use std::fmt::Write as _;
 use quoin_source::{
     APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, Document, EVEN_COLUMNS,
     INDEX_FILE, ITEMS, LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER,
-    TOGETHER_FITS, UNNUMBERED, round_blocks, unnumbered_rule, with_tabs, with_ticks,
+    TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks, unnumbered_rule, with_tabs,
+    with_ticks,
 };
 
 use crate::model::{
@@ -492,12 +493,7 @@ fn block(b: &Block) -> String {
             Some((rest, who)) => quote(rest, Some(&who)),
             None => quote(body, None),
         },
-        Block::Code { language, text } => {
-            let text = text.trim_end_matches('\n');
-            let ticks = "`".repeat((longest_ticks(text) + 1).max(3));
-            let lang = language.as_deref().map(code_language).unwrap_or_default();
-            format!("{ticks}{lang}\n{text}\n{ticks}")
-        }
+        Block::Code { language, text } => code_lines(text, language.as_deref()),
         Block::Table(t) => table(t),
         Block::Picture(picture) => format!("#{}", image(picture)),
         Block::Figure {
@@ -906,27 +902,6 @@ fn cell(c: &Cell) -> (bool, String) {
     }
 }
 
-fn longest_ticks(text: &str) -> usize {
-    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
-}
-
-/// The tag after a code block's fence. Typst reads a name; anything after
-/// it would become code.
-fn code_language(name: &str) -> String {
-    let name = name.trim().to_lowercase();
-    match name.as_str() {
-        "c++" => return "cpp".into(),
-        "c#" => return "cs".into(),
-        "f#" => return "fs".into(),
-        _ => {}
-    }
-    if typst_syntax::is_ident(&name) {
-        name
-    } else {
-        String::new()
-    }
-}
-
 /// Runs as one line of markup.
 pub fn content(inlines: &[Inline]) -> String {
     let mut w = Writer::default();
@@ -1218,21 +1193,7 @@ impl Writer {
             }
             Inline::Code(t) => {
                 self.after_call = false;
-                let t = collapse(t);
-                match longest_ticks(&t) {
-                    0 => {
-                        let _ = write!(self.out, "`{t}`");
-                    }
-                    n => {
-                        // The space after the fence keeps the first word
-                        // from being read as a language; Typst drops it.
-                        let ticks = "`".repeat((n + 1).max(3));
-                        let _ = write!(self.out, "{ticks} {}{ticks}", {
-                            let end = if t.ends_with('`') { " " } else { "" };
-                            format!("{t}{end}")
-                        });
-                    }
-                }
+                self.out.push_str(&code_words(&collapse(t)));
             }
             Inline::Math(m) => {
                 self.after_call = false;

@@ -107,6 +107,12 @@ they will in the finished document.
   the columns the same height, unless you **Add a column break** in them to say where the
   next one starts. In the writing they go down one after the other, with a dashed line at
   the side. **Take this out of its columns** has them run across again.
+- For code or a command, type it between two backticks: `` `ls -l` ``. For lines of it,
+  type three backticks and press Enter, or press Ctrl+K and choose **Add code…**. It
+  opens a window to write or paste them in, and to say what language they are in, which
+  gives its words their colours on the pages. Code stays exactly as it is typed.
+  In a step of a list it goes under the words, and the numbers go on after it. To
+  change it, click it. **Make the selected words code** in Ctrl+K does that.
 - To keep a question with its answers, or some words with the table they are about, select
   them, press Ctrl+K, type `keep together` and choose **Keep what is selected on one
   page**. They go to the next page together when they do not fit on this one. Something
@@ -176,8 +182,8 @@ they will in the finished document.
   also says when words run off the paper.
 - With the cursor in a table, its tools show above the page: add a row or a column,
   merge a cell with the next one, and have a column stand on the left, in the middle
-  or on the right. **More** has the rest: move, sort and delete rows and columns, and
-  merging with the cell below.
+  or on the right. **More** has the rest: move, sort and delete rows and columns, copy
+  a row to the row under it, and merging with the cell below.
 - Drag the edge of a column to make it wider or narrower. The one beside it gives way,
   and the last edge changes how wide the whole table is. Escape puts it back while the
   button is down. **Column widths** under **More** takes them in numbers, in per cent of
@@ -288,7 +294,7 @@ they will in the finished document.
 - What you paste from Word, an email or a web page keeps its headings, bold and
   italic words, links, lists and tables. Its fonts, colours and sizes stay behind.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
-  an address. A copied picture, such as a screenshot, goes
+  an address, a poem or a hymn. A copied picture, such as a screenshot, goes
   in as a dropped one does.
 - What you cut or copy in Quoin can be pasted anywhere in the same document, chapters
   too, with its pictures, tables, live data and footnotes. After a cut,
@@ -326,7 +332,7 @@ they will in the finished document.
   In a table it goes in the cell. **Change caption** beside its alt text opens a box
   to write the caption in.
 - A table, code or a quotation in an item of a list shows as it does on the pages. Click
-  it to change it in Typst.
+  it to change it, a table or a quotation in Typst.
 - A small picture on a line of words, as Word files often have, is chosen with a click.
   Enter then asks for its alt text, and Ctrl+K has its size and crop.
 - Two to four pictures or charts can stand side by side, each with its own caption

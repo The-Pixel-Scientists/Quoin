@@ -477,6 +477,23 @@ pub enum Edit {
         #[serde(default)]
         alt: Option<String>,
     },
+    /// Adds code at `at`, on `lines` of its own or among the words (#506).
+    InsertCode {
+        at: usize,
+        text: String,
+        #[serde(default)]
+        language: Option<String>,
+        lines: bool,
+    },
+    /// Changes the code at exactly `from..to`.
+    ChangeCode {
+        from: usize,
+        to: usize,
+        text: String,
+        #[serde(default)]
+        language: Option<String>,
+        lines: bool,
+    },
     /// Adds maths, a whole `$...$`, at `at`.
     InsertMath {
         at: usize,
@@ -2106,6 +2123,22 @@ impl EditorDoc {
                 alt,
             } => d.replace_math(range(*from, *to), math, alt.as_deref()),
             Edit::InsertMath { at, math, alt } => d.insert_math(*at, math, alt),
+            Edit::InsertCode {
+                at,
+                text,
+                language,
+                lines,
+            } => {
+                let made = d.write_code(*at, text, language.as_deref(), *lines);
+                with_caret(made, &mut set_caret)
+            }
+            Edit::ChangeCode {
+                from,
+                to,
+                text,
+                language,
+                lines,
+            } => d.change_code(range(*from, *to), text, language.as_deref(), *lines),
             Edit::InsertReference { at, label, words, .. } => d.insert_reference(*at, label, words),
             Edit::MakeLink {
                 from,

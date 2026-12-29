@@ -533,6 +533,9 @@ export type Edit =
   | { op: 'turnTable'; from: number; to: number; row: number; column: number }
   | { op: 'moveSection'; block: number; place: SectionPlace }
   | { op: 'removePiece'; block: number }
+  /** Code on lines of its own, or among the words (issue #506). */
+  | { op: 'insertCode'; at: number; text: string; language?: string | null; lines: boolean }
+  | { op: 'changeCode'; from: number; to: number; text: string; language?: string | null; lines: boolean }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
   | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' | 'item'; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
@@ -633,6 +636,7 @@ export type TableChange =
   | 'deleteRow'
   | 'rowUp'
   | 'rowDown'
+  | 'copyRow'
   | 'columnBefore'
   | 'columnAfter'
   | 'deleteColumn'
@@ -752,6 +756,31 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
   if (kind === 'entry') return { 'data-entry': note ?? undefined };
   if (kind === 'cite') return { 'data-target': target ?? undefined, 'data-words': words ?? undefined, 'data-form': note ?? undefined };
   return kind === 'ref' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
+}
+
+/** The code a chip stands for, or null for another. The Typst that makes a cell has no language, not even an empty one. */
+export function codeIn(chip: PMNode): Code | null {
+  const { from, to, label, kind, target, note } = chip.attrs as { from: number; to: number } & Record<string, string | null>;
+  if (chip.type.name !== 'chip' || kind !== 'raw' || target === null) return null;
+  return { range: { start: from, end: to }, text: label ?? '', language: target || null, lines: note === 'lines' };
+}
+
+/** Code in the writing, and what it is written in, if it says (issue #506). */
+export interface Code {
+  range: SourceRange;
+  text: string;
+  language: string | null;
+  lines: boolean;
+}
+
+/** What is a stretch of code by the backtick before `pos` and the one it goes with, both among plain words. */
+export function codeBefore(doc: PMNode, pos: number): { from: number; to: number; text: string } | null {
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.inlineContent) return null;
+  const words = $pos.parent.textBetween(0, $pos.parentOffset, undefined, '\ufffc');
+  const found = /(?:^|[^`\\])`([^`\ufffc\s](?:[^`\ufffc]*[^`\ufffc\s])?)`$/.exec(words);
+  if (!found) return null;
+  return { from: pos - found[1]!.length - 2, to: pos, text: found[1]! };
 }
 
 /** What a chip is in a copy as plain words. */
@@ -1043,7 +1072,7 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false }, number: { default: null } },
-      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
+      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}${n.attrs['kind'] === 'raw' && n.attrs['ownLine'] ? ' q-code-lines' : ''}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
   marks: {
@@ -1251,7 +1280,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       return { label: i.source, kind: 'math', ...(i.alt ? { target: i.alt, title: i.alt } : {}), ...(drawn ? { drawn, ownLine: i.block } : {}) };
     }
     case 'raw':
-      return { label: i.text, kind: 'raw' };
+      return { label: i.text, kind: 'raw', target: i.lang ?? '', ...(i.block ? { note: 'lines', ownLine: true } : {}) };
     case 'ref':
       return referenceChip(i.target, i.words === undefined ? i.target : `${i.target}[${i.words}]`, i.words, ctx);
     case 'label':

@@ -497,6 +497,31 @@
   cursor: default;
   user-select: none;
 }
+/* Code on lines of its own keeps them (issue #506). */
+.q-visual .q-chip.q-code-lines {
+  /* Still in the line, so the cursor can go either side. */
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+  padding: 0.6em 0.8em;
+  margin: 0;
+  white-space: pre;
+  overflow-x: auto;
+  text-overflow: clip;
+  unicode-bidi: normal;
+  direction: ltr;
+}
+.q-visual .q-chip-raw:not(.q-drawn) {
+  color: inherit;
+  cursor: pointer;
+}
+.q-visual .q-chip-raw:not(.q-drawn, .q-code-lines) {
+  /* Not clipped, so it sits on the line; see .q-chip-fixed-text. */
+  display: inline;
+  overflow: visible;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
 /* An equation as the pages draw it (issue #291), in the size and colour of
    the words around it. */
 .q-visual .q-chip.q-drawn {

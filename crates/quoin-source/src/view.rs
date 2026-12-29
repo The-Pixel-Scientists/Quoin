@@ -794,7 +794,8 @@ impl Walker<'_> {
                     .children()
                     .find(|c| c.kind() == SyntaxKind::RawLang)
                     .map(|c| c.leaf_text().to_string());
-                let block = self.src(&range).starts_with("```");
+                let whole = self.src(&range);
+                let block = crate::code::has_own_lines(whole);
                 out.push(Inline::Raw {
                     text,
                     lang,

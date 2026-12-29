@@ -237,6 +237,7 @@ fn table_shape_edits_apply_cleanly_in_every_file() {
             let changes = [
                 TableChange::RowAbove,
                 TableChange::RowBelow,
+                TableChange::CopyRow,
                 TableChange::DeleteRow,
                 TableChange::RowDown,
                 TableChange::ColumnAfter,

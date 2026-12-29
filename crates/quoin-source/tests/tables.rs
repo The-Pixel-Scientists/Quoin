@@ -174,6 +174,34 @@ fn merged_cells_reach_over_what_is_added() {
 }
 
 #[test]
+fn a_row_is_copied_under_itself() {
+    // #504.
+    let out = after(TABLE, 1, 1, C::CopyRow);
+    assert!(
+        out.contains("  [Ann], [32],\n  [Ann], [|32],\n  [Bo], [41],\n)"),
+        "{out}"
+    );
+    let last = after(TABLE, 2, 0, C::CopyRow);
+    assert!(
+        last.ends_with("  [Bo], [41],\n  [|Bo], [41],\n)\n"),
+        "{last}"
+    );
+    // With what a cell has of its own, but not a name that others point at.
+    let named = TABLE.replace("[Bo]", "table.cell(fill: red)[*Bo* #figure([x]) <bo>]");
+    let named = after(&named, 2, 1, C::CopyRow);
+    assert!(
+        named.ends_with("<bo>], [41],\n  table.cell(fill: red)[*Bo* #figure([x]) ], [|41],\n)\n"),
+        "{named}"
+    );
+    let total = after(MERGED, 3, 0, C::CopyRow);
+    let row = "table.cell(colspan: 2)[Total], [26],\n";
+    assert_eq!(total.replace('|', "").matches(row).count(), 2, "{total}");
+    // The header is there once, and half of a cell over two rows is no row.
+    assert_eq!(refused(TABLE, 0, 0, C::CopyRow), EditError::NoNeighbour);
+    assert_eq!(refused(MERGED, 1, 1, C::CopyRow), EditError::Merged);
+}
+
+#[test]
 fn rows_and_columns_change_places() {
     let out = after(TABLE, 2, 1, C::RowUp);
     assert!(out.contains("[Bo], [|41],\n  [Ann], [32],\n)"), "{out}");
