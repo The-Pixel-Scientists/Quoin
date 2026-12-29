@@ -410,3 +410,41 @@ fn a_word_bold_only_in_part_can_be_corrected() {
     let doc = open("A un#footnote[b]d.\n");
     assert!(doc.replace_text(2..17, "und").is_err());
 }
+
+/// `s` without the first `gone` in it, and what keeping its footnotes then
+/// makes of it.
+fn kept_without(s: &str, gone: &str) -> String {
+    let mut doc = open(s);
+    let before = doc.notes_again();
+    let range = at(&doc, gone);
+    let text = String::new();
+    doc.apply(&quoin_source::Patch { range, text }).unwrap();
+    for patch in doc.keep_notes(&before) {
+        doc.apply_locked(&patch).unwrap();
+    }
+    assert!(doc.keep_notes(&before).is_empty());
+    doc.source().to_string()
+}
+
+#[test]
+fn the_words_of_a_note_go_to_its_next_mark_when_the_first_is_gone() {
+    let s = "One#footnote[The _words_.]<n> two.\n\nThree#footnote(<n>);(x), four#footnote(<n>).\n";
+    let kept = "\n\nThree#footnote[The _words_.]<n>(x), four#footnote(<n>).\n";
+    for (gone, left) in [
+        ("#footnote[The _words_.]", "One two."),
+        ("#footnote[The _words_.]<n>", "One two."),
+        ("One#footnote[The _words_.]<n>", " two."),
+    ] {
+        assert_eq!(kept_without(s, gone), format!("{left}{kept}"));
+    }
+    // Only its name goes: the note stays, and so do the others' words.
+    assert_eq!(
+        kept_without(s, "<n>"),
+        format!("One#footnote[The _words_.] two.{kept}")
+    );
+    // Another mark, or a note that is marked once.
+    let left = s.replacen("#footnote(<n>);", "", 1);
+    assert_eq!(kept_without(s, "#footnote(<n>);"), left);
+    let once = "One#footnote[A]<a> two, @a.\n";
+    assert_eq!(kept_without(once, "[A]"), "One#footnote<a> two, @a.\n");
+}

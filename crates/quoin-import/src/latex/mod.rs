@@ -27,13 +27,13 @@ use unicode_normalization::UnicodeNormalization;
 use crate::edges::{Edge, HEADING, PAGE, PAGES, settle};
 use crate::headings::Shown;
 use crate::letters;
-use crate::markdown::read_beside;
 use crate::model::{
     Align, Apart, BOXES, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark,
     PageSize, Pattern, Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label,
     each_run, each_runs, index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
+use crate::pictures::read_beside;
 use quoin_compile::crop::size;
 
 use crate::pictures::{PictureShown, Pictures};

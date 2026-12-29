@@ -24,6 +24,7 @@ mod omml;
 mod pictures;
 pub mod tex_math;
 mod typst;
+mod web;
 mod works;
 mod xml;
 
@@ -51,7 +52,8 @@ use pictures::Pictures;
 
 /// The extensions [`import`] reads.
 pub const EXTENSIONS: &[&str] = &[
-    "docx", "docm", "dotx", "odt", "ott", "md", "markdown", "qmd", "rmd", "tex",
+    "docx", "docm", "dotx", "odt", "ott", "md", "markdown", "qmd", "rmd", "tex", "html", "htm",
+    "xhtml",
 ];
 
 /// A source file larger than this is refused rather than read into memory.
@@ -82,7 +84,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         .to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
         return Err(
-            "Choose a Word document (.docx), a LibreOffice document (.odt), a Markdown file (.md) or a LaTeX file (.tex).".into(),
+            "Choose a Word document (.docx), a LibreOffice document (.odt), a Markdown file (.md), a LaTeX file (.tex) or a web page (.html).".into(),
         );
     }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
@@ -104,6 +106,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
         // Quarto and R Markdown, which run through Pandoc.
         "qmd" | "rmd" => markdown::read(&text(bytes)?, folder, true, &mut pictures, &mut notes),
+        "html" | "htm" | "xhtml" => {
+            web::read(&web::letters(bytes), folder, &mut pictures, &mut notes)
+        }
         "tex" => latex::read(bytes, folder, &mut pictures, &mut notes)?,
         _ => {
             let write = |mut doc: model::Doc| {
@@ -138,6 +143,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     doc.settle_spaces();
     doc.settle_chapters();
     doc.settle_dark_cells();
+    doc.settle_notes();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
     }

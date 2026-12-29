@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { blockAt, build, chipText, columnCount, describeLocked, inPattern, reach, schema, stringValue, toPm, toSource, toSourceRange } from './model.ts';
-import type { EditorView } from './model.ts';
+import type { EditorView, Inline } from './model.ts';
 import fresh from './new-view.json';
 import sample from './sample-view.json';
 
@@ -239,6 +239,22 @@ describe('the visual model', () => {
       if (n.type.name === 'chip' && n.attrs['kind'] === 'ref') chip.push(n.attrs);
     });
     expect(chip[0]).toMatchObject({ label: '@intro' });
+  });
+
+  it('gives another mark of a footnote the number of the first (issue #574)', () => {
+    const source = 'a#footnote[One.]<n>b#footnote[Two.]c#footnote(<n>)d#footnote(<x>)\n';
+    const at = (s: string) => ({ start: source.indexOf(s), end: source.indexOf(s) + s.length });
+    const text = (s: string): Inline => ({ type: 'text', text: s, range: at(s), exact: true, marks: [] });
+    const note = (s: string, words: string): Inline => ({ type: 'call', name: 'footnote', marks: [], range: at(s), args: [{ type: 'content', name: null, range: at(`[${words}]`), inlines: [text(words)] }] }) as unknown as Inline;
+    const again = (s: string, label: string): Inline => ({ type: 'call', name: 'footnote', marks: [], range: at(s), args: [{ type: 'value', name: null, source: label, range: at(label) }] }) as unknown as Inline;
+    const inlines: Inline[] = [note('#footnote[One.]', 'One.'), { type: 'label', name: 'n', range: at('<n>') }, note('#footnote[Two.]', 'Two.'), again('#footnote(<n>)', '<n>'), again('#footnote(<x>)', '<x>')];
+    const { doc } = build({ ...view, source, targets: [], blocks: [{ index: 0, kind: { type: 'paragraph' }, range: { start: 0, end: source.length - 1 }, inlines }] as unknown as EditorView['blocks'] });
+    const notes: Record<string, unknown>[] = [];
+    doc.descendants((n) => {
+      if (n.attrs['kind'] === 'footnote') notes.push(n.attrs);
+    });
+    expect(notes.map((n) => n['label'])).toEqual(['1', '2', '1', '*']);
+    expect(notes[2]).toMatchObject({ note: 'One.', target: '1', title: 'Footnote 1 again: One. Click to change it.' });
   });
 
   it('keeps the marks out of a selection of a whole marked word (issue #84)', () => {

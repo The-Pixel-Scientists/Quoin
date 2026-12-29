@@ -1389,7 +1389,7 @@ fn captions_above(pieces: &[Piece]) -> Vec<Option<bool>> {
 
 /// A caption's name, and the caption without its name and number. Word
 /// writes "Figure " and then a field that counts; some people type it.
-pub(super) fn split_caption(
+pub(crate) fn split_caption(
     runs: &[Inline],
     field: Option<(String, usize)>,
 ) -> (String, Vec<Inline>) {

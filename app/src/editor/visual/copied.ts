@@ -200,7 +200,12 @@ function withNotes(dom: ParentNode) {
   const under = document.createElement('div');
   under.className = 'q-notes';
   under.setAttribute('contenteditable', 'false');
+  const said = new Set<string>();
   for (const note of notes) {
+    // Another mark of the same one.
+    const what = `${note.textContent} ${note.dataset['words']}`;
+    if (said.has(what)) continue;
+    said.add(what);
     const line = document.createElement('p');
     const number = document.createElement('sup');
     number.textContent = note.textContent;

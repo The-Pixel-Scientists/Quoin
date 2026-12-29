@@ -1,6 +1,6 @@
 # Importing
 
-Quoin can turn a Word, LibreOffice, LaTeX or Markdown document into a Quoin document. The
+Quoin can turn a Word, LibreOffice, LaTeX or Markdown document, or a web page, into a Quoin document. The
 original is only read, never changed.
 
 1. Choose **Import** on the start screen or in the File menu, and pick the file.
@@ -125,6 +125,28 @@ Some of it goes by other names in LibreOffice:
 
 A file with a password has to be saved without it first.
 
+## From a web page
+
+Quoin opens `.html` files: a page that you saved in a browser, and what Notion, Google Docs,
+Confluence, Jupyter and many other programs save. When you save a page in a browser, choose the
+whole page, so that its pictures are saved beside it.
+
+These come across:
+
+- the title, headings, lists, tables with their merged cells, captions, quotations, code and
+  links. Links that only worked on the page's own site get its address, where the page says it
+- pictures beside the page or in it, and drawings. One that is still on the web becomes a link
+- footnotes, also those that a page lists at its end, as Wikipedia does
+- equations, whatever draws them
+- what is bold, italic, underlined or highlighted, words in the middle or at the right, and
+  the colours behind cells
+- a list of links to the page's own headings, as a table of contents
+- new pages, where a program wrote them for the printer
+
+The menus, the footer and what else stands around the page's own words stay out, and so do its
+buttons, videos and advertisements. Fonts and colours of words are the page's own business: your
+document has its own.
+
 ## Tidy up headings and lists made by hand
 
 Many files have headings that are only bold words, and lists that are only
@@ -181,8 +203,8 @@ as they stand, so they do not change if you add one.
 ## From Markdown
 
 Headings, lists, tables, footnotes, quotes, code, links, pictures and equations
-come across. Pictures that are on a website become links, because Quoin does not
-fetch them.
+come across, and so do tables, lists and centred lines written in it as HTML. Pictures that are on
+a website become links, because Quoin does not fetch them.
 
 Quoin also reads what other programs add to Markdown:
 
@@ -196,5 +218,5 @@ Quoin also reads what other programs add to Markdown:
   behind
 
 Quoin does not run the code in a Quarto or R Markdown document, so its charts
-and results are not there. To have them, render the document to Word first and
+and results are not there. To have them, render the document to Word or to one web page first and
 import that.

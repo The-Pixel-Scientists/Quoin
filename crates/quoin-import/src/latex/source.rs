@@ -125,6 +125,33 @@ impl<'a> Files<'a> {
                             rest = &rest[end..];
                             continue;
                         }
+                    } else if let Some(end) = braced(from).filter(|_| name == "lstinline") {
+                        let end = rest.len() - from.len() + end;
+                        out.push_str(&rest[..end]);
+                        rest = &rest[end..];
+                        continue;
+                    }
+                }
+                "href" | "url" | "nolinkurl" | "path" => {
+                    // A percent sign belongs to an address, but for one at
+                    // the end of a line (issue #572).
+                    if let Some(end) = braced(after) {
+                        out.push_str(&rest[..1 + name.len()]);
+                        let mut lines = after[..end].split("%\n");
+                        out.push_str(lines.next().unwrap_or_default());
+                        for line in lines {
+                            out.push_str(line.trim_start_matches([' ', '\t']));
+                        }
+                        rest = &after[end..];
+                        continue;
+                    }
+                }
+                "mintinline" => {
+                    let code = braced(after).and_then(|l| Some(l + braced(&after[l..])?));
+                    if let Some(end) = code {
+                        out.push_str(&rest[..1 + name.len() + end]);
+                        rest = &after[end..];
+                        continue;
                     }
                 }
                 "endinput" => return out,
@@ -154,6 +181,33 @@ impl<'a> Files<'a> {
         out.push_str(rest);
         out
     }
+}
+
+/// Where the group in braces that `text` starts with ends, past its options.
+/// None goes past the end of its paragraph.
+fn braced(text: &str) -> Option<usize> {
+    let text = text.split("\n\n").next()?;
+    let mut from = text.trim_start();
+    if from.starts_with('[') {
+        from = from[from.find(']')? + 1..].trim_start();
+    }
+    let mut deep = 0;
+    let mut escaped = false;
+    for (at, c) in from.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '{' => deep += 1,
+            '}' => deep -= 1,
+            _ => {}
+        }
+        match (at, deep) {
+            (0, 0) => return None,
+            (_, 0) => return Some(text.len() - from.len() + at + 1),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The file an `\input` names, and where what follows it starts.

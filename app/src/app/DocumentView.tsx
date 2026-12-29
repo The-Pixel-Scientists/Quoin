@@ -751,7 +751,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
     ({ kind, from, to, target, words, page }: ChipToChange) => {
-      const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === from) : undefined;
+      const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === (target ? Number(target) : from)) : undefined;
       if (kind === 'footnote' && !note) return say('This footnote is written by hand in Typst. Change it in the Typst view.', 'neutral');
       if (kind === 'entry') {
         const use = shown?.view.entries?.find((u) => u.range.start === from);
@@ -762,7 +762,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       }
       pane.current?.focus();
       if (kind === 'cite') readBibliography();
-      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}), ...(page ? { page } : {}) } });
+      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}), ...(page ? { page } : {}), ...(note && target ? { written: { from: note.range.start, to: note.range.end } } : {}) } });
       setAsking(kind === 'ref' ? 'reference' : kind === 'cite' ? 'citation' : kind);
     },
     [shown, readBibliography, say],
