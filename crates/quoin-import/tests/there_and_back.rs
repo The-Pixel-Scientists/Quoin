@@ -14,6 +14,8 @@ const WORKS: &str = "@book{vale2019,\n  author = {Vale, Rosa and Okoro, Ngozi},\
 
 const STYLES: &str = "#let hanging-indent(body) = block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() })\n";
 
+const HUNG: &str = "#let hanging-indent-2(body) = pad(left: 1.27cm, block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() }))\n";
+
 const NOTE: &str = "#let note(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#eaf2fb\"), stroke: (left: 2pt + rgb(\"#0b62c4\")), body)\n";
 
 const PLAY: &str = "#let who(body) = block(width: 100%, align(center, text(weight: \"bold\", body))) // next: speech\n\
@@ -28,7 +30,10 @@ fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
-    folder.write("quoin-styles.typ", [STYLES, NOTE, PLAY].concat().as_bytes());
+    folder.write(
+        "quoin-styles.typ",
+        [STYLES, HUNG, NOTE, PLAY].concat().as_bytes(),
+    );
     let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>";
     folder.write("a.svg", picture.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
@@ -480,8 +485,13 @@ fn how_a_list_counts_an_empty_row_and_the_space_before_bold_words_stay() {
         let main = by_way_of(&format, text).main;
         assert!(main.contains("#set enum(numbering: \"a)\")"), "{main}");
         assert!(main.contains("Nine *boats*."), "{main}");
-        let table = "table.header[What][Who],\n  [Write], [Ada],\n  [], [],";
-        assert!(main.contains(table), "{main}");
+        // In Word it is as high as a line.
+        let empty = match format {
+            ExportFormat::Docx => "[#v(0.5cm)], [],",
+            _ => "[], [],",
+        };
+        let table = format!("table.header[What][Who],\n  [Write], [Ada],\n  {empty}");
+        assert!(main.contains(&table), "{main}");
     }
 }
 
@@ -910,5 +920,46 @@ fn a_table_in_an_item_of_a_list_stays_in_it() {
                 [Train], [Bus],\n  )\n+ Tell us.\n\nAfter.";
     for format in [ExportFormat::Docx, ExportFormat::Latex] {
         assert_eq!(words(&by_way_of(&format, text)), text, "{format:?}");
+    }
+}
+
+/// Issue #547.
+#[test]
+fn lines_to_write_on_in_a_row_are_each_drawn() {
+    let line = "#line(length: 100%)";
+    let text = format!("Say more:\n\n{line}\n\n{line}\n\n{line}\n\nThank you.");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert_eq!(words(&by_way_of(&format, &text)), text, "{format:?}");
+    }
+}
+
+/// Issue #547.
+#[test]
+fn clauses_that_hang_keep_their_numbers_apart_and_their_place() {
+    let words = "One\\u{9}two\n\n#hanging-indent[2.1\\u{9}Managers must:]\n\n\
+                 #hanging-indent-2[(a)\\u{9}know who is out.]\n\nLast words.";
+    let text = format!(
+        "#import \"/quoin-styles.typ\": hanging-indent, hanging-indent-2\n#show \"\\t\": h(1.27cm)\n\n{words}\n"
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let back = by_way_of(&format, &text);
+        assert!(
+            back.main.trim_end().ends_with(words),
+            "{format:?} {}",
+            back.main
+        );
+        let styles = String::from_utf8_lossy(
+            &back
+                .files
+                .iter()
+                .find(|f| f.0.ends_with("quoin-styles.typ"))
+                .unwrap()
+                .1,
+        )
+        .into_owned();
+        assert!(
+            styles.contains("hanging-indent-2(body) = pad(left: 1.27cm, "),
+            "{styles}"
+        );
     }
 }

@@ -108,6 +108,8 @@ pub fn check(imported: &Imported) {
                 && *t != quoin_source::CHAPTERS.trim_end()
                 && !quoin_source::ITEMS.lines().any(|rule| rule == *t)
                 && !(t.starts_with("#show <") && t.ends_with(">: set heading(numbering: none)"))
+                && !t.starts_with("#show \"\\t\": h(")
+                && !t.starts_with("#show par: it => { let tab(c) ")
                 && !t.starts_with("#show link: ")
                 && !t.starts_with("#show list: it => if it.body-indent ")
                 && !t.starts_with("#show table: ")

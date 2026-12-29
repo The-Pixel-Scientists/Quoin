@@ -181,6 +181,8 @@ struct Writer<'a> {
     first_mark: Option<String>,
     /// How much further in the lines after the first of a paragraph are.
     hang: Option<f64>,
+    /// Where the words of the last one that hangs start in what is written.
+    hung_from: usize,
     /// The number of each footnote written so far.
     numbers: HashMap<&'a str, usize>,
     /// Writing a footnote's text.
@@ -1306,16 +1308,26 @@ impl<'a> Writer<'a> {
                 self.land(floating, "\n");
                 self.paragraph_break();
             }
-            "div" if let Some(cm) = own_styles::hang(el) => {
+            "div" if own_styles::hang(el).is_some() || own_styles::left(el).is_some() => {
                 self.paragraph_break();
                 self.anchor(id);
-                let before = self.hang.replace(cm);
+                let left = own_styles::left(el).filter(|_| !self.in_cell);
+                if let Some(cm) = left {
+                    let _ = writeln!(self.out, "{{\\leftskip={cm}cm\\relax");
+                }
+                let hang = own_styles::hang(el).or(self.hang);
+                let before = std::mem::replace(&mut self.hang, hang);
                 if !contains(el, "p") {
                     self.start_hanging();
                 }
                 self.children(el);
                 self.hang = before;
                 self.paragraph_break();
+                if left.is_some() {
+                    // The paragraph has to end in there.
+                    self.out.push('}');
+                    self.paragraph_break();
+                }
             }
             // What a template sets apart, such as the lines of a title page.
             "div" => {
@@ -1392,6 +1404,23 @@ impl<'a> Writer<'a> {
                 self.out,
                 "\\hangindent={cm}cm\\relax\\hangafter=1\\relax\\noindent "
             );
+            self.hung_from = self.out.len();
+        }
+    }
+
+    /// A tab in a paragraph that hangs, where `tabto` loses count. The first
+    /// one gets to where the other lines start.
+    fn tab_in_hanging(&mut self, cm: f64) {
+        let words = self.out.get(self.hung_from..).unwrap_or_default();
+        let count = |of: char| words.matches(of).count();
+        let whole = count('{') == count('}') && count('$') % 2 == 0;
+        let simple = !words.contains("\n") && !words.contains("\\quad{}");
+        if whole && simple && !words.trim().is_empty() && words.len() as f64 * 0.2 < cm {
+            let boxed = format!("\\makebox[{cm}cm][l]{{{}}}", words.trim_end());
+            self.out.truncate(self.hung_from);
+            self.out.push_str(&boxed);
+        } else {
+            self.out.push_str("\\quad{}");
         }
     }
 
@@ -1584,6 +1613,10 @@ impl<'a> Writer<'a> {
                             || self.in_contents
                             || self.in_title
                             || self.to_a_side.is_some();
+                        if let Some(cm) = self.hang.filter(|_| !apart && !self.in_cell) {
+                            self.tab_in_hanging(cm);
+                            return;
+                        }
                         let stops = !(apart || self.in_cell || self.in_figure || self.floating);
                         self.out.push_str(match stops {
                             true => TO_STOP,

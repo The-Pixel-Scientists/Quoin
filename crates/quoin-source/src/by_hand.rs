@@ -4,6 +4,9 @@
 //! Made real, they show in the outline and the table of contents, count by
 //! themselves, and tell a screen reader what they are.
 
+mod clauses;
+mod mentions;
+
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
@@ -59,6 +62,10 @@ pub enum Meant {
     HeadingNumbers,
     Bullets,
     Numbers,
+    /// Clauses such as 2.1 and (a), numbered under the headings.
+    Clauses,
+    /// Places that say the typed number of one of them.
+    Mentions,
     Caption,
     /// A table of contents, with the page of each heading typed after it.
     Contents,
@@ -108,6 +115,8 @@ struct Line {
     colour: Option<String>,
     /// Whether it has more in it than words, such as an equation.
     mixed: bool,
+    /// Whether it is in a style with a colour behind it.
+    boxed: bool,
 }
 
 /// A number typed before some words.
@@ -168,7 +177,9 @@ fn contents_line(text: &str) -> Option<(&str, u32)> {
     let page: u32 = text[front.len()..].parse().ok()?;
     let words = front.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '…'));
     let leader = &front[words.len()..];
-    let led = leader.contains(['…', '\t']) || leader.matches('.').count() > 2;
+    // Dots that Quoin draws itself are one, with a space at each side.
+    let drawn = leader.trim() == "." && leader.starts_with(char::is_whitespace);
+    let led = leader.contains(['…', '\t']) || leader.matches('.').count() > 2 || drawn;
     (led && !words.is_empty()).then_some((words, page))
 }
 
@@ -304,10 +315,7 @@ impl Document {
     /// the title, in the order it is written.
     pub fn by_hand(&self) -> Vec<ByHand> {
         let blocks = self.blocks();
-        // What stands next to each other, whatever is between.
-        let solid: Vec<usize> = (0..blocks.len())
-            .filter(|i| !matches!(blocks[*i].kind, BlockKind::Break | BlockKind::Comment))
-            .collect();
+        let solid = self.solid_blocks();
         let lines: Vec<Option<Line>> = solid.iter().map(|i| self.line(*i)).collect();
         let mut taken = vec![false; solid.len()];
         let mut found = Vec::new();
@@ -334,6 +342,7 @@ impl Document {
         self.contents_by_hand(&solid, &lines, &mut taken, &mut found);
         self.lists_by_hand(&lines, &mut taken, &mut found);
         self.headings_by_hand(&solid, &lines, &mut taken, &mut found);
+        self.clauses_by_hand(&solid, &lines, &mut found);
         // With no heading there is nothing to list.
         let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
         if !blocks.iter().any(real) && !found.iter().any(|f| matches!(f.what, Meant::Heading(_))) {
@@ -341,6 +350,14 @@ impl Document {
         }
         found.sort_by_key(|f| (f.blocks.start, f.what != Meant::HeadingNumbers));
         found
+    }
+
+    /// What stands next to each other, whatever is between.
+    fn solid_blocks(&self) -> Vec<usize> {
+        let blocks = self.blocks();
+        (0..blocks.len())
+            .filter(|i| !matches!(blocks[*i].kind, BlockKind::Break | BlockKind::Comment))
+            .collect()
     }
 
     /// The paragraph at `block`, where it is words of its own.
@@ -351,9 +368,12 @@ impl Document {
             || self.title_words(block).is_some()
             || self.is_quotation(block)
             || self.is_page_break(block)
-            || (self.styled_words(block).is_some() && self.hung(block).is_none())
             || self.slot_marker(block).is_some()
         {
+            return None;
+        }
+        let boxed = self.boxed(block);
+        if self.styled_words(block).is_some() && self.hung(block).is_none() && boxed.is_none() {
             return None;
         }
         let s = self.source();
@@ -364,17 +384,44 @@ impl Document {
         }
         let whole = b.range.start..b.range.start + s[b.range.clone()].trim_end().len();
         let range = aligned.map_or(whole, |(words, _)| words);
-        let range = self.hung(block).unwrap_or(range);
+        let range = self.hung(block).or(boxed.clone()).unwrap_or(range);
         let text = self.plain_text(range.clone());
         let (look, colour, plain) = look_of(&s[range.clone()]);
-        (!text.trim().is_empty()).then_some(Line {
+        // Only a heading is more than the box that it is in.
+        let short = look.stands_out() && plain && text.chars().count() <= LONGEST;
+        (!text.trim().is_empty() && (boxed.is_none() || short)).then_some(Line {
             block,
             range,
             text,
             look: Look { centred, ..look },
             colour,
             mixed: !plain,
+            boxed: boxed.is_some(),
         })
+    }
+
+    /// The words of the paragraph at `block` where its style puts a colour
+    /// behind them or a line beside them.
+    fn boxed(&self, block: usize) -> Option<Range<usize>> {
+        let words = self.styled_words(block)?;
+        let name = self.paragraph_style(block)?;
+        let style = self.own_styles().iter().find(|s| s.name == name)?;
+        let look = style.look.as_ref()?;
+        (look.fill.is_some() || look.bar.is_some()).then_some(words)
+    }
+
+    /// Has the box of the paragraph at `block` go round it, for it to be a
+    /// heading in there. Answers where it is then.
+    fn box_round(&mut self, block: usize) -> Result<usize, EditError> {
+        let (Some(words), Some(name)) = (self.boxed(block), self.paragraph_style(block)) else {
+            return Ok(block);
+        };
+        let text = format!("#{name}[\n\n{}\n\n]", &self.source()[words]);
+        let range = self.own_words(block);
+        self.apply_locked(&Patch { range, text })?;
+        let words = |b: &Block| b.kind == BlockKind::Paragraph;
+        let inside = self.blocks()[block..].iter().position(words);
+        inside.map(|n| block + n).ok_or(EditError::WrongKind)
     }
 
     /// The words of the paragraph at `block` where its style does no more than
@@ -386,6 +433,7 @@ impl Document {
         let look = style.look.as_ref()?;
         let only = StyleLook {
             hang: look.hang,
+            indent: look.indent,
             ..StyleLook::default()
         };
         (look.hang.is_some() && *look == only).then_some(words)
@@ -419,13 +467,14 @@ impl Document {
             let rest = lines[from..].iter().enumerate();
             rest.take_while(|(k, l)| {
                 l.as_ref()
-                    .is_some_and(|l| !l.look.centred && goes(*k, &l.text))
+                    .is_some_and(|l| !l.look.centred && !l.boxed && goes(*k, &l.text))
             })
             .count()
         };
         let mut n = 0;
         while n < lines.len() {
-            let Some(line) = lines[n].as_ref().filter(|_| !taken[n]) else {
+            let line = lines[n].as_ref().filter(|_| !taken[n]);
+            let Some(line) = line.filter(|l| !l.look.centred && !l.boxed) else {
                 n += 1;
                 continue;
             };
@@ -783,6 +832,24 @@ impl Document {
             these.push(all.get(*i).ok_or(EditError::OutOfBounds)?);
         }
         let numbers = these.iter().any(|t| t.what == Meant::HeadingNumbers);
+        // Under a heading that keeps its typed number, they keep theirs.
+        let numbered =
+            |t: &ByHand| matches!(t.what, Meant::Heading(_)) && number_before(&t.words).is_some();
+        let clauses = numbers
+            && these.iter().any(|t| t.what == Meant::Clauses)
+            && all
+                .iter()
+                .filter(|t| numbered(t))
+                .all(|t| these.contains(&t));
+        let runs = if clauses {
+            self.all_clauses(&all)
+        } else {
+            Vec::new()
+        };
+        let pieces: Vec<ByHand> = runs.iter().map(clauses::Run::by_hand).collect();
+        let mentions = clauses && these.iter().any(|t| t.what == Meant::Mentions);
+        these.retain(|t| !matches!(t.what, Meant::Clauses | Meant::Mentions));
+        these.extend(&pieces);
         let mut doc = self.clone();
         let mut centred = false;
         // For each heading, whether it had no number.
@@ -794,7 +861,12 @@ impl Document {
         for one in &these {
             let mut next = doc.clone();
             // One that can't be is left as it is, and the others are made.
-            match next.make_one(one, numbers, shared.as_deref()) {
+            let run = pieces.iter().position(|p| std::ptr::eq(p, *one));
+            let made = match run {
+                Some(n) => next.make_clauses(&runs[n]),
+                None => next.make_one(one, numbers, shared.as_deref()),
+            };
+            match made {
                 Ok(()) => doc = next,
                 Err(_) => continue,
             }
@@ -816,6 +888,14 @@ impl Document {
                 let block = all.nth(n).ok_or(EditError::OutOfBounds)?;
                 let patch = doc.set_numbered(block, false)?;
                 doc.apply_locked(&patch)?;
+            }
+        }
+        if !pieces.is_empty() {
+            doc.count_clauses()?;
+            let mut next = doc.clone();
+            let said: Vec<String> = runs.iter().flat_map(clauses::Run::numbers).collect();
+            if mentions && next.point_mentions(&said).is_ok() {
+                doc = next;
             }
         }
         if let Some(title) = these.iter().find(|t| t.what == Meant::Title) {
@@ -959,7 +1039,7 @@ impl Document {
             }
         }
         match &one.what {
-            Meant::HeadingNumbers => {}
+            Meant::HeadingNumbers | Meant::Clauses | Meant::Mentions => {}
             Meant::Title => {
                 self.aside(first)?;
                 let colour = self.line(first).and_then(|l| l.colour);
@@ -975,6 +1055,7 @@ impl Document {
                 self.apply(&patch)?;
             }
             Meant::Heading(level) => {
+                let first = self.box_round(first)?;
                 self.aside(first)?;
                 let patch = self.set_block_kind(first, BlockKind::Heading(*level))?;
                 self.apply(&patch)?;

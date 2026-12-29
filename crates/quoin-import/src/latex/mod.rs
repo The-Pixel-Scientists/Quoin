@@ -128,6 +128,8 @@ struct Scope {
     align: Align,
     /// How much further in the lines after the first of a paragraph are.
     hang: Option<f64>,
+    /// How far in all of its lines are.
+    left: Option<f64>,
 }
 
 impl Scope {
@@ -581,10 +583,11 @@ impl Reader<'_> {
         }
         let hang = self.hang.take().or(self.scope().hang);
         let hang = hang.filter(|cm| self.flow && (0.2..=10.0).contains(cm));
+        let left = self.scope().left.filter(|cm| (0.3..=8.0).contains(cm));
         let block = match (runs.as_slice(), hang) {
             ([Inline::Picture(p)], _) => Block::Picture(p.clone()),
             (_, Some(cm)) => Block::Styled {
-                style: self.doc.hanging_style(cm),
+                style: self.doc.hanging_style(cm, left),
                 body: runs,
             },
             _ => Block::Paragraph(runs),
@@ -744,6 +747,12 @@ impl Reader<'_> {
             }
             "par" | "endgraf" => self.end_paragraph(),
             "vfill" | "vfil" => self.space("\\fill", true),
+            "leftskip" => {
+                let left = centimetres(&self.input.dimension());
+                self.scope().left = left;
+            }
+            // Quoin's own files have it between words.
+            "tab" if self.flow => self.push(Inline::Tab),
             "hangindent" => self.hang = centimetres(&self.input.dimension()),
             // Any other number has the first lines hang.
             "hangafter" => {
@@ -824,6 +833,16 @@ impl Reader<'_> {
             "mbox" if self.body && self.input.starts_with(CROSSED) => {
                 self.input.group();
                 self.push(Inline::Text(BOXES[2].into()));
+            }
+            // Before the words of a paragraph that hangs it is their number.
+            "makebox" if self.hang.is_some() && self.input.starts_with("[") => {
+                self.input.option();
+                let side = self.input.option();
+                let words = self.input.group();
+                if side.is_some_and(|s| s.trim() == "l") {
+                    self.input.push("\\tab{}");
+                }
+                self.input.push(&format!("{{{words}}}"));
             }
             "textrm" | "textsf" | "textnormal" | "textup" | "textmd" | "mbox" | "hbox" | "text"
             | "makebox" | "framebox" | "fbox" | "parbox" | "vbox" | "resizebox" | "scalebox"

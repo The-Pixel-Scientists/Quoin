@@ -14,7 +14,7 @@ const box = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** What it becomes. */
 function becomes(one: ByHand): string {
   if (one.what === 'heading') return `Heading ${one.level}`;
-  return { title: 'Title', numbers: '', bullets: 'Bulleted list', list: 'Numbered list', caption: 'Caption', contents: 'Table of contents' }[one.what];
+  return { title: 'Title', numbers: '', bullets: 'Bulleted list', list: 'Numbered list', clauses: 'Numbered clauses', mentions: '', caption: 'Caption', contents: 'Table of contents' }[one.what];
 }
 
 interface Props {
@@ -34,6 +34,12 @@ export function TidyDialog({ found, refused, onTidy, onClose }: Props) {
     const next = new Set(left);
     if (on) next.delete(n);
     else next.add(n);
+    // Clauses count under the numbers of the headings, and places that name
+    // one follow what it counts as.
+    const chain = (['numbers', 'clauses', 'mentions'] as const).flatMap((w) => all.find((f) => f.what === w)?.n ?? []);
+    const at = chain.indexOf(n);
+    if (at >= 0 && on) chain.slice(0, at).forEach((before) => next.delete(before));
+    if (at >= 0 && !on) chain.slice(at).forEach((after) => next.add(after));
     setLeft(next);
   };
   return (
@@ -65,6 +71,13 @@ export function TidyDialog({ found, refused, onTidy, onClose }: Props) {
                 <span className="flex-1">
                   Let Quoin number the headings
                   <span className="block text-muted">{f.count} have a number typed in front. Quoin’s stay right when a heading moves.</span>
+                </span>
+              ) : f.what === 'mentions' ? (
+                <span className="flex-1">
+                  Have the words follow the clauses
+                  <span className="block text-muted">
+                    {f.count === 1 ? `One place says ${f.words}.` : `${f.count} places say the number of a clause, such as ${f.words}.`} It stays right when the clause moves.
+                  </span>
                 </span>
               ) : (
                 <>

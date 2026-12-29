@@ -11,6 +11,9 @@ use crate::model::{Block, Cell, Inline, Mark, Table, plain, shares, without_mark
 
 /// About how wide a letter is, in centimetres.
 const LETTER: f64 = 0.17;
+/// The same where it is not to be too low, and how far apart tabs stop.
+const WIDER: f64 = 0.19;
+const PLACES: f64 = 1.27;
 const TWIPS: f64 = 1440.0 / 2.54;
 
 #[derive(Debug)]
@@ -33,8 +36,8 @@ impl Word<'_> {
     }
 
     /// `pieces`, with a table for the words with tabs between them that have
-    /// three columns or more. Two are as often a word and what it is about,
-    /// which a tab does well enough for.
+    /// three columns or more. For two, such as a word and what it is about, a
+    /// tab does well enough where it gets to the same place on each line.
     pub(super) fn settle_columns(&self, pieces: Vec<Piece>) -> Vec<Piece> {
         let mut out = Vec::new();
         let mut pieces = pieces.into_iter().peekable();
@@ -53,7 +56,8 @@ impl Word<'_> {
                 rows.push(row);
                 paragraphs.push(*as_it_is);
             }
-            if rows.iter().all(|r| r.cells.len() < 3) {
+            let level = rows.iter().all(|r| r.reaches() == rows[0].reaches());
+            if level && rows.iter().all(|r| r.cells.len() < 3) {
                 out.append(&mut paragraphs);
             } else if set_in {
                 out.push(Piece::More(self.in_columns(rows)));
@@ -109,6 +113,13 @@ impl Word<'_> {
 }
 
 impl Columns {
+    /// Which of the places that tabs have in Quoin the first one gets to.
+    fn reaches(&self) -> f64 {
+        #[allow(clippy::cast_precision_loss)]
+        let long = plain(&self.cells[0]).trim().chars().count() as f64;
+        ((long * WIDER + 0.1) / PLACES).ceil()
+    }
+
     /// The words of a paragraph with a tab between any two columns, or nothing
     /// where one of them does not get to the stop that is meant for it.
     pub(super) fn of(runs: &[Inline], stops: &[f64]) -> Option<Self> {

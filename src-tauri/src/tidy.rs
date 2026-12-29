@@ -23,7 +23,7 @@ pub struct Found {
 }
 
 /// Those in `source`. A chapter has no title, and the numbers of its headings
-/// are the whole document's. `config` is the editor's, so that both see the
+/// and clauses are the whole document's. `config` is the editor's, so that both see the
 /// same ones, also in boxes of the document's own.
 fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
     let all = Document::open(source, config).by_hand();
@@ -34,6 +34,8 @@ fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
             Meant::HeadingNumbers => ("numbers", None),
             Meant::Bullets => ("bullets", None),
             Meant::Numbers => ("list", None),
+            Meant::Clauses => ("clauses", None),
+            Meant::Mentions => ("mentions", None),
             Meant::Caption => ("caption", None),
             Meant::Contents => ("contents", None),
         };
@@ -45,7 +47,7 @@ fn found(source: &str, config: Config, chapter: bool) -> Vec<Found> {
             count: one.count,
         }
     });
-    made.filter(|f| !(chapter && matches!(f.what, "title" | "numbers")))
+    made.filter(|f| !(chapter && matches!(f.what, "title" | "numbers" | "clauses" | "mentions")))
         .collect()
 }
 
@@ -74,7 +76,7 @@ mod tests {
 
     #[test]
     fn a_chapter_has_no_title_and_no_say_over_numbers() {
-        let source = "#align(center)[#text(size: 1.8em)[*Harbour*]]\n\n*1\\. Boats*\n\nA.\n\n*2\\. Nets*\n\nB.\n\n• rope\n\n• lamp\n";
+        let source = "#align(center)[#text(size: 1.8em)[*Harbour*]]\n\n*1\\. Boats*\n\n1.1 A.\n\n1.2 A.\n\n*2\\. Nets*\n\nB.\n\n• rope\n\n• lamp\n";
         let whats = |chapter| {
             let found = found(source, Config::default(), chapter);
             found.iter().map(|f| (f.n, f.what)).collect::<Vec<_>>()
@@ -85,13 +87,14 @@ mod tests {
                 (0, "title"),
                 (1, "numbers"),
                 (2, "heading"),
-                (3, "heading"),
-                (4, "bullets")
+                (3, "clauses"),
+                (4, "heading"),
+                (5, "bullets")
             ]
         );
         assert_eq!(
             whats(true),
-            [(2, "heading"), (3, "heading"), (4, "bullets")]
+            [(2, "heading"), (4, "heading"), (5, "bullets")]
         );
     }
 }

@@ -72,11 +72,13 @@ pub struct Doc {
 
 impl Doc {
     /// The style of paragraphs whose lines after the first are `cm` further
-    /// in, as in a list of references (issue #435).
-    pub fn hanging_style(&mut self, cm: f64) -> String {
+    /// in, as in a list of references (issue #435), and all of them `left`.
+    pub fn hanging_style(&mut self, cm: f64, left: Option<f64>) -> String {
         const NAME: &str = "hanging-indent";
+        let round = |cm: f64| (cm * 100.0).round() / 100.0;
         let look = StyleLook {
-            hang: Some((cm * 100.0).round() / 100.0),
+            hang: Some(round(cm)),
+            indent: left.map(round),
             ..StyleLook::default()
         };
         self.style(NAME, look)
@@ -764,6 +766,55 @@ fn before_rule(text: &str) -> Option<usize> {
         let kept = words.len() + usize::from(rule.starts_with(' ') && !words.is_empty());
         (long >= 6).then_some(kept)
     })
+}
+
+/// Has three spaces or more between two words be a tab, as Typst makes one
+/// space of any number. People put them between boxes to tick.
+pub fn settle_spaces(runs: &mut Vec<Inline>) {
+    const WIDE: &str = "   ";
+    let mut out = Vec::with_capacity(runs.len());
+    // Whether there are words before it on the line, and any after it.
+    let mut words = false;
+    let count = runs.len();
+    for (n, run) in std::mem::take(runs).into_iter().enumerate() {
+        let last = n + 1 == count;
+        match run {
+            Inline::Text(text) if text.contains(WIDE) => {
+                let mut rest = text.as_str();
+                while let Some(at) = rest.find(WIDE) {
+                    let (before, after) = rest.split_at(at);
+                    let next = after.trim_start_matches(' ');
+                    words |= !before.trim().is_empty();
+                    // More than usual after a sentence is no gap.
+                    let ends = before.ends_with(['.', '!', '?']);
+                    let gap = words && !ends && !(last && next.is_empty());
+                    if !before.is_empty() {
+                        out.push(Inline::Text(before.into()));
+                    }
+                    out.push(if gap {
+                        Inline::Tab
+                    } else {
+                        Inline::Text(" ".into())
+                    });
+                    rest = next;
+                }
+                if !rest.is_empty() {
+                    out.push(Inline::Text(rest.into()));
+                }
+                words = true;
+            }
+            Inline::Marked(mark, mut body) if mark != Mark::Underline => {
+                settle_spaces(&mut body);
+                out.push(Inline::Marked(mark, body));
+                words = true;
+            }
+            other => {
+                words = other != Inline::LineBreak;
+                out.push(other);
+            }
+        }
+    }
+    *runs = out;
 }
 
 /// Has the tabs in `runs` be spaces where nothing comes after them, and the

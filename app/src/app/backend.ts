@@ -373,7 +373,7 @@ export interface ByHand {
   /** Its place among all of them, by which it is chosen. */
   n: number;
   /** `numbers` are those typed before the headings. */
-  what: 'title' | 'heading' | 'numbers' | 'bullets' | 'list' | 'caption' | 'contents';
+  what: 'title' | 'heading' | 'numbers' | 'bullets' | 'list' | 'clauses' | 'mentions' | 'caption' | 'contents';
   /** Of a heading. */
   level: number | null;
   /** How it starts. */

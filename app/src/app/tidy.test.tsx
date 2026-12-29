@@ -47,3 +47,18 @@ it('is offered after an import that left things out', async () => {
   await user.click(screen.getByRole('button', { name: 'Tidy up…' }));
   expect([onClose.mock.calls.length, onTidy.mock.calls.length]).toEqual([1, 1]);
 });
+
+it('leaves clauses typed where the headings keep their typed numbers', async () => {
+  const user = userEvent.setup();
+  const onTidy = vi.fn();
+  render(<TidyDialog found={[one(0, 'numbers', '', 2), one(1, 'heading', '1. Boats', 1, 1), one(2, 'clauses', 'Keep them dry', 5), one(3, 'mentions', '1.1(a)', 2)]} refused={null} onTidy={onTidy} onClose={() => {}} />);
+  const ticks = () => screen.getAllByRole<HTMLInputElement>('checkbox').map((c) => c.checked);
+  await user.click(screen.getByRole('checkbox', { name: /^Let Quoin number/ }));
+  expect(ticks()).toEqual([false, true, false, false]);
+  await user.click(screen.getByRole('checkbox', { name: /^Keep them dry/ }));
+  expect(ticks()).toEqual([true, true, true, false]);
+  await user.click(screen.getByRole('checkbox', { name: /such as 1\.1\(a\)/ }));
+  expect(ticks()).toEqual([true, true, true, true]);
+  await user.click(screen.getByRole('checkbox', { name: /^Keep them dry/ }));
+  expect(ticks()).toEqual([true, true, false, false]);
+});
