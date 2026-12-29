@@ -44,6 +44,7 @@ import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
 import { readingEase } from './readingEase.ts';
+import { TidyDialog } from './TidyDialog.tsx';
 import { WordsDialog } from './WordsDialog.tsx';
 import { keepLimit, limitOf, sayReading, sayWords, together } from './words.ts';
 import type { Limit } from './words.ts';
@@ -113,7 +114,7 @@ import type { Snippet } from '../shell/toolbar.ts';
 import { Icon, isMac } from '../ui/icons.tsx';
 import { useGrammar } from './grammar.ts';
 import { fileNames, useStore } from './store.tsx';
-import type { Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
+import type { ByHand, Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 import { useCopies } from './useCopies.ts';
 import { useRest } from './useRest.ts';
@@ -250,13 +251,15 @@ const SETTINGS = [
   ['Number the headings…', 'heading numbers numbering sections clauses legal', 'Heading numbers'],
 ] as const;
 
-export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onChangeTemplate, onPutTemplateBack, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; onChangeTemplate?: () => void; onPutTemplateBack?: (() => void) | undefined; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
+export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onChangeTemplate, onPutTemplateBack, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed, tidy = false, onTidy }: { /** The window for what was made by hand is to open (issue #528), and that it has. */ tidy?: boolean; onTidy?: () => void; /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; onChangeTemplate?: () => void; onPutTemplateBack?: (() => void) | undefined; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, followVisits, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   const [chosenWords, setChosenWords] = useState(0);
   const [askingPage, setAskingPage] = useState(false);
   const [askingWords, setAskingWords] = useState(false);
+  const [byHand, setByHand] = useState<readonly ByHand[] | null>(null);
+  const [tidyRefused, setTidyRefused] = useState<string | null>(null);
   const limitKey = doc ? `${doc.root}/${doc.main}` : '';
   const [limit, setLimit] = useState<Limit | null>(null);
   useEffect(() => setLimit(limitOf(limitKey)), [limitKey]);
@@ -559,6 +562,27 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const why = await (visual || !doc ? applySetting(asked) : editIn(doc.main, asked));
     say(why ?? 'Long tables now go on over the pages.');
   };
+  /** Looks for what was made by hand, and shows it (issue #528). */
+  const tidyUp = async () => {
+    if (!file) return;
+    await pane.current?.settled();
+    const found = await backend.madeByHand!(file).catch(() => []);
+    setTidyRefused(null);
+    if (found.length > 0) setByHand(found);
+    else say('There is nothing to tidy up. No line here looks like a heading, a list or a caption made by hand.');
+  };
+  const makeReal = async (chosen: readonly ByHand[]) => {
+    const [all, target] = [byHand, file];
+    if (!all || !target) return;
+    const why = await applyHere({ op: 'makeReal', chosen: chosen.map((c) => c.n), of: all.length });
+    if (why !== null) return setTidyRefused(why);
+    setByHand(null);
+    focusWriting();
+    const still = ((await backend.madeByHand!(target).catch(() => [])).length ?? 0) - (all.length - chosen.length);
+    say(still > 0 ? `Tidied up, but for ${still === 1 ? 'one that stays' : `${still} that stay`} as before. Undo takes it back.` : 'Tidied up. Undo takes it back.', 'success');
+  };
+  const tidyNow = useRef(tidyUp);
+  tidyNow.current = tidyUp;
   /** Puts back the list of sources that citations need, read from `file` (#400). */
   const listSources = async (from: string) => {
     const asked: Edit = { op: 'listBibliography', file: from };
@@ -1498,6 +1522,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     onPages?.(() => (pagesOnly ? () => leave.current() : null));
     return () => onPages?.(() => null);
   }, [onPages, pagesOnly]);
+  // Asked for from the message after an import. It is done in the writing.
+  const inWriting = visual && !pagesOnly;
+  const writingHere = inWriting && shown?.file === file;
+  const toVisual = useRef(turnTo);
+  toVisual.current = turnTo;
+  useEffect(() => {
+    if (!tidy) return;
+    if (!inWriting) return toVisual.current('visual');
+    if (!writingHere) return;
+    onTidy?.();
+    void tidyNow.current();
+  }, [tidy, inWriting, writingHere, onTidy]);
   /** The place on the pages last pointed at or gone to, while they are in front of the writing. */
   const [pagesAt, setPagesAt] = useState<{ file: string; offset: number } | null>(null);
   useEffect(() => setPagesAt(null), [pagesOnly]);
@@ -2137,6 +2173,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
       counted !== undefined && ['How many words…', 'word count number limit goal target most maximum reading time minutes ease level readability score flesch kincaid grade plain english easy to read hard speech talk length characters without footnotes headings references excluding', () => setAskingWords(true), undefined, counted],
+      backend.madeByHand !== undefined && ['Tidy up the document…', 'clean up messy fake headings bold lines typed bullets numbers convert real headings lists captions title imported word file format automatically autoformat', () => void tidyUp()],
       ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
       ['Put a picture behind the page…', 'letterhead background image photo stationery certificate invitation wallpaper full page cover watermark logo', () => openSettings('Picture behind the page')],
       ['Colour of the page…', 'paper background colour color cream yellow tint shade dyslexia', () => openSettings('Colour of the page')],
@@ -2556,6 +2593,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           onClose={() => setAskingWords(false)}
         />
       )}
+      <TidyDialog
+        found={byHand}
+        refused={tidyRefused}
+        onTidy={(chosen) => void makeReal(chosen)}
+        onClose={() => {
+          setByHand(null);
+          focusWriting();
+        }}
+      />
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} apply={applyReference} onClose={doneAsking} />

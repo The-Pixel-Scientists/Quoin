@@ -80,7 +80,14 @@ const TYPED: &[&str] = &[
     "= ",
 ];
 
-const PASTED: &[&str] = &["one", "one\ntwo", "a\n\nb\n\nc", "- x\n- y"];
+const PASTED: &[&str] = &[
+    "one",
+    "one\ntwo",
+    "a\n\nb\n\nc",
+    "- x\n- y",
+    "a **b** c",
+    "## d\n\n1. **e**\n   - f\n\n| g | h |\n|---|---|\n| i | $j$ |\n\n> k",
+];
 
 const MARKS: [MarkKind; 4] = [
     MarkKind::Strong,
@@ -246,7 +253,14 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
         5 => (over(Edit::BreakLine { at }), !selected),
         6 => {
             let text = (*dice.of(PASTED)).to_string();
-            (over(Edit::PasteText { at, text }), false)
+            (
+                over(Edit::PasteText {
+                    at,
+                    text,
+                    plain: false,
+                }),
+                false,
+            )
         }
         7 if selected && dice.upto(4) == 0 => (
             vec![Edit::MakePlain {

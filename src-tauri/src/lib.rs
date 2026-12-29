@@ -48,6 +48,7 @@ pub mod whole;
 
 mod grammar;
 mod sources;
+mod tidy;
 mod turn;
 mod zotero;
 
@@ -194,6 +195,7 @@ pub fn run() {
             import::pick_reviewed_file,
             reviewed::read_reviewed,
             chapters::chapters,
+            tidy::made_by_hand,
             whole::rest_of_document,
             frames::put_frame,
             packages::packages_needed,

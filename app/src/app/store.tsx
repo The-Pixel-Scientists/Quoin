@@ -122,7 +122,7 @@ interface Store {
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
-  importAt: (path: string, source: string | File) => Promise<string[] | null>;
+  importAt: (path: string, source: string | File) => Promise<{ notes: string[]; /** It has headings or lists that were made by hand (issue #528). */ byHand: boolean } | null>;
   /** The folder of the document just made in this window, so it can be made ready to type in. */
   made: string | null;
   /** Opens the person's own copy of a sample (issue #38). */
@@ -519,13 +519,16 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   const importAt = useCallback(
     async (path: string, source: string | File) => {
-      let notes: string[] | null = null;
+      let came: { notes: string[]; main: string } | null = null;
       await run(async () => {
         const imported = await backend.importDocument!(path, source);
-        notes = imported.notes;
+        came = { notes: imported.notes, main: imported.document.main };
         return imported.document;
       }, 'That could not be imported');
-      return notes;
+      if (!came) return null;
+      const { notes, main } = came as { notes: string[]; main: string };
+      const found = await backend.madeByHand?.(main).catch(() => []);
+      return { notes, byHand: (found?.length ?? 0) > 0 };
     },
     [backend, run],
   );

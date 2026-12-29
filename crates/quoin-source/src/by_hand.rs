@@ -1,0 +1,884 @@
+//! Headings, lists, captions and a title that only look like it (issue #528):
+//! a bold line in larger letters, paragraphs that start with a typed bullet or
+//! number, and "Table 1: Budget" under a table. Word files are full of them.
+//! Made real, they show in the outline and the table of contents, count by
+//! themselves, and tell a screen reader what they are.
+
+use std::collections::HashSet;
+use std::ops::Range;
+
+use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
+
+use crate::counting::SIGNS;
+use crate::items::counted;
+use crate::marks::between;
+use crate::{Across, Block, BlockKind, Document, EditError, Patch, callee_name, sign_len};
+
+/// The most letters a heading made by hand has.
+const LONGEST: usize = 100;
+/// Letters this much larger than the text around them stand out.
+const LARGER: f64 = 1.14;
+/// How many paragraphs there may be down to the title, with it.
+const NEAR_TOP: usize = 3;
+/// More lines than this one after another that look the same are no headings,
+/// but an address, say.
+const MOST_IN_A_ROW: usize = 2;
+/// Signs that people type for a bullet, and that nothing else starts with.
+const BULLETS: &str = "•·▪▫◦●○■□‣⁃∙➢➤✓✔";
+/// Signs that start other lines too, such as a line of a play.
+const DASHES: &str = "-–—*";
+/// What people write over a table of contents.
+const CONTENTS: &[&str] = &[
+    "contents",
+    "table of contents",
+    "content",
+    "in this document",
+];
+
+/// What something made by hand is meant to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Meant {
+    Title,
+    /// A heading of this level.
+    Heading(u8),
+    /// The numbers typed before the headings, which Quoin can keep.
+    HeadingNumbers,
+    Bullets,
+    Numbers,
+    Caption,
+    /// A table of contents, with the page of each heading typed after it.
+    Contents,
+}
+
+/// Something in the document that only looks like what it is meant to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ByHand {
+    pub what: Meant,
+    /// Its blocks, from the first to the last.
+    pub blocks: Range<usize>,
+    /// The words of the first of them, without a bullet or number.
+    pub words: String,
+    /// How many paragraphs, or headings with a number.
+    pub count: usize,
+}
+
+/// How the whole of a paragraph looks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Look {
+    size: f64,
+    strong: bool,
+    underlined: bool,
+    centred: bool,
+}
+
+impl Look {
+    fn stands_out(&self) -> bool {
+        self.size >= LARGER || (self.size > 0.95 && (self.strong || self.underlined))
+    }
+
+    /// Of two looks for a heading, the greater one is that of the main one.
+    fn weight(&self) -> (i64, bool, bool) {
+        let size = (self.size * 20.0).round() as i64;
+        (size, self.strong, self.underlined)
+    }
+}
+
+/// A paragraph that is all words.
+struct Line {
+    block: usize,
+    /// Without what puts it in the middle.
+    range: Range<usize>,
+    text: String,
+    look: Look,
+    /// Whether it has more in it than words, such as an equation.
+    mixed: bool,
+}
+
+/// A number typed before some words.
+struct Typed<'a> {
+    before: &'static str,
+    /// Such as `2`, `b` or `iv`, or `2.1` before a heading.
+    number: &'a str,
+    after: &'static str,
+    /// How many letters it is, with the space after it.
+    long: usize,
+}
+
+/// The number that `text` starts with. Only one with dots in it, before a
+/// heading, needs no sign after it.
+fn number_before(text: &str) -> Option<Typed<'_>> {
+    let start = text.trim_start();
+    let open = start.strip_prefix('(');
+    let rest = open.unwrap_or(start);
+    let most = |c: char| c.is_ascii_alphanumeric() || c == '.';
+    let end = rest.find(|c| !most(c)).unwrap_or(rest.len());
+    let dotted = &rest[..end];
+    let number = dotted.trim_end_matches('.');
+    let (after, behind) = match (open, rest[end..].strip_prefix(')')) {
+        (Some(_), Some(behind)) if dotted == number => (")", behind),
+        (None, Some(behind)) if dotted == number => (")", behind),
+        (None, None) if dotted.len() == number.len() + 1 => (".", &rest[end..]),
+        (None, None) if dotted == number && number.contains('.') => ("", &rest[end..]),
+        _ => return None,
+    };
+    let parts = number.split('.');
+    let digits = |p: &str| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    let numeral = |p: &str| {
+        let low = p.to_ascii_lowercase();
+        (p == low || p == p.to_ascii_uppercase())
+            && (p.len() == 1 || (p.len() < 6 && low.bytes().all(|b| b"ivxl".contains(&b))))
+    };
+    let known = match number.contains('.') {
+        true => parts.clone().all(digits),
+        false => digits(number) || (!number.is_empty() && numeral(number)),
+    };
+    let words = behind.trim_start();
+    if !known || words.is_empty() || words.len() == behind.len() {
+        return None;
+    }
+    Some(Typed {
+        before: open.map_or("", |_| "("),
+        number,
+        after,
+        long: text[..text.len() - words.len()].chars().count(),
+    })
+}
+
+/// What a line of a table of contents typed by hand is about, and the page
+/// after it.
+fn contents_line(text: &str) -> Option<(&str, u32)> {
+    let text = text.trim();
+    let front = text.trim_end_matches(|c: char| c.is_ascii_digit());
+    let page: u32 = text[front.len()..].parse().ok()?;
+    let words = front.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '…'));
+    let leader = &front[words.len()..];
+    let led = leader.contains(['…', '\t']) || leader.matches('.').count() > 2;
+    (led && !words.is_empty()).then_some((words, page))
+}
+
+/// What a heading is called, however it is written and numbered.
+fn named(text: &str) -> String {
+    let long = number_before(text).map_or(0, |t| t.long);
+    let words: String = text.chars().skip(long).collect();
+    words.trim().trim_end_matches(':').to_lowercase()
+}
+
+/// The bullet that `text` starts with, and how many letters it is with the
+/// space after it.
+fn bullet_before(text: &str) -> Option<(char, usize)> {
+    let start = text.trim_start();
+    let sign = start.chars().next()?;
+    let behind = &start[sign.len_utf8()..];
+    let words = behind.trim_start();
+    let spaced = words.len() < behind.len() || BULLETS.contains(sign);
+    // Word's hollow bullet is a letter in another font.
+    let hollow = sign == 'o' && behind.starts_with(['\t', '\u{a0}']);
+    ((spaced || hollow)
+        && !words.is_empty()
+        && (hollow || BULLETS.contains(sign) || DASHES.contains(sign)))
+    .then(|| (sign, text[..text.len() - words.len()].chars().count()))
+}
+
+/// How many letters `sign` is before the words of `text`, a line under others
+/// that start with it, where people forget the space.
+fn sign_before(text: &str, sign: char) -> Option<usize> {
+    let known = bullet_before(text).filter(|(s, _)| *s == sign);
+    let close = || {
+        let start = text.trim_start();
+        let words = start.strip_prefix(sign)?;
+        let word = words.starts_with(char::is_alphabetic) && DASHES.contains(sign);
+        word.then(|| text[..text.len() - words.len()].chars().count())
+    };
+    known.map(|(_, long)| long).or_else(close)
+}
+
+/// The words after "Table 1:" and the like.
+fn caption_words(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let word = text.split(char::is_whitespace).next()?;
+    let known = [
+        "table", "figure", "fig", "chart", "picture", "image", "photo",
+    ];
+    let plain = word.trim_end_matches('.').to_lowercase();
+    if !known.contains(&plain.as_str()) {
+        return None;
+    }
+    let rest = text[word.len()..].trim_start();
+    let number = rest.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let words = rest[number..].trim_start_matches([':', '–', '—', '-', ' ', '\u{a0}', '\t']);
+    let counted = rest.starts_with(|c: char| c.is_ascii_digit());
+    // "Table 1 shows that" goes on as a sentence, where a caption has a sign
+    // after its number or starts with a capital.
+    let apart = rest[..number].ends_with('.')
+        || rest[number..]
+            .trim_start()
+            .starts_with([':', '–', '—', '-'])
+        || words.starts_with(char::is_uppercase);
+    (counted && apart && !words.is_empty()).then_some(words)
+}
+
+/// The words that a mark or a call holds.
+fn held_in<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
+    let last = |n: &LinkedNode<'a>, kind| n.children().rfind(|c| c.kind() == kind);
+    let node = match node.kind() {
+        SyntaxKind::FuncCall => last(&last(node, SyntaxKind::Args)?, SyntaxKind::ContentBlock)?,
+        _ => node.clone(),
+    };
+    last(&node, SyntaxKind::Markup)
+}
+
+/// How the whole of `text` looks, and whether it is plain words but for that.
+fn look_of(text: &str) -> (Look, bool) {
+    let mut look = Look {
+        size: 1.0,
+        strong: false,
+        underlined: false,
+        centred: false,
+    };
+    let root = typst_syntax::parse(text);
+    let mut node = LinkedNode::new(&root);
+    loop {
+        let quiet = |k: SyntaxKind| matches!(k, SyntaxKind::Space | SyntaxKind::Hash);
+        let parts: Vec<LinkedNode> = node.children().filter(|n| !quiet(n.kind())).collect();
+        let [one] = parts.as_slice() else { break };
+        let Some(next) = held_in(one) else { break };
+        let callee = one.children().next().and_then(|c| callee_name(c.get()));
+        match (one.kind(), callee.as_deref()) {
+            (SyntaxKind::Strong, _) | (SyntaxKind::FuncCall, Some("strong")) => look.strong = true,
+            (SyntaxKind::Emph, _) | (SyntaxKind::FuncCall, Some("emph")) => {}
+            (SyntaxKind::FuncCall, Some("underline")) => look.underlined = true,
+            (SyntaxKind::FuncCall, Some("text")) => {
+                let size = text[one.offset()..next.offset()].split_once("size: ");
+                let size = size.and_then(|(_, s)| s[..s.find("em")?].trim().parse::<f64>().ok());
+                look.size *= size.unwrap_or(1.0);
+            }
+            _ => break,
+        }
+        node = next;
+    }
+    let words = |n: &SyntaxNode| {
+        matches!(
+            n.kind(),
+            SyntaxKind::Text
+                | SyntaxKind::Space
+                | SyntaxKind::Escape
+                | SyntaxKind::Shorthand
+                | SyntaxKind::SmartQuote
+                | SyntaxKind::Emph
+                | SyntaxKind::Strong
+                | SyntaxKind::Link
+        )
+    };
+    (look, node.get().children().all(words))
+}
+
+impl Document {
+    /// What in this document only looks like a heading, a list, a caption or
+    /// the title, in the order it is written.
+    pub fn by_hand(&self) -> Vec<ByHand> {
+        let blocks = self.blocks();
+        // What stands next to each other, whatever is between.
+        let solid: Vec<usize> = (0..blocks.len())
+            .filter(|i| !matches!(blocks[*i].kind, BlockKind::Break | BlockKind::Comment))
+            .collect();
+        let lines: Vec<Option<Line>> = solid.iter().map(|i| self.line(*i)).collect();
+        let mut taken = vec![false; solid.len()];
+        let mut found = Vec::new();
+
+        for (n, line) in lines.iter().enumerate() {
+            let Some(line) = line else { continue };
+            let beside = [n.checked_sub(1), Some(n + 1)];
+            let bare = |m: &Option<usize>| {
+                let call = m
+                    .and_then(|m| solid.get(m))
+                    .map(|b| self.bare_figure(&blocks[*b]));
+                call.flatten().is_some()
+            };
+            if let Some(words) = caption_words(&line.text).filter(|_| beside.iter().any(bare)) {
+                taken[n] = true;
+                found.push(ByHand {
+                    what: Meant::Caption,
+                    blocks: line.block..line.block + 1,
+                    words: words.to_string(),
+                    count: 1,
+                });
+            }
+        }
+        self.contents_by_hand(&solid, &lines, &mut taken, &mut found);
+        self.lists_by_hand(&lines, &mut taken, &mut found);
+        self.headings_by_hand(&solid, &lines, &mut taken, &mut found);
+        // With no heading there is nothing to list.
+        let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+        if !blocks.iter().any(real) && !found.iter().any(|f| matches!(f.what, Meant::Heading(_))) {
+            found.retain(|f| f.what != Meant::Contents);
+        }
+        found.sort_by_key(|f| (f.blocks.start, f.what != Meant::HeadingNumbers));
+        found
+    }
+
+    /// The paragraph at `block`, where it is words of its own.
+    fn line(&self, block: usize) -> Option<Line> {
+        let b = &self.blocks()[block];
+        if b.kind != BlockKind::Paragraph
+            || !b.locked.is_empty()
+            || self.title_words(block).is_some()
+            || self.is_quotation(block)
+            || self.is_page_break(block)
+            || self.styled_words(block).is_some()
+            || self.slot_marker(block).is_some()
+        {
+            return None;
+        }
+        let s = self.source();
+        let aligned = self.aligned_words(block);
+        let centred = aligned.is_some() && s[b.range.clone()].starts_with(Across::Centre.open());
+        if aligned.is_some() && !centred {
+            return None;
+        }
+        let whole = b.range.start..b.range.start + s[b.range.clone()].trim_end().len();
+        let range = aligned.map_or(whole, |(words, _)| words);
+        let text = self.plain_text(range.clone());
+        let (look, plain) = look_of(&s[range.clone()]);
+        (!text.trim().is_empty()).then_some(Line {
+            block,
+            range,
+            text,
+            look: Look { centred, ..look },
+            mixed: !plain,
+        })
+    }
+
+    /// The table or picture in block `b` that has no caption: where its call is.
+    fn bare_figure(&self, b: &Block) -> Option<Range<usize>> {
+        let s = self.source();
+        let text = s[b.range.clone()].trim_end();
+        let named = ["#table(", "#image("].iter().any(|c| text.starts_with(c));
+        let call = b.range.start + 1..b.range.start + text.len();
+        (named && self.add_caption(call.clone()).is_ok()).then_some(call)
+    }
+
+    fn lists_by_hand(&self, lines: &[Option<Line>], taken: &mut [bool], found: &mut Vec<ByHand>) {
+        // Up to the last that `goes` on from the one before.
+        let run = |from: usize, goes: &dyn Fn(usize, &str) -> bool| {
+            let rest = lines[from..].iter().enumerate();
+            rest.take_while(|(k, l)| {
+                l.as_ref()
+                    .is_some_and(|l| !l.look.centred && goes(*k, &l.text))
+            })
+            .count()
+        };
+        let mut n = 0;
+        while n < lines.len() {
+            let Some(line) = lines[n].as_ref().filter(|_| !taken[n]) else {
+                n += 1;
+                continue;
+            };
+            let bullet = bullet_before(&line.text);
+            let number = number_before(&line.text);
+            let made = if let Some((sign, long)) = bullet {
+                let count = run(n, &|_, t| sign_before(t, sign).is_some());
+                (count > 1 || BULLETS.contains(sign)).then_some((Meant::Bullets, long, count))
+            } else if let Some(first) = number {
+                let sign = SIGNS.iter().find(|s| counted(**s, 1) == first.number);
+                let count = sign.map_or(0, |sign| {
+                    run(n, &|k, t| {
+                        number_before(t).is_some_and(|t| {
+                            t.number == counted(*sign, k + 1)
+                                && (t.before, t.after) == (first.before, first.after)
+                        })
+                    })
+                });
+                (count > 1).then_some((Meant::Numbers, first.long, count))
+            } else {
+                None
+            };
+            let Some((what, long, count)) = made else {
+                n += 1;
+                continue;
+            };
+            let these = || lines[n..n + count].iter().flatten();
+            // Bold lines with a number each are headings, close together.
+            let headings = what == Meant::Numbers && these().all(|l| l.look.stands_out());
+            let signs = |l: &Line| match what {
+                Meant::Bullets => sign_before(&l.text, bullet?.0),
+                _ => number_before(&l.text).map(|t| t.long),
+            };
+            let cut = |l: &Line| signs(l).and_then(|long| self.after_letters(&l.range, long));
+            if !headings && these().all(|l| cut(l).is_some()) {
+                taken[n..n + count].fill(true);
+                found.push(ByHand {
+                    what,
+                    blocks: line.block..these().last().map_or(line.block, |l| l.block) + 1,
+                    words: line.text.chars().skip(long).collect(),
+                    count,
+                });
+            }
+            n += count;
+        }
+    }
+
+    /// The table of contents, with the line over it that says so. The lines
+    /// name headings, as those of a price list do not.
+    fn contents_by_hand(
+        &self,
+        solid: &[usize],
+        lines: &[Option<Line>],
+        taken: &mut [bool],
+        found: &mut Vec<ByHand>,
+    ) {
+        let words = |n: usize| {
+            let text = self.plain_text(self.own_words(solid[n]));
+            named(&text)
+        };
+        let line = |n: usize| contents_line(&lines.get(n)?.as_ref()?.text);
+        let Some(first) = (0..lines.len()).find(|n| line(*n).is_some()) else {
+            return;
+        };
+        let mut pages = 0;
+        let these: Vec<String> = (first..)
+            .map_while(line)
+            .take_while(|(_, page)| *page >= std::mem::replace(&mut pages, *page))
+            .map(|(words, _)| named(words))
+            .collect();
+        let end = first + these.len();
+        let short = |n: &usize| {
+            let kind = &self.blocks()[solid[*n]].kind;
+            matches!(kind, BlockKind::Paragraph | BlockKind::Heading(_))
+        };
+        let after: HashSet<String> = (end..lines.len()).filter(short).map(words).collect();
+        let known = these.iter().filter(|t| after.contains(*t)).count();
+        if these.len() < 2 || known * 2 < these.len() {
+            return;
+        }
+        let titled = |n: &usize| short(n) && CONTENTS.contains(&words(*n).as_str());
+        let start = first.checked_sub(1).filter(titled).unwrap_or(first);
+        let whole =
+            self.blocks()[solid[start]].range.start..self.blocks()[solid[end - 1]].range.end;
+        // A comment between them would be lost.
+        let blank = |b: &Block| b.kind != BlockKind::Comment;
+        let inside = |b: &&Block| b.range.start >= whole.start && b.range.end <= whole.end;
+        if !self.blocks().iter().filter(inside).all(blank) {
+            return;
+        }
+        taken[start..end].fill(true);
+        found.push(ByHand {
+            what: Meant::Contents,
+            blocks: solid[start]..solid[end - 1] + 1,
+            words: line(first).map_or("", |(words, _)| words).into(),
+            count: these.len(),
+        });
+    }
+
+    fn contents_of(&mut self, one: &ByHand) -> Result<(), EditError> {
+        let end = self.own_words(one.blocks.end - 1).end;
+        let patch = Patch {
+            range: self.blocks()[one.blocks.start].range.start..end,
+            text: "#outline()".into(),
+        };
+        self.apply_locked(&patch)?;
+        Ok(())
+    }
+
+    fn headings_by_hand(
+        &self,
+        solid: &[usize],
+        lines: &[Option<Line>],
+        taken: &mut [bool],
+        found: &mut Vec<ByHand>,
+    ) {
+        let kind = |n: usize| &self.blocks()[solid[n]].kind;
+        let like = |line: &Line| {
+            let text = line.text.trim();
+            line.look.stands_out()
+                && !line.mixed
+                && text.chars().count() <= LONGEST
+                && text.chars().filter(|c| c.is_alphabetic()).count() > 1
+                && !text.ends_with(['.', ';', ','])
+        };
+        let mut likely: Vec<usize> = (0..lines.len())
+            .filter(|n| !taken[*n] && lines[*n].as_ref().is_some_and(like))
+            .collect();
+        let look = |n: usize| lines[n].as_ref().map(|l| l.look);
+
+        // The title is near the top and larger than the rest.
+        let real = (0..lines.len().min(40)).find(|n| self.title_words(solid[*n]).is_some());
+        let first_heading = (0..lines.len()).find(|n| matches!(kind(*n), BlockKind::Heading(_)));
+        let title = likely.first().copied().filter(|n| {
+            let mine = look(*n);
+            let less = |m: &usize| {
+                let (a, b) = (mine, look(*m));
+                a.zip(b).is_some_and(|(a, b)| {
+                    a.weight() > b.weight() || (a.weight() == b.weight() && a.centred && !b.centred)
+                })
+            };
+            real.is_none()
+                && self.title_is_typsts()
+                && lines[..*n].iter().flatten().count() < NEAR_TOP
+                && first_heading.is_none_or(|h| h > *n)
+                && mine.is_some_and(|l| l.size >= LARGER || l.centred)
+                && lines[*n]
+                    .as_ref()
+                    .is_some_and(|l| number_before(&l.text).is_none())
+                && likely[1..].iter().all(less)
+        });
+        if let Some(n) = real.or(title) {
+            // What is under it in the middle too, such as a date, is no heading.
+            let under = (n + 1..lines.len())
+                .take_while(|m| look(*m).is_some_and(|l| l.centred))
+                .count();
+            likely.retain(|m| *m > n + under);
+        }
+        if let Some(n) = title {
+            taken[n] = true;
+            if let Some(line) = &lines[n] {
+                found.push(ByHand {
+                    what: Meant::Title,
+                    blocks: line.block..line.block + 1,
+                    words: line.text.trim().to_string(),
+                    count: 1,
+                });
+            }
+        }
+
+        // One that nothing comes after has nothing to be the heading of, and
+        // several in a row are something else.
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for n in likely {
+            match groups.last_mut() {
+                Some(g) if g.last() == Some(&(n - 1)) && look(n) == look(n - 1) => g.push(n),
+                _ => groups.push(vec![n]),
+            }
+        }
+        groups.retain(|g| g.len() <= MOST_IN_A_ROW);
+        let mut likely: Vec<usize> = groups.concat();
+        let mut end = lines.len();
+        while likely.last().is_some_and(|n| n + 1 == end) {
+            likely.pop();
+            end -= 1;
+        }
+
+        let above = |n: usize| {
+            let real = (0..n).rev().find_map(|m| match kind(m) {
+                BlockKind::Heading(level) => Some(*level),
+                _ => None,
+            });
+            real.unwrap_or(0)
+        };
+        let deepest = likely.iter().map(|n| above(*n)).max().unwrap_or(0);
+        let number = |n: usize| lines[n].as_ref().and_then(|l| number_before(&l.text));
+        let mut looks: Vec<_> = likely
+            .iter()
+            .filter_map(|n| look(*n).map(|l| l.weight()))
+            .collect();
+        looks.sort_unstable_by(|a, b| b.cmp(a));
+        looks.dedup();
+        // Where one has a number such as 1.2, the numbers say how deep each is,
+        // and with that how deep others that look the same are.
+        let dotted = likely
+            .iter()
+            .any(|n| number(*n).is_some_and(|t| t.number.contains('.')));
+        let by_number = |n: usize| {
+            let typed = number(n).filter(|_| dotted)?;
+            Some(typed.number.matches('.').count())
+        };
+        let mut depths = Vec::new();
+        for weight in &looks {
+            let same = |n: &&usize| look(**n).is_some_and(|l| l.weight() == *weight);
+            let known = likely.iter().filter(same).find_map(|n| by_number(*n));
+            let next = depths.last().map_or(0, |(_, d)| d + 1);
+            depths.push((*weight, known.unwrap_or(next)));
+        }
+        let level = |n: usize| {
+            let by_look = || {
+                let weight = look(n)?.weight();
+                Some(depths.iter().find(|(w, _)| *w == weight)?.1)
+            };
+            let under = by_number(n).or_else(by_look).unwrap_or(0).min(2) as u8;
+            (deepest + 1 + under).min(6)
+        };
+        let numbered = self.numbers_run(&likely, &level, &number);
+        for n in &likely {
+            let Some(line) = &lines[*n] else { continue };
+            taken[*n] = true;
+            found.push(ByHand {
+                what: Meant::Heading(level(*n)),
+                blocks: line.block..line.block + 1,
+                words: line.text.trim().to_string(),
+                count: 1,
+            });
+        }
+        if let (Some(count), [first, .., last]) = (numbered, likely.as_slice()) {
+            found.push(ByHand {
+                what: Meant::HeadingNumbers,
+                blocks: solid[*first]..solid[*last] + 1,
+                words: String::new(),
+                count,
+            });
+        }
+    }
+
+    /// How many of the headings at `likely` have a number typed before them,
+    /// where Quoin would give each the same one.
+    fn numbers_run<'a>(
+        &self,
+        likely: &[usize],
+        level: &dyn Fn(usize) -> u8,
+        number: &dyn Fn(usize) -> Option<Typed<'a>>,
+    ) -> Option<usize> {
+        let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+        if self.blocks().iter().any(real) || self.argument("heading", "numbering").is_some() {
+            return None;
+        }
+        let (mut now, mut count) = ([0_usize; 6], 0);
+        for n in likely {
+            let Some(typed) = number(*n) else { continue };
+            let depth = usize::from(level(*n));
+            now[depth - 1] += 1;
+            now[depth..].fill(0);
+            let ours: Vec<String> = now[..depth].iter().map(usize::to_string).collect();
+            if typed.number != ours.join(".") {
+                return None;
+            }
+            count += 1;
+        }
+        (count > 1).then_some(count)
+    }
+
+    /// Where the words in `range` go on after their first `count` letters,
+    /// which are to be plain.
+    fn after_letters(&self, range: &Range<usize>, count: usize) -> Option<usize> {
+        let mut at = range.start;
+        let mut left = count;
+        while left > 0 {
+            let leaf = LinkedNode::new(self.syntax()).leaf_at(at, typst_syntax::Side::After)?;
+            let long = match leaf.kind() {
+                SyntaxKind::Text => self.source()[at..].chars().next()?.len_utf8(),
+                SyntaxKind::Space | SyntaxKind::Escape | SyntaxKind::Shorthand => {
+                    leaf.range().end - at
+                }
+                _ => return None,
+            };
+            at += long;
+            left -= 1;
+        }
+        (at < range.end).then_some(at)
+    }
+
+    /// Patch to make what [`Document::by_hand`] answers at the places in
+    /// `chosen` what it is meant to be. Apply it with
+    /// [`Document::apply_locked`].
+    pub fn make_real(&self, chosen: &[usize]) -> Result<Patch, EditError> {
+        let all = self.by_hand();
+        let mut these = Vec::new();
+        for i in chosen {
+            these.push(all.get(*i).ok_or(EditError::OutOfBounds)?);
+        }
+        let numbers = these.iter().any(|t| t.what == Meant::HeadingNumbers);
+        let mut doc = self.clone();
+        let mut centred = false;
+        // For each heading, whether it had no number.
+        let mut without = Vec::new();
+        // From the last, so that the ones before stay where they are.
+        these.sort_by_key(|t| std::cmp::Reverse(t.blocks.start));
+        for one in these {
+            let mut next = doc.clone();
+            // One that can't be is left as it is, and the others are made.
+            match next.make_one(one, numbers) {
+                Ok(()) => doc = next,
+                Err(_) => continue,
+            }
+            match one.what {
+                Meant::Title => {
+                    centred = self.line(one.blocks.start).is_some_and(|l| l.look.centred);
+                }
+                Meant::Heading(_) => without.insert(0, number_before(&one.words).is_none()),
+                _ => {}
+            }
+        }
+        if numbers {
+            let patch = doc.set_doc_setting("heading", "numbering", Some("\"1.1\""))?;
+            doc.apply_locked(&patch)?;
+            // They are all the headings there are.
+            for (n, _) in without.iter().enumerate().filter(|(_, none)| **none) {
+                let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+                let mut all = (0..doc.blocks().len()).filter(|i| real(&doc.blocks()[*i]));
+                let block = all.nth(n).ok_or(EditError::OutOfBounds)?;
+                let patch = doc.set_numbered(block, false)?;
+                doc.apply_locked(&patch)?;
+            }
+        }
+        if centred {
+            let patch = doc.set_doc_setting("title", "align", Some("center"))?;
+            doc.apply_locked(&patch)?;
+        }
+        Ok(self.whole_between(&doc))
+    }
+
+    /// The patch that makes this document read as `next` does, which cuts
+    /// into no piece of code of either, so that it can be undone as well.
+    fn whole_between(&self, next: &Document) -> Patch {
+        let (was, now) = (self.source(), next.source());
+        let patch = between(was, now);
+        // How much is the same at the start and at the end.
+        let (mut head, mut tail) = (patch.range.start, was.len() - patch.range.end);
+        let pieces: Vec<(Range<usize>, usize)> = [self, next]
+            .iter()
+            .flat_map(|d| d.locked_ranges().into_iter().map(|r| (r, d.source().len())))
+            .collect();
+        loop {
+            let before = (head, tail);
+            for (piece, len) in &pieces {
+                if piece.start < head && piece.end > head {
+                    head = piece.start;
+                }
+                if piece.start < len - tail && piece.end > len - tail {
+                    tail = len - piece.end;
+                }
+            }
+            if before == (head, tail) {
+                break;
+            }
+        }
+        Patch {
+            range: head..was.len() - tail,
+            text: now[head..now.len() - tail].into(),
+        }
+    }
+
+    /// Makes `one` of them real, a heading without the number typed before it
+    /// where Quoin is to number them.
+    fn make_one(&mut self, one: &ByHand, numbers: bool) -> Result<(), EditError> {
+        let first = one.blocks.start;
+        match &one.what {
+            Meant::HeadingNumbers => {}
+            Meant::Title => {
+                self.aside(first)?;
+                self.plainly(first)?;
+                let patch = self.set_title(first)?;
+                self.apply(&patch)?;
+            }
+            Meant::Heading(level) => {
+                self.aside(first)?;
+                let patch = self.set_block_kind(first, BlockKind::Heading(*level))?;
+                self.apply(&patch)?;
+                // Without its look, a number would start a list elsewhere.
+                self.plainly(first)?;
+                let numbered = number_before(&one.words).map(|t| t.long);
+                if let Some(long) = numbered.filter(|_| numbers) {
+                    self.cut_letters(first, long)?;
+                }
+            }
+            Meant::Bullets | Meant::Numbers => self.list_of(one)?,
+            Meant::Caption => self.caption_of(one)?,
+            Meant::Contents => self.contents_of(one)?,
+        }
+        Ok(())
+    }
+
+    /// Puts the paragraph at `block` back at the side the others are at.
+    fn aside(&mut self, block: usize) -> Result<(), EditError> {
+        if self.is_aligned(block) {
+            let at = self.blocks()[block].range.start;
+            let (patch, _) = self.set_side(block, block, None, at)?;
+            self.apply(&patch)?;
+        }
+        Ok(())
+    }
+
+    /// The words of a paragraph or heading, without the signs before them.
+    fn own_words(&self, block: usize) -> Range<usize> {
+        let b = &self.blocks()[block];
+        let text = self.source()[b.range.clone()].trim_end();
+        let signs = match b.kind {
+            BlockKind::Heading(_) => sign_len(text),
+            _ => 0,
+        };
+        b.range.start + signs..b.range.start + text.len()
+    }
+
+    /// Takes the look of its own off the paragraph or heading at `block`.
+    fn plainly(&mut self, block: usize) -> Result<(), EditError> {
+        if let Some((patch, _)) = self.make_plain(self.own_words(block))? {
+            self.apply(&patch)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the first `count` letters off the words at `block`.
+    fn cut_letters(&mut self, block: usize, count: usize) -> Result<(), EditError> {
+        let range = self.own_words(block);
+        let at = self.after_letters(&range, count);
+        let gone = Patch {
+            range: range.start..at.ok_or(EditError::PartlyFormatted)?,
+            text: String::new(),
+        };
+        self.apply(&gone)?;
+        Ok(())
+    }
+
+    fn list_of(&mut self, one: &ByHand) -> Result<(), EditError> {
+        let (first, last) = (one.blocks.start, one.blocks.end - 1);
+        let kind = match one.what {
+            Meant::Bullets => BlockKind::ListItem,
+            _ => BlockKind::EnumItem,
+        };
+        let mut counts = None;
+        let bullet = self.line(first).and_then(|l| bullet_before(&l.text));
+        for block in (first..=last).rev() {
+            let Some(line) = self.line(block) else {
+                continue;
+            };
+            let long = if one.what == Meant::Bullets {
+                bullet.and_then(|(sign, _)| sign_before(&line.text, sign))
+            } else {
+                number_before(&line.text).map(|t| {
+                    let sign = SIGNS.iter().find(|s| counted(**s, 1) == t.number);
+                    counts = sign.map(|sign| (*sign, t.before, t.after));
+                    t.long
+                })
+            };
+            self.cut_letters(block, long.ok_or(EditError::WrongKind)?)?;
+        }
+        let range = self.blocks()[first].range.start..self.blocks()[last].range.end;
+        let (patch, _) = self.set_block_kinds(first, last, &kind, range)?;
+        self.apply(&patch)?;
+        if let Some((sign, before, after)) = counts.filter(|c| *c != ('1', "", ".")) {
+            let (patch, _) = self.set_counting(first, sign, before, after)?;
+            self.apply_locked(&patch)?;
+        }
+        Ok(())
+    }
+
+    fn caption_of(&mut self, one: &ByHand) -> Result<(), EditError> {
+        let line = one.blocks.start;
+        let solid = |i: &usize| {
+            !matches!(
+                self.blocks()[*i].kind,
+                BlockKind::Break | BlockKind::Comment
+            )
+        };
+        let above = (0..line).rev().find(solid);
+        let below = (line + 1..self.blocks().len()).find(solid);
+        let call = |b: Option<usize>| b.and_then(|b| self.bare_figure(&self.blocks()[b]));
+        // It is mostly under a picture and over a table. Of two, the one that
+        // is above has it.
+        let (call, after) = match (call(above), call(below)) {
+            (Some(call), _) => (call, false),
+            (None, Some(call)) => (call, true),
+            (None, None) => return Err(EditError::NoNeighbour),
+        };
+        let (mut caption, caret) = self.add_caption(call)?;
+        let words = crate::escape_markup(&one.words);
+        caption.text.insert_str(caret - caption.range.start, &words);
+        let gone = self.remove_block(line).map_err(|_| EditError::Locked)?;
+        // The one further down first.
+        let patches = match after {
+            true => [caption, gone],
+            false => [gone, caption],
+        };
+        for patch in &patches {
+            self.apply(patch)?;
+        }
+        Ok(())
+    }
+}

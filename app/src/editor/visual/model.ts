@@ -427,7 +427,8 @@ export type Case = 'next' | 'upper' | 'lower' | 'words' | 'sentences';
 /** An edit, at byte offsets in the source, as the shell's `Edit` takes it. */
 export type Edit =
   | { op: 'insertText'; at: number; text: string }
-  | { op: 'pasteText'; at: number; text: string }
+  /** Signs of Markdown in it mean what they do there, unless it is `plain` (issue #529). */
+  | { op: 'pasteText'; at: number; text: string; plain?: boolean }
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
   /** What was copied in Quoin, whole. Refused where it does not fit. */
   | { op: 'pasteHeld'; at: number; held: HeldCopy }
@@ -442,6 +443,8 @@ export type Edit =
   | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
+  /** Makes real headings, lists and so on of those chosen from the `of` that were made by hand (issue #528). */
+  | { op: 'makeReal'; chosen: number[]; of: number }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; behind: Behind | null; bareFirst: boolean; chapter: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }

@@ -12,7 +12,7 @@ import type { Edit, EditorView } from '../editor/visual/model.ts';
 import sample from '../editor/visual/sample-view.json';
 import type * as Desktop from '../shell/desktop.ts';
 import { App } from './App.tsx';
-import type { Backend, DocumentInfo } from './backend.ts';
+import type { Backend, ByHand, DocumentInfo } from './backend.ts';
 import { dropKind, filesIn, landShellDrop } from './drops.ts';
 
 vi.mock('../shell/desktop.ts', async (original) => ({
@@ -50,6 +50,7 @@ describe('dropping files on a document', () => {
 
   async function setup() {
     const edits: Edit[] = [];
+    const byHand: ByHand[] = [];
     const view = sample as EditorView;
     const info: DocumentInfo = { root: '/docs/report', main: 'main.typ', name: 'report', files: ['main.typ'] };
     const added = vi.fn(async (kind: string, f: File) => (kind === 'bibliography' ? f.name : `${kind === 'data' ? 'data' : 'assets'}/${f.name}`));
@@ -65,6 +66,7 @@ describe('dropping files on a document', () => {
       read: async () => view.source,
       write: async () => {},
       setSource: async () => {},
+      madeByHand: async () => [...byHand],
       compile: async () => ({ diagnostics: [], millis: 1, pages: [] }),
       exportDocument: async () => [],
       visual: true,
@@ -79,7 +81,7 @@ describe('dropping files on a document', () => {
     };
     render(<App backend={backend} />);
     const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
-    return { back, edits, added, imported, writing, user: userEvent.setup() };
+    return { back, byHand, edits, added, imported, writing, user: userEvent.setup() };
   }
   const header = () => document.querySelector('header')!;
 
@@ -106,6 +108,21 @@ describe('dropping files on a document', () => {
     fireEvent.drop(header(), { dataTransfer: carried(file('a.png'), file('b.png')) });
     await user.click(within(await screen.findByRole('dialog', { name: 'Add 2 pictures' })).getByRole('button', { name: 'Cancel' }));
     expect(back.mock.calls.map(([path]) => path)).toEqual(['assets/a.png', 'assets/b.png']);
+  });
+
+  it('offers to make real headings of bold lines after an import (#528)', async () => {
+    const { edits, user, byHand } = await setup();
+    byHand.push({ n: 0, what: 'heading', level: 1, words: 'Boats', count: 1 }, { n: 1, what: 'bullets', level: null, words: 'rope', count: 2 });
+    fireEvent.drop(header(), { dataTransfer: carried(file('pack.docx')) });
+    await user.click(await screen.findByRole('button', { name: 'Choose a folder' }));
+    await user.click(await screen.findByRole('button', { name: 'Tidy up' }));
+    const window = await screen.findByRole('dialog', { name: 'Tidy up the document' });
+    await user.click(within(window).getByRole('checkbox', { name: /^rope/ }));
+    byHand.shift();
+    await user.click(within(window).getByRole('button', { name: 'Make them real' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'makeReal', chosen: [0], of: 2 }]));
+    expect(await screen.findByText('Tidied up. Undo takes it back.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Tidy up the document' })).toBeNull();
   });
 
   it('opens the Data dialog on a data file', async () => {

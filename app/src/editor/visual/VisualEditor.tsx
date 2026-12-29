@@ -1404,7 +1404,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   // Edits at the selection: what is selected goes first, then the new text.
   const replaceSelection = useCallback(
-    (text: string | null, paste: boolean | Rich[] = false): Intent =>
+    (text: string | null, paste: boolean | Rich[] | 'plain' = false): Intent =>
       (b, state) => {
         // A paste with a picture selected goes under it.
         const card = paste ? cardOf(state.selection) : null;
@@ -1416,7 +1416,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const edits: Edit[] = [];
         if (end > start) edits.push({ op: 'deleteRange', from: start, to: end });
         if (typeof paste === 'object') edits.push({ op: 'pasteRich', at: start, blocks: paste, text: text ?? '' });
-        else if (text) edits.push(paste ? { op: 'pasteText', at: start, text } : { op: 'insertText', at: start, text });
+        else if (text) edits.push(paste ? { op: 'pasteText', at: start, text, ...(paste === 'plain' ? { plain: true } : {}) } : { op: 'insertText', at: start, text });
         return edits;
       },
     [],
@@ -1924,7 +1924,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         if (text || blocks) {
-          void run(replaceSelection(text, blocks ?? true)).then((refused) => {
+          void run(replaceSelection(text, blocks ?? (plain ? 'plain' : true))).then((refused) => {
             // A web page or Word hands over only where a picture is, not the picture (#270).
             if (refused === null && left > 0) latest.current.onRefused(`${left === 1 ? 'A picture was' : `${left} pictures were`} left out of what you pasted. Copy ${left === 1 ? 'it' : 'each one'} on its own and paste it here, or choose Picture.`);
           });

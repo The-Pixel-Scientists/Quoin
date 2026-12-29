@@ -798,87 +798,101 @@ describe('the visual editor (issue #12)', () => {
     expect(edits[1]).toMatchObject({ at: (edits[0] as { from: number }).from, item: { type: 'each', file: 'people.csv', column: 'Name' } });
   });
 
-  it('finds what Quoin does by what other programs call it', async () => {
+  /** What Find anything has first for what people ask it. */
+  const ASKED = Object.entries({
+    bullets: 'Bulleted item',
+    'numbered list': 'Numbered item',
+    'roman list': 'Count in letters or Roman numerals',
+    'heading font': 'Change the font of the headings…',
+    'reading level': 'How many words…',
+    autocorrect: 'Put words right as you type…',
+    'line under heading': 'Draw a line under each main heading…',
+    'date on the right': 'Put the rest of the line at the right',
+    poem: 'Start a new line in the same paragraph',
+    'heading 2': 'Heading 2',
+    undo: 'Undo',
+    'move section': 'Move the section up',
+    hyperlink: 'Add a link…',
+    toc: 'Add a table of contents…',
+    'clear formatting': 'Take the formatting off',
+    'dark mode': 'Use the dark appearance',
+    'word count': 'How many words…',
+    'word limit': 'How many words…',
+    'spell check': 'Preferences…',
+    A4: 'Change the paper size or the margins…',
+    margins: 'Change the paper size or the margins…',
+    'page numbers': 'Number the pages…',
+    'restart page numbers': 'Start counting the pages again…',
+    'front matter': 'Start counting the pages again…',
+    footer: 'Put a header or a footer on the pages…',
+    'line spacing': 'Change the space between lines…',
+    'font size': 'Change the font or the size of the text…',
+    'two columns': 'Put the writing in columns…',
+    'page border': 'Put a line round the page…',
+    'page setup': 'Document settings…',
+    color: 'Highlight',
+    glossary: 'Mark a word for the index or glossary…',
+    'restart page numbers at 3': 'Start counting the pages again…',
+    'column break': 'Add a column break',
+    'page break before': 'Start chapters on a new page…',
+    hyphenation: 'Break long words at the ends of lines, or not…',
+    envelope: 'Make an envelope…',
+    'page colour': 'Colour of the page…',
+    'smart quotes': 'Curly or straight quotation marks',
+    'non breaking space': 'A space that keeps two words on one line',
+    'format painter': 'Copy the look of these words',
+    'reading time': 'How many words…',
+    'sub bullet': 'Make a list with more than one level',
+    endnote: 'Add a footnote…',
+    'euro sign': 'Add a special character…',
+    'find and replace': 'Find and replace…',
+    'duplicate a page': 'Make a copy of a page',
+    'email link': 'Add a link…',
+    'bullet style': 'Change the sign of bulleted lists…',
+    harvard: 'Add a citation…',
+    'list of references': 'Add a citation…',
+    appendix: 'Start the appendices here',
+    'student number': 'Put a header or a footer on the pages…',
+    'times new roman': 'Change the font or the size of the text…',
+    'behind words': 'Highlight',
+    formula: 'Add an equation…',
+    'insert date': expect.stringMatching(/^Add today’s date/),
+    'refer to clause': 'Add a cross-reference…',
+    'paste special': 'Paste without the formatting',
+    'american english': 'Change the document’s language…',
+    'no number on first page': 'Number the pages…',
+    'space after paragraph': 'Indent the first line of each paragraph…',
+    'update contents': 'Bring the contents up to date',
+    'stop spell check': 'Preferences…',
+    help: 'Open the guide',
+    'getting started': 'Open the guide',
+    messy: 'Tidy up the document…',
+  });
+  const half = Math.ceil(ASKED.length / 2);
+  it.each([ASKED.slice(0, half), ASKED.slice(half)])('finds what Quoin does by what other programs call it, from “%s”', async (...asked) => {
     localStorage.setItem('quoin.mode', 'basic');
-    const { backend, edits } = visualBackend();
+    const { backend } = visualBackend();
+    backend.madeByHand = async () => [];
     render(<App backend={backend} />);
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     const choices = () => screen.getAllByRole('option').map((o) => o.querySelector('.font-medium')!.textContent);
     await user.keyboard('{Control>}k{/Control}');
-    for (const [words, title] of Object.entries({
-      bullets: 'Bulleted item',
-      'numbered list': 'Numbered item',
-      'roman list': 'Count in letters or Roman numerals',
-      'heading font': 'Change the font of the headings…',
-      'reading level': 'How many words…',
-      autocorrect: 'Put words right as you type…',
-      'line under heading': 'Draw a line under each main heading…',
-      'date on the right': 'Put the rest of the line at the right',
-      poem: 'Start a new line in the same paragraph',
-      'heading 2': 'Heading 2',
-      undo: 'Undo',
-      'move section': 'Move the section up',
-      hyperlink: 'Add a link…',
-      toc: 'Add a table of contents…',
-      'clear formatting': 'Take the formatting off',
-      'dark mode': 'Use the dark appearance',
-      'word count': 'How many words…',
-      'word limit': 'How many words…',
-      'spell check': 'Preferences…',
-      A4: 'Change the paper size or the margins…',
-      margins: 'Change the paper size or the margins…',
-      'page numbers': 'Number the pages…',
-      'restart page numbers': 'Start counting the pages again…',
-      'front matter': 'Start counting the pages again…',
-      footer: 'Put a header or a footer on the pages…',
-      'line spacing': 'Change the space between lines…',
-      'font size': 'Change the font or the size of the text…',
-      'two columns': 'Put the writing in columns…',
-      'page border': 'Put a line round the page…',
-      'page setup': 'Document settings…',
-      color: 'Highlight',
-      glossary: 'Mark a word for the index or glossary…',
-      'restart page numbers at 3': 'Start counting the pages again…',
-      'column break': 'Add a column break',
-      'page break before': 'Start chapters on a new page…',
-      hyphenation: 'Break long words at the ends of lines, or not…',
-      envelope: 'Make an envelope…',
-      'page colour': 'Colour of the page…',
-      'smart quotes': 'Curly or straight quotation marks',
-      'non breaking space': 'A space that keeps two words on one line',
-      'format painter': 'Copy the look of these words',
-      'reading time': 'How many words…',
-      'sub bullet': 'Make a list with more than one level',
-      endnote: 'Add a footnote…',
-      'euro sign': 'Add a special character…',
-      'find and replace': 'Find and replace…',
-      'duplicate a page': 'Make a copy of a page',
-      'email link': 'Add a link…',
-      'bullet style': 'Change the sign of bulleted lists…',
-      harvard: 'Add a citation…',
-      'list of references': 'Add a citation…',
-      appendix: 'Start the appendices here',
-      'student number': 'Put a header or a footer on the pages…',
-      'times new roman': 'Change the font or the size of the text…',
-      'behind words': 'Highlight',
-      formula: 'Add an equation…',
-      'insert date': expect.stringMatching(/^Add today’s date/),
-      'refer to clause': 'Add a cross-reference…',
-      'paste special': 'Paste without the formatting',
-      'american english': 'Change the document’s language…',
-      'no number on first page': 'Number the pages…',
-      'space after paragraph': 'Indent the first line of each paragraph…',
-      'update contents': 'Bring the contents up to date',
-      'stop spell check': 'Preferences…',
-      help: 'Open the guide',
-      'getting started': 'Open the guide',
-    })) {
+    for (const [words, title] of asked) {
       // All at once: a key at a time, so many words take seconds.
       await user.keyboard('{Control>}a{/Control}');
       await user.paste(words);
       expect(choices()[0], words).toEqual(title);
     }
+  });
+
+  it('goes on from what is chosen in Find anything', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.keyboard('{Control>}k{/Control}');
     // A setting is where the keyboard goes.
     await user.keyboard('{Control>}a{/Control}page border{Enter}');
     const settings = await screen.findByRole('dialog', { name: 'Document settings' });

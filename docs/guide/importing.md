@@ -90,6 +90,25 @@ These do not:
 Tracked changes are taken as accepted. If you need to keep a record of them,
 deal with them in Word before you import.
 
+## Tidy up headings and lists made by hand
+
+Many Word files have headings that are only bold words, and lists that are only
+typed signs. Quoin keeps them as they are, and offers to make real ones after
+the import. You can ask for it later as well, in any document: find **Tidy up
+the document** with Find anything.
+
+You see what it found, and take the tick off what should stay as it is:
+
+- bold, larger or underlined lines become headings, and a large line in the middle
+  at the top becomes the title
+- numbers typed before headings go, and Quoin numbers them from then on
+- lines that start with a typed bullet, dash, number or letter become a list
+- a line such as "Table 1: Budget" beside a table or picture becomes its caption
+- a table of contents with typed dots and page numbers becomes one that Quoin keeps
+  up to date
+
+It does this for the file you are in. Undo takes it all back at once.
+
 ## From LaTeX
 
 Pick the main `.tex` file, and leave the rest of the project where it is beside

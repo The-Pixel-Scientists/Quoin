@@ -9,6 +9,7 @@ mod front;
 mod gather;
 mod lines;
 mod marks;
+mod pasted;
 mod tables;
 
 use std::collections::{HashMap, HashSet};
@@ -34,6 +35,7 @@ use attributes::{Attributes, width};
 use front::FrontMatter;
 use gather::gather;
 use lines::{Code, outside_code};
+pub use pasted::pasted;
 
 /// Blocks nested deeper than this are read as plain text, so a file made
 /// to nest without end cannot exhaust the stack.
@@ -52,15 +54,7 @@ pub fn read(
     let pandoc = pandoc || front.pandoc;
     let vault = is_vault(text, folder);
     let (text, divs) = lines::signs(&tables::redrawn(text), vault);
-    let mut options = Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_HEADING_ATTRIBUTES
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
-        | Options::ENABLE_MATH
-        | Options::ENABLE_GFM
-        | Options::ENABLE_DEFINITION_LIST;
+    let mut options = options();
     // To GitHub these are plain, or mean something else.
     options.set(
         Options::ENABLE_SMART_PUNCTUATION | Options::ENABLE_SUPERSCRIPT | Options::ENABLE_SUBSCRIPT,
@@ -74,7 +68,7 @@ pub fn read(
         events: Parser::new_ext(&text, options).into_offset_iter().collect(),
         at: 0,
         depth: 0,
-        folder,
+        folder: Some(folder),
         options,
         pandoc,
         names,
@@ -155,6 +149,19 @@ pub fn read(
     doc
 }
 
+/// What every kind of Markdown has here.
+fn options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_HEADING_ATTRIBUTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_MATH
+        | Options::ENABLE_GFM
+        | Options::ENABLE_DEFINITION_LIST
+}
+
 /// `text` with the files that Quarto would put in it, each named on a line
 /// such as `{{< include method.qmd >}}`.
 ///
@@ -227,7 +234,8 @@ struct Reader<'a> {
     events: Vec<(Event<'a>, Range<usize>)>,
     at: usize,
     depth: usize,
-    folder: &'a Path,
+    /// Where the files are that it names, for one that is a file itself.
+    folder: Option<&'a Path>,
     options: Options,
     pandoc: bool,
     /// Reads `@fig-quay` as a reference.
@@ -364,7 +372,7 @@ impl<'a> Reader<'a> {
     /// The works in the files that the settings name.
     fn read_works(&mut self, front: &FrontMatter) {
         for name in &front.bibliography {
-            let text = read_beside(self.folder, name).and_then(|b| crate::text(b).ok());
+            let text = self.beside(name).and_then(|b| crate::text(b).ok());
             let Some(text) = text else {
                 self.notes.add(Kind::FileMissing, name.as_str());
                 continue;
@@ -824,6 +832,10 @@ impl<'a> Reader<'a> {
     }
 
     /// The picture at `url`, or what stands in for one Quoin cannot bring.
+    fn beside(&self, name: &str) -> Option<Vec<u8>> {
+        read_beside(self.folder?, name)
+    }
+
     fn picture(&mut self, url: &str, alt: &str) -> Inline {
         let bytes = if let Some(data) = url.strip_prefix("data:") {
             data.split_once(";base64,").and_then(|(_, b)| {
@@ -844,7 +856,7 @@ impl<'a> Reader<'a> {
             let folders = ["", "attachments/", "assets/", "images/", "media/"];
             folders
                 .iter()
-                .find_map(|f| read_beside(self.folder, &format!("{f}{url}")))
+                .find_map(|f| self.beside(&format!("{f}{url}")))
         };
         let name = if url.starts_with("data:") { alt } else { url };
         let Some(bytes) = bytes else {
