@@ -616,6 +616,16 @@ fn places_that_say_a_table_follow_it() {
     assert!(tidied(&other, &[]).contains("See Table 4."));
 }
 
+/// Issue #565.
+#[test]
+fn the_title_of_a_chart_is_no_heading() {
+    let chart = "#figure(\n  data-chart(\"/data/boats.csv\", kind: \"column\", x: \"Name\", y: \"North\"),\n  numbering: none,\n  alt: \"Boats\",\n)\n";
+    let source = format!(
+        "= Boats\n\nHow many there were.\n\n#align(center)[*Boats a day*]\n\n{chart}\n*In winter*\n\nNone went out.\n"
+    );
+    assert_eq!(found(&source), [(Meant::Heading(2), "In winter".into(), 1)]);
+}
+
 #[test]
 fn lines_with_a_box_are_a_list_to_tick_off() {
     let text = "□ a needle\n\n□ *2 mm* twine\n\n☑ scissors\n\nAre you well?\n\n□ Yes □ No\n";

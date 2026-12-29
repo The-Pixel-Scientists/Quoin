@@ -18,6 +18,7 @@ mod markdown;
 pub mod model;
 mod notes;
 mod numbers;
+mod odt;
 mod omml;
 mod pictures;
 pub mod tex_math;
@@ -48,7 +49,7 @@ use pictures::Pictures;
 
 /// The extensions [`import`] reads.
 pub const EXTENSIONS: &[&str] = &[
-    "docx", "docm", "dotx", "md", "markdown", "qmd", "rmd", "tex",
+    "docx", "docm", "dotx", "odt", "ott", "md", "markdown", "qmd", "rmd", "tex",
 ];
 
 /// A source file larger than this is refused rather than read into memory.
@@ -79,14 +80,17 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         .to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
         return Err(
-            "Choose a Word document (.docx), a Markdown file (.md) or a LaTeX file (.tex).".into(),
+            "Choose a Word document (.docx), a LibreOffice document (.odt), a Markdown file (.md) or a LaTeX file (.tex).".into(),
         );
     }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_SOURCE_BYTES {
         return Err("That file is over 200 MB, which is more than Quoin can import.".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if matches!(ext.as_str(), "odt" | "ott") {
+        bytes = odt::as_word(bytes)?;
+    }
     let folder = path.parent().unwrap_or(Path::new("."));
     let mut notes = Notes::default();
     let mut pictures = Pictures::default();
@@ -117,7 +121,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         }
     };
     doc.name = doc.name.or(file_name);
-    if ext == "docx" {
+    if matches!(ext.as_str(), "docx" | "docm" | "dotx" | "odt" | "ott") {
         doc.join_boxes();
         doc.join_kept();
     }

@@ -31,7 +31,7 @@ How to do things in Quoin, one page for each.
 - [Packages](packages.md): fetch the Typst packages a document needs.
 - [Versions](versions.md): keep copies of a document, see what changed, go back
   to one, and publish them.
-- [Importing](importing.md): bring in a Word, LaTeX or Markdown document.
+- [Importing](importing.md): bring in a Word, LibreOffice, LaTeX or Markdown document.
 - [Exporting](exporting.md): PDF, Word, PowerPoint, EPUB, web page, LaTeX and
   pictures, and what each one keeps.
 - [Connecting an assistant](assistants.md): let an AI assistant you already

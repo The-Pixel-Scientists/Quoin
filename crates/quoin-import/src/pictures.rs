@@ -1,8 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pictures an import brings along, renamed plainly into `assets/`.
 
+use quoin_compile::crop::{self, Area};
+
 /// Pictures larger than this are left out rather than read into memory.
 pub const MAX_PICTURE_BYTES: u64 = 100 * 1024 * 1024;
+
+/// How a document shows a picture that it keeps whole (issue #567).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PictureShown {
+    /// The part of it that shows, before it is turned.
+    pub area: Option<Area>,
+    /// By how many quarters it is turned to the right.
+    pub quarters: u8,
+    /// Only the circle in it shows.
+    pub round: bool,
+}
+
+impl PictureShown {
+    /// What is left when so much of each side is cut away, as shares of the
+    /// picture's width and height. Next to nothing is nothing.
+    pub fn cut([left, top, right, bottom]: [f64; 4]) -> Option<Area> {
+        let some = |cut: f64| if cut > 0.004 { cut } else { 0.0 };
+        let area = Area {
+            left: some(left),
+            top: some(top),
+            right: 1.0 - some(right),
+            bottom: 1.0 - some(bottom),
+        };
+        let any = [left, top, right, bottom].iter().any(|c| *c > 0.004);
+        let left = area.right - area.left > 0.01 && area.bottom - area.top > 0.01;
+        (any && left).then_some(area)
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct Pictures {
@@ -19,6 +49,69 @@ impl Pictures {
             return Some(path.clone());
         }
         Some(self.keep(&format!("assets/{}", slug(name)), ext, bytes))
+    }
+
+    /// Keeps a picture as the document shows it, and the whole one beside it by
+    /// the names that the app gives those, so that it can be put back. Answers
+    /// the path of what shows, and how many times as wide as high that is
+    /// where it lies on another side now.
+    pub fn add_shown(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        shown: PictureShown,
+    ) -> Option<(String, Option<f64>)> {
+        let mut path = self.add(name, bytes.clone())?;
+        let itself = crop::turns_itself(&bytes);
+        if shown == PictureShown::default() && itself == 0 {
+            return Some((path, None));
+        }
+        let mut now = bytes;
+        let all = Area {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        };
+        let area = shown.area.map(|a| a.turned(itself));
+        let part = match (shown.round, area) {
+            (true, area) => crop::round(&now, area.unwrap_or(all))
+                .map(|made| (made, "png", "-cropped-round"))
+                .ok(),
+            (false, Some(area)) => crop::crop(&now, area)
+                .map(|(made, kind)| (made, kind, "-cropped"))
+                .ok(),
+            (false, None) => None,
+        };
+        if let Some((made, kind, ending)) = part {
+            path = self.beside(&path, ending, kind, &made);
+            now = made;
+        }
+        // One that nobody turned stands as its camera was held, and only the
+        // files that say so are read for that.
+        let quarters = match shown.quarters % 4 {
+            0 => 0,
+            asked => (4 + asked - itself) % 4,
+        };
+        let ending = ["", "-turned-right", "-upside-down", "-turned-left"][usize::from(quarters)];
+        if quarters > 0
+            && let Ok((made, kind, _)) = crop::turn(&now, quarters)
+        {
+            path = self.beside(&path, ending, kind, &made);
+            now = made;
+        }
+        let sideways = (itself + quarters) % 2 == 1;
+        let shape = crop::shape(&now).filter(|_| sideways);
+        Some((path, shape))
+    }
+
+    /// Keeps what was made of the picture at `path`.
+    fn beside(&mut self, path: &str, ending: &str, kind: &str, bytes: &[u8]) -> String {
+        if let Some((path, _)) = self.files.iter().find(|(_, b)| b == bytes) {
+            return path.clone();
+        }
+        let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+        self.keep(&format!("{stem}{ending}"), kind, bytes.to_vec())
     }
 
     /// Keeps the numbers of a chart, and answers their path.
@@ -65,6 +158,10 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
 fn slug(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let stem = base.rsplit_once('.').map_or(base, |(s, _)| s);
+    // LibreOffice names pictures with 32 or more letters and numbers.
+    if stem.len() >= 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return "picture".into();
+    }
     let mut out = String::new();
     for c in stem.chars() {
         if c.is_ascii_alphanumeric() {

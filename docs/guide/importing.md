@@ -1,6 +1,6 @@
 # Importing
 
-Quoin can turn a Word, LaTeX or Markdown document into a Quoin document. The
+Quoin can turn a Word, LibreOffice, LaTeX or Markdown document into a Quoin document. The
 original is only read, never changed.
 
 1. Choose **Import** on the start screen or in the File menu, and pick the file.
@@ -49,6 +49,8 @@ These come across:
 - pictures, with their alt text, and those that stand side by side in a table of
   their own. One between two steps of a numbered list is in the first of them, so the
   numbers go on. One that the words go round stands on its own before them, at the same side
+- pictures that were cropped, turned by a quarter or put in a circle, as they looked.
+  The whole picture is kept too, so **Crop** can show the rest of it again
 - words that are clearly larger or smaller than those round them, and a large first letter,
   which goes back to its word
 - words in another language than the rest, where the file says which
@@ -104,11 +106,28 @@ These do not:
 - macros, which Quoin never reads
 
 Tracked changes are taken as accepted. If you need to keep a record of them,
-deal with them in Word before you import.
+deal with them in Word or LibreOffice before you import.
+
+## From LibreOffice
+
+Quoin opens LibreOffice's own files too, `.odt` and `.ott`, with no need to save them as
+Word files first. OpenOffice and Google Docs save such files as well. All that comes across
+from Word comes across from these: the lists above hold for both.
+
+Some of it goes by other names in LibreOffice:
+
+- frames with a picture and its caption become figures, and other frames with words in
+  them become boxes
+- a landscape page style is a landscape page here, and a section in columns has its columns
+- formulas from Math become equations, and charts become [charts of Quoin's own](data.md)
+- the citations of Zotero's add-on for LibreOffice become Quoin's, unless they were made as
+  bookmarks
+
+A file with a password has to be saved without it first.
 
 ## Tidy up headings and lists made by hand
 
-Many Word files have headings that are only bold words, and lists that are only
+Many files have headings that are only bold words, and lists that are only
 typed signs. Quoin keeps them as they are, and offers to make real ones after
 the import. You can ask for it later as well, in any document: find **Tidy up
 the document** with Find anything.
@@ -145,7 +164,7 @@ These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, boxes made with `tcolorbox`, `mdframed` or `framed`, tables with
 the widths of their columns, the colours behind their cells and words on their side, figures, figures side by side and in parts, the alt
-text of pictures where `\includegraphics` has one, footnotes, lists, code, larger and smaller words, page size, margins, two columns and what runs across
+text of pictures where `\includegraphics` has one, the part of them that `trim` and `clip` leave, footnotes, lists, code, larger and smaller words, page size, margins, two columns and what runs across
 them, a part in columns with `multicols`, numbered lines, wide pages, what `samepage` keeps together, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with

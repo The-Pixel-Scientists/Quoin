@@ -523,6 +523,11 @@ colour of headings come across; fonts, headers, footers and columns do not.
 Tracked changes are taken as accepted. `.docx`, `.docm` and `.dotx` files
 open; macros are never read.
 
+LibreOffice's own files (`.odt`, `.ott`) are first made into the parts of a
+Word file, in memory, and the Word reader reads those (`src/odt` in
+`quoin-import`). The two say much the same things in other words, so all that
+the one reader finds holds for both, and a fix to it is a fix to both.
+
 From LaTeX it takes the document described, not the page TeX would make.
 Macros and environments the document defines unfold as they are read;
 packages are not run, so a command only a package knows leaves its words
