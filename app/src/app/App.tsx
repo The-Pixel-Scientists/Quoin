@@ -19,7 +19,7 @@ import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { EXPORT_CHOICES, ExportDialog } from '../shell/ExportDialog.tsx';
 import { SendDialog } from '../shell/SendDialog.tsx';
-import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
+import { SaveTemplateDialog, STARTER_WORDS, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -618,7 +618,8 @@ function Window() {
     if (desktop) {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
-        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'agenda attendees apologies create starter gallery report article letter invoice quote quotation estimate bill receipt certificate award diploma cv résumé resume curriculum vitae job minutes meeting thesis briefing newsletter poster word letterhead organisation brand', run: chooseStarter },
+        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery word letterhead organisation brand blank', run: chooseStarter },
+        ...starters.filter((s) => s.id !== 'plain').map((s): Command => ({ id: `new-from-${s.id}`, group: 'Actions', title: `Start from ${s.name}…`, icon: 'plus', words: `new document template ${s.own ? s.description : (STARTER_WORDS[s.id] ?? '')}`, run: () => createFrom(s.id) })),
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
@@ -707,7 +708,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, askName, showFolder, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, zoomBack, askName, showFolder, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, exportLabels, print, save, failed, samples, openSample, recent, openPath, starters, createFrom]);
 
   return (
     <>

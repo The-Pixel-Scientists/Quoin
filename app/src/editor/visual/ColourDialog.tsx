@@ -18,9 +18,21 @@ import type { CellBlock, Edit } from './model.ts';
 const BEHIND = [
   ['Grey', '#e8e8e8'],
   ['Yellow', '#fff2b8'],
+  ['Orange', '#ffd8a8'],
+  ['Red', '#f7b9b4'],
+  ['Pink', '#fbdfe2'],
   ['Green', '#d9f0dd'],
   ['Blue', '#dbe9fb'],
-  ['Pink', '#fbdfe2'],
+] as const;
+
+/** Dark enough to be read on white. */
+const WORDS = [
+  ['Red', '#b3261e'],
+  ['Orange', '#a04a00'],
+  ['Green', '#1b6e3c'],
+  ['Blue', '#0b57a4'],
+  ['Purple', '#6b3fa0'],
+  ['Grey', '#5c5c5c'],
 ] as const;
 
 interface Props {
@@ -57,7 +69,7 @@ export function ColourDialog({ open, at, behind = null, now, template, apply, on
     const value = cleanColour(String(template[key] ?? ''));
     return value ? [{ name, value }] : [];
   })
-    .concat(behind ? BEHIND.map(([name, value]) => ({ name, value })) : [])
+    .concat((behind ? BEHIND : WORDS).map(([name, value]) => ({ name, value })))
     .filter((c, i, all) => all.findIndex((o) => o.value === c.value) === i);
 
   const send = async (set: string | null) => {
@@ -92,25 +104,23 @@ export function ColourDialog({ open, at, behind = null, now, template, apply, on
         </>
       }
     >
-      {own.length > 0 && (
-        <div role="group" aria-label={behind ? 'Colours' : "The template's colours"} className="flex flex-wrap gap-1.5">
-          {own.map((c) => (
-            <button
-              key={c.value}
-              type="button"
-              aria-pressed={colour === c.value}
-              onClick={() => setTyped(c.value)}
-              className={cx('flex min-h-control items-center gap-2 rounded-md border px-2.5 text-sm', colour === c.value ? 'border-accent bg-accent-soft' : 'border-divider hover:bg-sunken')}
-            >
-              <span aria-hidden className="size-4 rounded-sm border border-edge forced-color-adjust-none" style={{ background: c.value }} />
-              {c.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <div role="group" aria-label="Colours" className="flex flex-wrap gap-1.5">
+        {own.map((c) => (
+          <button
+            key={c.value}
+            type="button"
+            aria-pressed={colour === c.value}
+            onClick={() => setTyped(c.value)}
+            className={cx('flex min-h-control items-center gap-2 rounded-md border px-2.5 text-sm', colour === c.value ? 'border-accent bg-accent-soft' : 'border-divider hover:bg-sunken')}
+          >
+            <span aria-hidden className="size-4 rounded-sm border border-edge forced-color-adjust-none" style={{ background: c.value }} />
+            {c.name}
+          </button>
+        ))}
+      </div>
       <div className="flex items-center gap-2">
         <label htmlFor={id} className="text-sm font-semibold whitespace-nowrap">
-          {own.length > 0 ? 'Another colour' : 'Colour'}
+          Another colour
         </label>
         <input type="color" aria-label="Pick a colour" value={colour ?? '#000000'} onChange={(e) => setTyped(e.target.value)} className="size-9 cursor-pointer rounded-md border border-edge bg-surface p-0.5" />
         <input

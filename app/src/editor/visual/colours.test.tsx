@@ -3,7 +3,7 @@
 // Highlighted, struck through and coloured words (issue #281).
 // colours-view.json is what the shell's mapper answers.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -75,7 +75,7 @@ it('asks for a colour, the ones of the template first, and warns of one that is 
   const dialog = (now: string | null) => <ColourDialog open at={spot} now={now} template={{ text: '#111111', headings: '#111111', accent: '#B00020', tint: '#eeeeee', other: 'x' }} apply={async (e) => (edits.push(e), null)} onClose={onClose} />;
   const { rerender } = render(dialog(null));
   // The same colour twice is offered once.
-  expect(screen.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['Text', 'Links and highlights', 'Panels']);
+  expect(screen.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['Text', 'Links and highlights', 'Panels', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Grey']);
   expect(screen.queryByRole('button', { name: 'Take the colour off' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Panels' }));
   expect(screen.getByText(/^Hard to read on white paper: 1\.1 to 1/)).toBeTruthy();
@@ -94,6 +94,21 @@ it('asks for a colour, the ones of the template first, and warns of one that is 
   expect(edits).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Take the colour off' }));
   await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'colour', from: 3, to: 9, colour: null }));
+});
+
+it('names colours that can be read, for words and behind cells', async () => {
+  const user = userEvent.setup();
+  const dialog = (behind: boolean) => <ColourDialog open at={{ from: 3, to: 9, block: null }} behind={behind ? { rows: [0, 0], columns: [0, 0] } : null} now={null} template={{}} apply={async () => null} onClose={() => {}} />;
+  const { rerender } = render(dialog(false));
+  for (const behind of [false, true]) {
+    rerender(dialog(behind));
+    const names = within(screen.getByRole('group', { name: 'Colours' })).getAllByRole('button');
+    expect(names.length).toBeGreaterThan(5);
+    for (const name of names) {
+      await user.click(name);
+      expect(screen.queryByText(/hard to read/i)).toBeNull();
+    }
+  }
 });
 
 it('keeps them in a paste, but no colour or ground from elsewhere', () => {

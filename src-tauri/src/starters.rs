@@ -121,6 +121,14 @@ pub const SHIPPED: &[Shipped] = &[
         template: package!("certificate"),
     },
     Shipped {
+        id: "leaflet",
+        name: "Leaflet",
+        description: "A sheet to print on both sides and fold in three, with each part in its place.",
+        main: include_str!("../starters/leaflet/main.typ"),
+        example: include_str!("../starters/leaflet/example.typ"),
+        template: package!("leaflet"),
+    },
+    Shipped {
         id: "cv",
         name: "CV",
         description: "Your work, study and skills in one column, easy to read and to sort.",

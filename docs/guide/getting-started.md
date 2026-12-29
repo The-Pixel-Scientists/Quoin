@@ -140,8 +140,8 @@ they will in the finished document.
   H₂O. The same keys take it off again, and there are buttons for all of them.
 - To highlight words to come back to, press Ctrl+Shift+H, and to strike them through,
   Ctrl+Shift+X. Both are under **More** too. For **Text colour**, press Ctrl+K and type
-  `colour`: your template's colours come first, and it says when one is hard to read.
-  All three go with the document to a PDF, Word, slides, the web and LaTeX.
+  `colour`: your template's colours come first, then some that are easy to read, and it
+  says when another is not. All three go with the document to a PDF, Word, slides, the web and LaTeX.
 - To make some words larger or smaller, such as the name on a certificate, select them
   and press Ctrl+] or Ctrl+[, or choose from the sizes under **More**, **Size**. The
   sizes go by the text round the words, so they keep in step when you change the size of
@@ -190,6 +190,9 @@ they will in the finished document.
   button is down. **Column widths** under **More** takes them in numbers, in per cent of
   the text or in centimetres. **Table as wide as the text** and **Table as wide as its
   words** are there too. A new table is as wide as the text.
+- When one column has sentences in it and the others a word or two, choose **Columns to
+  suit their words** there: it gets more of the width, and the table is not so high.
+  **Columns all the same width** puts them back.
 - To change several cells at once, drag from one to another, or hold Shift and use the
   arrows. The block between them is chosen, and the tools above the page are for all of
   it: merge or empty the cells, set their words left, centre or right, or delete their

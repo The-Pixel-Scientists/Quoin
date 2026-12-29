@@ -1,0 +1,51 @@
+[package]
+name = "quoin-leaflet"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A sheet to print on both sides and fold in three, with each part in its place."
+
+[tool.quoin]
+title = "Leaflet"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what it is about, on the front"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "line"
+label = "Under the title"
+hint = "who it is for, or why to open it"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "picture"
+label = "Picture on the front"
+hint = "one that says what it is about"
+kind = "picture"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Inside"
+hint = "what fills the three parts inside, each with its own heading"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "flap"
+label = "Part that folds in"
+hint = "what people see first when they open it, such as a map or dates"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "Back"
+hint = "where to find you, and how to get in touch"
+kind = "text"
