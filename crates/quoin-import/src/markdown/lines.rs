@@ -68,8 +68,15 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
     let mut maths = false;
     // An equation in LaTeX with no dollar signs, up to where it is read.
     let mut equation: Option<(String, String)> = None;
+    // Among the items of a list, where an equation is set in as they are.
+    let mut listed = false;
+    let mut next = 0;
     for line in text.split_inclusive('\n') {
+        let line_at = next;
+        next += line.len();
         let inner = line.trim();
+        let set_in = line.starts_with([' ', '\t']);
+        listed = is_item(inner) || listed && (set_in || inner.is_empty());
         if code.holds(line) {
             out.push_str(line);
             continue;
@@ -77,7 +84,7 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
         if let Some((tex, end)) = equation.as_mut() {
             tex.push_str(line);
             if inner.ends_with(end.as_str()) {
-                out.push_str(&dollars(tex));
+                out.push_str(&dollars(tex, listed));
                 equation = None;
             }
             continue;
@@ -92,11 +99,24 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
         if let Some(name) = environment(inner) {
             let end = format!("\\end{{{name}}}");
             match inner.ends_with(&end) {
-                true => out.push_str(&dollars(line)),
+                true => out.push_str(&dollars(line, listed)),
                 false => equation = Some((line.to_string(), end)),
             }
             continue;
         }
+        // LaTeX's own brackets, which chat assistants write (issue #568).
+        if inner == "\\[" && closes(&text[line_at..]) {
+            equation = Some((line.to_string(), "\\]".to_string()));
+            continue;
+        }
+        if inner.matches("\\[").count() == 1
+            && let Some(tex) = in_brackets(inner, "\\[", "\\]")
+        {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            out.push_str(&dollars(&format!("{indent}{tex}"), listed));
+            continue;
+        }
+        let line = &bracketed(line);
         // Pandoc's short way to say it, which Markdown's reader drops.
         if let Some(words) = inner.strip_suffix("{-}").filter(|w| w.starts_with('#')) {
             out.push_str(&format!("{words}{{.unnumbered}}\n"));
@@ -194,6 +214,67 @@ pub(super) fn outside_code(line: &str, sign: &str) -> Vec<usize> {
     out
 }
 
+/// Whether a line starts an item of a list.
+fn is_item(line: &str) -> bool {
+    let words = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let signs: &[char] = match words.len() < line.len() {
+        true => &['.', ')'],
+        false => &['-', '*', '+'],
+    };
+    words
+        .strip_prefix(signs)
+        .is_some_and(|w| w.starts_with(' '))
+}
+
+/// Whether an equation that `text` starts with, on lines of its own, ends
+/// before the next empty line.
+fn closes(text: &str) -> bool {
+    let lines = text.lines().skip(1).map(str::trim);
+    let mut lines = lines.take_while(|l| !l.is_empty());
+    lines.any(|l| l.ends_with("\\]"))
+}
+
+/// What is between `open`, which `text` starts with, and `close`, which it
+/// ends with, where that is an equation. In Markdown the same signs are only
+/// brackets, which some programs write for those round a note such as [1].
+fn in_brackets<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let inside = text.strip_prefix(open)?.strip_suffix(close)?.trim();
+    let sign = inside.contains(['^', '_', '=', '<', '>', '+'])
+        || inside.match_indices('\\').any(|(at, _)| {
+            let next = inside[at + 1..].chars().next();
+            next.is_some_and(|c| c.is_ascii_alphabetic())
+        });
+    // A word is no name of a quantity.
+    let word = inside
+        .split(|c: char| !c.is_alphabetic())
+        .any(|w| w.chars().count() > 3);
+    let is = !inside.is_empty() && !inside.contains('$') && (sign || open == "\\(" && !word);
+    is.then_some(inside)
+}
+
+/// The line with the equations that stand between LaTeX's brackets between
+/// dollar signs.
+pub(super) fn bracketed(line: &str) -> String {
+    let mut line = line.to_string();
+    for (open, close, sign) in [("\\(", "\\)", "$"), ("\\[", "\\]", "$$")] {
+        for at in outside_code(&line, open).into_iter().rev() {
+            // A backslash before it is of a sign that is meant as it is.
+            let Some(length) = line[at..]
+                .find(close)
+                .filter(|_| !line[..at].ends_with('\\'))
+            else {
+                continue;
+            };
+            let range = at..at + length + close.len();
+            if let Some(tex) = in_brackets(&line[range.clone()], open, close) {
+                let made = format!("{sign}{tex}{sign}");
+                line.replace_range(range, &made);
+            }
+        }
+    }
+    line
+}
+
 /// The name of the environment of LaTeX's that a line starts, when it is
 /// one that needs no dollar signs.
 fn environment(line: &str) -> Option<&str> {
@@ -265,8 +346,14 @@ fn callout(line: &str) -> Option<String> {
 }
 
 /// An equation of LaTeX's between dollar signs, with its name after it.
-fn dollars(tex: &str) -> String {
-    let mut tex = tex.trim().to_string();
+/// Where that stands in an item of a list, it stays in it.
+fn dollars(tex: &str, listed: bool) -> String {
+    let start = tex.trim_start_matches(['\r', '\n']);
+    let indent = &start[..start.len() - start.trim_start().len()];
+    let indent = if listed { indent } else { "" };
+    let tex = tex.trim();
+    let bare = tex.strip_prefix("\\[").and_then(|t| t.strip_suffix("\\]"));
+    let mut tex = bare.unwrap_or(tex).to_string();
     let mut name = None;
     // Bookdown writes it its own way.
     for (open, close) in [("\\label{", '}'), ("(\\#", ')')] {
@@ -290,7 +377,14 @@ fn dollars(tex: &str) -> String {
     // An empty line would end it.
     let lines: Vec<&str> = tex.lines().filter(|l| !l.trim().is_empty()).collect();
     let name = name.map(|n| format!(" {{#{n}}}")).unwrap_or_default();
-    format!("\n$$\n{}\n$$ {}\n\n", lines.join("\n"), name.trim())
+    if indent.is_empty() {
+        return format!("\n$$\n{}\n$$ {}\n\n", lines.join("\n"), name.trim());
+    }
+    let lines: String = lines
+        .iter()
+        .map(|l| format!("{indent}{}\n", l.trim()))
+        .collect();
+    format!("\n{indent}$$\n{lines}{indent}$$ {}\n\n", name.trim())
 }
 
 #[cfg(test)]
@@ -348,6 +442,30 @@ mod tests {
             assert_eq!(read(text), text);
         }
         assert_eq!(read("# A {-}\n"), "# A {.unnumbered}\n");
+        // LaTeX's own brackets (#568).
+        let is = |text, made: &str| assert_eq!(read(text), made);
+        is(
+            "So \\(E = mc^2\\) and \\( n \\).\n",
+            "So $E = mc^2$ and $n$.\n",
+        );
+        is(
+            "a\n\\[\nx = \\frac{a}{b}\n\\]\nb\n",
+            "a\n\n$$\nx = \\frac{a}{b}\n$$ \n\nb\n",
+        );
+        is("\\[ x = 1 \\]\n", "\n$$\nx = 1\n$$ \n\n");
+        is("so \\[x = 1\\] is\n", "so $$x = 1$$ is\n");
+        is(
+            "1. One:\n   \\[\n   x\n   \\]\n",
+            "1. One:\n\n   $$\n   x\n   $$ \n\n",
+        );
+        for text in [
+            "Tides\\[1\\] and \\[Smith 2020\\]\n",
+            "\\(see below\\)\n",
+            "`\\(x\\)` and \\\\(x\\)\n",
+            "\\[\nx\n\ny\n",
+        ] {
+            is(text, text);
+        }
         assert_eq!(read("\\begin{align}\na"), "\\begin{align}\na");
     }
 

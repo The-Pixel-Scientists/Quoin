@@ -389,6 +389,28 @@ impl Parser {
                 out.push(Item::Plain(format!("limits({})", join(&base, true))));
                 out.push(Item::Script(sign, script));
             }
+            "xrightarrow" | "xleftarrow" | "xRightarrow" | "xLeftarrow" | "xleftrightarrow"
+            | "xLeftrightarrow" | "xmapsto" | "xhookrightarrow" | "xhookleftarrow" => {
+                let arrow = match name {
+                    "xrightarrow" => "->",
+                    "xleftarrow" => "<-",
+                    "xRightarrow" => "=>",
+                    "xLeftarrow" => "arrow.l.double",
+                    "xleftrightarrow" => "<->",
+                    "xLeftrightarrow" => "<=>",
+                    "xmapsto" => "|->",
+                    "xhookrightarrow" => "arrow.r.hook",
+                    _ => "arrow.l.hook",
+                };
+                // As long as the words over it and under it.
+                let below = self.option();
+                let above = self.argument();
+                out.push(Item::Plain(format!("stretch({arrow})")));
+                let scripts = [('_', below.unwrap_or_default()), ('^', above)];
+                for (sign, script) in scripts.into_iter().filter(|(_, s)| !s.is_empty()) {
+                    out.push(Item::Script(sign, script));
+                }
+            }
             "sqrt" => {
                 let index = self.option();
                 let body = self.argument();

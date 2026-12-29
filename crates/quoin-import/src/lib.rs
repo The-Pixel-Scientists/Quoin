@@ -10,6 +10,7 @@
 mod boxes;
 mod docx;
 mod edges;
+mod equation;
 mod headings;
 mod html;
 mod latex;
@@ -27,6 +28,7 @@ mod works;
 mod xml;
 
 pub use docx::{Remark, Returned, Said, Template, lift_alignment, returned};
+pub use equation::equation;
 pub use markdown::pasted as pasted_markdown;
 
 use std::path::Path;

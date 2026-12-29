@@ -447,6 +447,8 @@ export type Edit =
   /** Signs of Markdown in it mean what they do there, unless it is `plain` (issue #529). */
   | { op: 'pasteText'; at: number; text: string; plain?: boolean }
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
+  /** Puts in words each equation that nobody has (issue #570). */
+  | { op: 'sayEquations' }
   /** What was copied in Quoin, whole. Refused where it does not fit. */
   | { op: 'pasteHeld'; at: number; held: HeldCopy }
   /** Refused when what is about to be cut could not be pasted whole. */

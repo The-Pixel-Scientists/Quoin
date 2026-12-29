@@ -18,6 +18,8 @@ export type RichRun =
   /** `shown` is how it read, for a document that does not have what it points at. */
   | { reference: string; words?: string; /** How a citation reads, when not as its style has it, or a cross-reference that says the page. */ form?: 'year' | 'prose' | 'page'; shown: string }
   | { math: string }
+  /** An equation from elsewhere (issue #568): its LaTeX, its MathML or Word's own form of it, for the shell to read. */
+  | { equation: { tex?: string; xml?: string }; /** On a line of its own. */ block: boolean; shown: string }
   | { footnote: string }
   /** A mark for the index or the glossary (issue #307). */
   | { entry: Entry }
@@ -177,6 +179,76 @@ function entryIn(json: string): Entry | null {
   return null;
 }
 
+const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+
+type Equation = Extract<RichRun, { equation: object }>;
+
+/** What pages put round an equation: KaTeX, MathJax and Wikipedia, each with the MathML in it beside what they draw. */
+const DRAWN = '.katex, mjx-container, .MathJax, .mwe-math-element';
+const APART = '.katex-display, .MathJax_Display, .MathJax_SVG_Display, .mwe-math-mathml-display, .mwe-math-fallback-image-display';
+
+/** The equation that `el` is, once, though a page may have it in three forms. */
+function equationIn(el: HTMLElement): Equation | null {
+  const word = el.getAttribute('data-equation');
+  if (word) return { equation: { xml: word }, block: el.getAttribute('data-block') === 'true', shown: '' };
+  const drawn = el.matches(DRAWN);
+  const math = el.tagName.toLowerCase() === 'math' ? el : drawn ? el.querySelector('math') : null;
+  const picture = drawn ? el.querySelector('img[alt]') : null;
+  if (!math && !picture) return null;
+  const written = math?.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="application/x-latex"], annotation[encoding="TeX"], annotation[encoding="LaTeX"]')?.textContent;
+  const tex = (written ?? math?.getAttribute('alttext') ?? picture?.getAttribute('alt') ?? '').trim();
+  const block = math?.getAttribute('display') === 'block' || el.getAttribute('display') === 'true' || el.closest(APART) !== null || el.querySelector(APART) !== null;
+  return { equation: { ...(tex ? { tex } : {}), ...(math ? { xml: new XMLSerializer().serializeToString(math) } : {}) }, block, shown: tex || (math?.textContent ?? '') };
+}
+
+/** One of Word's equations from a comment in its HTML, where its elements stand among those for how it looks. */
+function ofWord(html: string): string {
+  // As elements of HTML they would lose their capitals, and those with nothing in them their ends.
+  const named = html.replace(/<m:(\w+)([^>]*?)\/>/g, '<q-m data-m="$1"$2></q-m>').replace(/<m:(\w+)/g, '<q-m data-m="$1"').replace(/<\/m:\w+>/g, '</q-m>');
+  const { body } = new DOMParser().parseFromString(named, 'text/html');
+  const made = document.implementation.createDocument(OFFICE, 'm:oMathPara');
+  const add = (el: HTMLElement, name: string, to: Element) => {
+    const one = to.appendChild(made.createElementNS(OFFICE, `m:${name}`));
+    const value = el.getAttribute('m:val');
+    if (value !== null) one.setAttributeNS(OFFICE, 'm:val', value);
+    if (name !== 'r') return copy(el, one);
+    const looks = el.querySelector<HTMLElement>('[data-m=rPr]');
+    looks?.remove();
+    if (looks) add(looks, 'rPr', one);
+    one.appendChild(made.createElementNS(OFFICE, 'm:t')).textContent = (el.textContent ?? '').replace(/\s*[\r\n]\s*/g, ' ');
+  };
+  const copy = (from: Element, to: Element) => {
+    for (const child of from.children as unknown as HTMLElement[]) {
+      const name = child.dataset['m'];
+      if (name && name !== 'oMathPara') add(child, name, to);
+      else copy(child, to);
+    }
+  };
+  copy(body, made.documentElement);
+  return made.documentElement.childElementCount > 0 ? new XMLSerializer().serializeToString(made) : '';
+}
+
+/** Puts Word's equations where a picture of each stands for programs that have none. */
+function placeEquations(body: HTMLElement) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+  const comments: Comment[] = [];
+  while (walker.nextNode()) comments.push(walker.currentNode as Comment);
+  comments.forEach((comment, i) => {
+    if (!/^\[if gte msEquation/i.test(comment.data)) return;
+    const xml = ofWord(comment.data.replace(/^\[[^\]]*\]>|<!\[endif\]$/gi, ''));
+    if (!xml) return;
+    const equation = document.createElement('span');
+    equation.dataset['equation'] = xml;
+    equation.dataset['block'] = String(comment.data.includes('<m:oMathPara'));
+    // The picture stands between the next two, which may be out of the words that hold this one.
+    const [from, to] = [comments[i + 1], comments[i + 2]];
+    if (from && to && /^\[if !msEquation/i.test(from.data) && /^\[endif/i.test(to.data) && from.parentNode === to.parentNode) {
+      while (from.nextSibling && from.nextSibling !== to) from.nextSibling.remove();
+    }
+    comment.replaceWith(equation);
+  });
+}
+
 class Reader {
   blocks: Piece[] = [];
   runs: RichRun[] = [];
@@ -241,6 +313,12 @@ class Reader {
     else this.pictures.push(made);
   }
 
+  equation(found: Equation) {
+    if (found.block) this.flush();
+    this.runs.push(found);
+    if (found.block) this.flush();
+  }
+
   within(node: Node, around: Around) {
     for (const child of node.childNodes) this.read(child, around);
   }
@@ -250,6 +328,8 @@ class Reader {
     // By its nature and not its class: this document is another than the window's.
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as HTMLElement;
+    const equation = equationIn(el);
+    if (equation) return this.equation(equation);
     const tag = el.tagName.toUpperCase();
     const style = el.getAttribute('style') ?? '';
     if (SKIPPED.has(tag) || el.style?.display === 'none' || /mso-list:\s*ignore/i.test(style)) return;
@@ -658,8 +738,8 @@ export interface Copied {
   id: string | null;
 }
 
-/** Whether an `img` is there to be seen, and not to count who opened an email. */
-const isSeen = (img: Element) => !['width', 'height'].some((d) => /^[01](px)?$/.test(img.getAttribute(d) ?? ''));
+/** Whether an `img` is there to be seen, and not to count who opened an email or to draw an equation. */
+const isSeen = (img: Element) => !img.closest(DRAWN) && !['width', 'height'].some((d) => /^[01](px)?$/.test(img.getAttribute(d) ?? ''));
 
 /** How wide a picture is shown, in pixels, or 0. */
 function widthOf(img: HTMLElement): number {
@@ -768,6 +848,7 @@ export function readCopied(html: string, { plain = false, fromRight = false, rtf
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   // Google Docs draws the box of an item to tick off as one.
   body.querySelectorAll('li[role=checkbox] > img').forEach((img) => img.remove());
+  if (word) placeEquations(body);
   const pictures = [...body.querySelectorAll('img')].filter(isSeen).length;
   const none = { pictures, files: [], word, id };
   // Quoin puts its own words on the clipboard with an empty line between paragraphs.

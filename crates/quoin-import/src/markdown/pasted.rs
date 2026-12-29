@@ -135,12 +135,33 @@ fn is_markdown(text: &str) -> bool {
         let line = line.trim();
         heading(line).is_some_and(|level| level > 1)
             || is_marked(line)
+            || lines::bracketed(line) != line
+            || has_equation(line)
             || ["](https://", "](http://"]
                 .iter()
                 .any(|sign| line.find(sign).is_some_and(|at| line[..at].contains('[')))
     });
     let table = lines.windows(2).any(|w| w[0].contains('|') && row(w[1]));
     title || signs || fenced || table
+}
+
+/// Whether `line` has an equation between dollar signs, or starts one, and not
+/// two prices or the names of a program's.
+fn has_equation(line: &str) -> bool {
+    if line == "$$" || line == "\\[" {
+        return true;
+    }
+    let signs = outside_code(line, "$");
+    signs.windows(2).any(|pair| {
+        let inside = &line[pair[0] + 1..pair[1]];
+        let command = inside.match_indices('\\').any(|(at, _)| {
+            let next = inside[at + 1..].chars().next();
+            next.is_some_and(|c| c.is_ascii_alphabetic())
+        });
+        inside.trim() == inside
+            && !inside.is_empty()
+            && (command || inside.contains(['^']) || inside.contains(" = "))
+    })
 }
 
 /// Whether `line` has words between two pairs of stars.

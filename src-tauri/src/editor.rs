@@ -609,6 +609,8 @@ pub enum Edit {
         chosen: Vec<usize>,
         of: usize,
     },
+    /// Puts in words each equation that nobody has (issue #570).
+    SayEquations,
     /// Has the document's bibliography read `file`, adding one at the end
     /// when there is none (#212).
     ListBibliography {
@@ -1878,6 +1880,12 @@ impl EditorDoc {
                 Some(patch) => Ok(patch),
                 None => return Ok(self.view(None)),
             },
+            Edit::SayEquations => match d.equations_in_words() {
+                Some(patch) => Ok(patch),
+                None => {
+                    return Err("Quoin cannot put these in words. Describe them one by one.".into());
+                }
+            },
             Edit::MakeReal { of, .. } if d.by_hand().len() != *of => {
                 return Err("The document has changed since. Open this again.".into());
             }
@@ -2907,6 +2915,7 @@ impl EditorDoc {
                 | Edit::ReadyReferences { .. }
                 | Edit::LongTables
                 | Edit::MakeReal { .. }
+                | Edit::SayEquations
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
                 | Edit::PutInOrder { .. }
@@ -5053,6 +5062,18 @@ mod tests {
             edit(&mut doc, all(4)).source,
             "#set page(paper: \"a4\")\n#set heading(numbering: \"1.1\")\n\n= Boats\n\nA.\n\n= Nets\n\n- rope\n- lamp\n"
         );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
+    fn equations_are_put_in_words_in_one_step() {
+        let source = "So $x^2$.\n\n$ y = 1 $\n";
+        let mut doc = EditorDoc::open(source, None);
+        assert_eq!(
+            edit(&mut doc, Edit::SayEquations).source,
+            "So #math.equation(alt: \"x squared\", $x^2$).\n\n#math.equation(block: true, alt: \"y equals 1\", $ y = 1 $)\n"
+        );
+        assert!(doc.edit(&Edit::SayEquations).is_err());
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
     }
 

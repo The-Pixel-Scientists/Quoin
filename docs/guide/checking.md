@@ -88,7 +88,11 @@ for:
 - a link that says only "here" or "read more"
 
 The button beside each one goes to it, or opens the box that puts it right. To
-describe an equation, fill in **In words** where you edit it.
+describe an equation, fill in **In words** where you edit it, or choose **Put it
+in words** there and change what is not as you would say it. Where the list has
+more than one, **Put all equations in words** does them together, in English
+only. Read them through afterwards: Quoin works them out from the symbols and
+cannot tell what yours mean.
 
 The check finds only what can be told by rule. It cannot tell whether alt text is
 right, so read that yourself.

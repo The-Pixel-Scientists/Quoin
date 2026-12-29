@@ -156,6 +156,8 @@ To make one, use the menu beside **Pages** or press Ctrl+Alt+1, 2 or 3.
 - Text written in Markdown, such as an answer from a chat assistant or part of a
   README, arrives as what its signs mean: headings, bold words, links, tables, code,
   equations and footnotes. Ctrl+Shift+V keeps the stars and hashes.
+- An equation copied from a web page, such as Wikipedia or an answer from a chat
+  assistant, or from Word on Windows, is an equation here too.
 - A copied picture, such as a screenshot, goes in as a dropped one does.
 - A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. The
   pictures of a web page are left out, and Quoin says how many: copy each one on its own,

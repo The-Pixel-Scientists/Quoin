@@ -178,7 +178,7 @@ fn one(node: Node, depth: usize) -> Vec<Item> {
             let name = match setting(node, "accPr", "chr") {
                 None | Some("\u{302}" | "^" | "ˆ") => "hat",
                 Some("\u{303}" | "~" | "˜") => "tilde",
-                Some("\u{304}" | "¯") => "macron",
+                Some("\u{304}" | "¯" | "ˉ") => "macron",
                 Some("\u{305}" | "‾") => "overline",
                 Some("\u{20d7}" | "→") => "arrow",
                 Some("\u{307}" | "˙") => "dot",
@@ -241,6 +241,14 @@ fn scripts(mut base: Vec<Item>, below: Vec<Item>, above: Vec<Item>) -> Vec<Item>
         let whole = join(&base, true);
         base = vec![plain(format!("lr({whole})"))];
     }
+    let primes = !above.is_empty() && above.iter().all(|i| matches!(i, Item::Prime(_)));
+    let above = match primes {
+        true => {
+            base.extend(above);
+            Vec::new()
+        }
+        false => above,
+    };
     if !below.is_empty() {
         base.push(Item::Script('_', below));
     }
@@ -300,17 +308,22 @@ fn lines_up(node: Node) -> bool {
 }
 
 fn matrix(node: Node, delimiter: &str, depth: usize) -> Item {
-    let rows: Vec<String> = elements(node)
+    let rows = cells(node, ", ", depth).join("; ");
+    plain(format!("mat(delim: {delimiter}, {rows})"))
+}
+
+/// The rows of a matrix, with `between` the cells of each.
+fn cells(node: Node, between: &str, depth: usize) -> Vec<String> {
+    elements(node)
         .filter(|n| n.tag_name().name() == "mr")
         .map(|row| {
             let cells: Vec<String> = elements(row)
                 .filter(|n| n.tag_name().name() == "e")
                 .map(|cell| join(&children(cell, depth), true))
                 .collect();
-            cells.join(", ")
+            cells.join(between)
         })
-        .collect();
-    plain(format!("mat(delim: {delimiter}, {})", rows.join("; ")))
+        .collect()
 }
 
 /// An equation array: its lines, lined up at `&`.
@@ -407,6 +420,10 @@ fn fenced(node: Node, depth: usize) -> Vec<Item> {
             match inner.tag_name().name() {
                 "m" if delimiter.is_some() => {
                     return vec![matrix(inner, delimiter.unwrap_or_default(), depth)];
+                }
+                "m" if open == "{" && close.is_empty() => {
+                    let cases = cells(inner, " & ", depth).join(", ");
+                    return vec![plain(format!("cases({cases})"))];
                 }
                 "eqArr" if open == "{" && close.is_empty() => {
                     let rows: Vec<String> = lines(inner, depth)
@@ -521,6 +538,7 @@ fn characters(text: &str) -> Vec<Item> {
             out.push(whole(std::mem::take(&mut number)));
         }
         match c {
+            '\u{2003}' => out.push(plain("quad")),
             c if c.is_whitespace() || c.is_control() => {}
             // Marks Word adds for itself: invisible times and the like.
             '\u{2061}'..='\u{2064}' | '\u{200b}' => {}

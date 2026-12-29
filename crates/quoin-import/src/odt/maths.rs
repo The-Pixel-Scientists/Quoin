@@ -9,7 +9,7 @@ use crate::xml::{attr, elements, words};
 const DEEPEST: usize = 60;
 
 /// The formula in `math`, whole, or `None` where that is something else.
-pub(super) fn formula(math: Node) -> Option<String> {
+pub(crate) fn formula(math: Node) -> Option<String> {
     if math.tag_name().name() != "math" {
         return None;
     }
@@ -24,21 +24,47 @@ fn all(node: Node, deep: usize) -> String {
     while let Some(n) = parts.get(at) {
         at += 1;
         // Signs that open and close go round what is between them.
-        if let Some(open) = fence(*n)
-            && let Some(length) = closing(&parts[at..])
+        let same = |open: &String| {
+            let line = |p: &Node| p.tag_name().name() == "mo" && words(*p).trim() == open;
+            let is_line = attr(*n, "fence") == Some("true") && upright_line(open).is_some();
+            parts[at..].iter().position(line).filter(|_| is_line)
+        };
+        let opens = || (n.tag_name().name() == "mo").then(|| words(*n).trim().to_owned());
+        if let Some((open, length)) = fence(*n)
+            .and_then(|open| Some((open, closing(&parts[at..])?)))
+            .or_else(|| opens().and_then(|open| Some((open.clone(), same(&open)?))))
         {
             let inside: String = parts[at..at + length]
                 .iter()
                 .map(|n| one(*n, deep + 1))
                 .collect();
             let close = words(parts[at + length]);
-            out += &fenced(&open, close.trim(), &[inside]);
+            let line = |sign: &str| upright_line(sign).unwrap_or(sign).to_owned();
+            out += &fenced(&line(&open), &line(close.trim()), &[inside]);
             at += length + 1;
+            continue;
+        }
+        // One brace before lines is of the cases that they are.
+        if fence(*n).is_some_and(|sign| sign == "{")
+            && let Some(lines) = parts.get(at).filter(|p| is_lines(**p))
+        {
+            out += &fenced("{", "", &[one(*lines, deep + 1)]);
+            at += 1;
             continue;
         }
         out += &one(*n, deep + 1);
     }
     out
+}
+
+/// Whether `n` is a table, or nothing but one.
+fn is_lines(n: Node) -> bool {
+    let mut inside = elements(n);
+    match n.tag_name().name() {
+        "mtable" => true,
+        "mrow" | "mstyle" => inside.next().is_some_and(is_lines) && inside.next().is_none(),
+        _ => false,
+    }
 }
 
 /// The sign that `n` is, where it opens something.
@@ -101,12 +127,18 @@ fn one(n: Node, deep: usize) -> String {
     match n.tag_name().name() {
         "mi" => {
             let said = said();
+            if let Some(line) = upright_line(&said) {
+                return run("", line);
+            }
+            let latin = |c: char| c.is_ascii() || ('α'..='ω').contains(&c);
             let settings = match attr(n, "mathvariant") {
                 Some("bold") => "<m:sty m:val=\"b\"/>",
                 Some("bold-italic") => "<m:sty m:val=\"bi\"/>",
                 Some("double-struck") => "<m:scr m:val=\"double-struck\"/>",
                 Some("script") => "<m:scr m:val=\"script\"/>",
                 Some("fraktur") => "<m:scr m:val=\"fraktur\"/>",
+                // The others stand upright anyway.
+                Some("normal") if !said.contains(latin) => "",
                 // A name such as sin is upright, and so is one that says so.
                 Some("normal") => "<m:sty m:val=\"p\"/>",
                 Some("italic") => "",
@@ -115,9 +147,25 @@ fn one(n: Node, deep: usize) -> String {
             };
             run(settings, &said)
         }
-        "mn" | "mo" => run("", &said()),
+        "mn" => run("", &said()),
+        // The name of a function, which some have as a sign.
+        "mo" => {
+            let said = said();
+            if attr(n, "fence") == Some("true")
+                && let Some(line) = upright_line(&said)
+            {
+                return run("", line);
+            }
+            let is_name = said.chars().count() > 1 && said.chars().all(char::is_alphabetic);
+            let settings = if is_name { "<m:sty m:val=\"p\"/>" } else { "" };
+            run(settings, &said)
+        }
         "mtext" | "ms" => run("<m:nor/>", &words(n)),
-        "mspace" => run("", " "),
+        "mspace" => {
+            let width = attr(n, "width").and_then(|w| w.strip_suffix("em"));
+            let wide = width.is_some_and(|w| w.parse().is_ok_and(|w: f64| w >= 0.9));
+            run("", if wide { "\u{2003}" } else { " " })
+        }
         "mfrac" => {
             let bare = attr(n, "linethickness").is_some_and(|t| t.starts_with('0'));
             let kind = match (attr(n, "bevelled"), bare) {
@@ -172,7 +220,9 @@ fn one(n: Node, deep: usize) -> String {
             let sign = sign.map(|p| words(*p).trim().to_owned());
             // One sign over a letter is part of it.
             let marks = [
-                "^", "ˆ", "~", "˜", "¯", "‾", "→", "⃗", "˙", "¨", "´", "`", "˘", "ˇ",
+                "^", "ˆ", "~", "˜", "¯", "ˉ", "‾", "→", "⃗", "˙", "¨", "´", "`", "˘", "ˇ",
+                "\u{300}", "\u{301}", "\u{302}", "\u{303}", "\u{304}", "\u{305}", "\u{306}",
+                "\u{307}", "\u{308}", "\u{30c}",
             ];
             match sign.filter(|s| marks.contains(&s.as_str())) {
                 Some(sign) => format!(
@@ -209,13 +259,43 @@ fn one(n: Node, deep: usize) -> String {
                 return format!("<m:eqArr>{}</m:eqArr>", rows.concat());
             }
             let rows: String = rows.iter().map(|r| format!("<m:mr>{r}</m:mr>")).collect();
-            format!("<m:m>{rows}</m:m>")
+            format!("<m:m>{}{rows}</m:m>", columns(n, &parts))
         }
         // What it was typed as, beside what it is.
         "annotation" | "annotation-xml" | "mphantom" | "maligngroup" | "malignmark" => {
             String::new()
         }
         _ => all(n, deep),
+    }
+}
+
+/// The sides that the columns of a table are set to, by which equations that
+/// line up are known from a matrix.
+fn columns(table: Node, rows: &[Node]) -> String {
+    let own = attr(table, "columnalign").map(|a| a.split_whitespace().collect());
+    let said = || -> Vec<&str> {
+        let cells = rows.first().into_iter().flat_map(|r| elements(*r));
+        cells
+            .map(|c| attr(c, "columnalign").unwrap_or("center"))
+            .collect()
+    };
+    let side = |s: &str| {
+        format!(
+            "<m:mc><m:mcPr><m:mcJc m:val=\"{}\"/></m:mcPr></m:mc>",
+            escaped(s)
+        )
+    };
+    let sides: String = own.unwrap_or_else(said).into_iter().map(side).collect();
+    format!("<m:mPr><m:mcs>{sides}</m:mcs></m:mPr>")
+}
+
+/// The line that goes round something, such as |x|, for the sign that web pages
+/// have there, which stands between two things by itself.
+fn upright_line(said: &str) -> Option<&'static str> {
+    match said {
+        "∣" => Some("|"),
+        "∥" => Some("‖"),
+        _ => None,
     }
 }
 
@@ -286,6 +366,39 @@ mod tests {
         assert_eq!(
             typst("<mi>sin</mi><mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow>"),
             "sin (x)"
+        );
+    }
+
+    #[test]
+    fn as_web_pages_have_them() {
+        // #568.
+        let cell = |said: &str| format!("<mtd>{said}</mtd>");
+        let row = |a: &str, b: &str| format!("<mtr>{}{}</mtr>", cell(a), cell(b));
+        let rows = row("<mi>x</mi>", "<mtext>if so</mtext>") + &row("<mn>0</mn>", "<mi>y</mi>");
+        let table = format!("<mrow><mo>{{</mo><mtable>{rows}</mtable></mrow>");
+        assert_eq!(typst(&table), "cases(x & \"if so\", 0 & y)");
+        let rows = row("<mi>a</mi>", "<mo>=</mo><mi>b</mi>") + &row("", "<mo>=</mo><mi>c</mi>");
+        let table = format!("<mtable columnalign=\"right left\">{rows}</mtable>");
+        assert_eq!(typst(&table), "a & = b \\ & = c");
+        let hat = "<mover accent=\"true\"><mi>H</mi><mo>\u{302}</mo></mover>";
+        assert_eq!(typst(hat), "hat(H)");
+        assert_eq!(typst("<mo>Var</mo><mi>X</mi>"), "op(\"Var\") X");
+        let line = "<mi mathvariant=\"normal\">∣</mi>";
+        assert_eq!(typst(&format!("{line}<mi>x</mi>{line}")), "| x |");
+        assert_eq!(typst("<mi>A</mi><mo>∣</mo><mi>B</mi>"), "A ∣ B");
+        let tall = "<mo fence=\"true\">∣</mo>";
+        let half = "<mfrac><mn>1</mn><mn>2</mn></mfrac>";
+        let tall = format!("{tall}{half}{tall}<mi>x</mi>");
+        assert_eq!(typst(&tall), "lr(| frac(1, 2) |) x");
+        let prime = "<msup><mi>f</mi><mo mathvariant=\"normal\">′</mo></msup>";
+        assert_eq!(typst(prime), "f'");
+        assert_eq!(
+            typst("<mover accent=\"true\"><mi>x</mi><mo>ˉ</mo></mover>"),
+            "macron(x)"
+        );
+        assert_eq!(
+            typst("<mi mathvariant=\"normal\">Ψ</mi><mspace width=\"1em\"/><mi>x</mi>"),
+            "Ψ quad x"
         );
     }
 }

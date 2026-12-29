@@ -23,9 +23,9 @@ vi.mock('../shell/desktop.ts', async (original) => ({
   setWindowUnsaved: async () => {},
 }));
 
-const view = sample as unknown as EditorView;
+const PAGE = sample as unknown as EditorView;
 const at = (piece: string): [number, number] => {
-  const from = new TextEncoder().encode(view.source.slice(0, view.source.indexOf(piece))).length;
+  const from = new TextEncoder().encode(PAGE.source.slice(0, PAGE.source.indexOf(piece))).length;
   return [from, from + piece.length];
 };
 const [mathFrom, mathTo] = at('$x^2$');
@@ -43,7 +43,7 @@ describe('the accessibility check', () => {
     localStorage.setItem('quoin.mode', 'basic');
   });
 
-  async function setup(findings: Finding[]) {
+  async function setup(findings: Finding[], view: EditorView = PAGE) {
     const edits: Edit[] = [];
     const info: DocumentInfo = { root: '/docs/report', main: 'main.typ', name: 'report', files: ['main.typ'] };
     const backend: Backend = {
@@ -63,6 +63,7 @@ describe('the accessibility check', () => {
       highlight: async () => [],
       jumpFromClick: async () => null,
       jumpFromCursor: async () => [],
+      equationInWords: async (math) => (math === '$x^2$' ? 'x squared' : null),
     };
     render(<App backend={backend} />);
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
@@ -97,6 +98,39 @@ describe('the accessibility check', () => {
     await user.type(words, 'x squared');
     await user.click(screen.getByRole('button', { name: 'Save equation' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'replaceMath', from: mathFrom, to: mathTo, math: '$x^2$', alt: 'x squared' }]));
+  });
+
+  it('puts one equation in words, to read before saving', async () => {
+    const { edits, user } = await setup(FOUND);
+    await user.click(await screen.findByRole('button', { name: /^Accessibility:/ }));
+    expect(screen.queryByRole('button', { name: /^Put all/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Describe it: Page 1, “$x^2$”' }));
+    await user.click(await screen.findByRole('button', { name: 'Put it in words' }));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: /^In words/ }) as HTMLTextAreaElement).value).toBe('x squared'));
+    expect(edits).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Save equation' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'replaceMath', from: mathFrom, to: mathTo, math: '$x^2$', alt: 'x squared' }]));
+  });
+
+  const TWO: Finding[] = [FOUND[2]!, { ...FOUND[2]!, page: 1 }];
+
+  it('puts every equation in words at once', async () => {
+    const { edits, user } = await setup(TWO);
+    await user.click(await screen.findByRole('button', { name: /^Accessibility:/ }));
+    const panel = screen.getByRole('region', { name: 'Accessibility check' });
+    expect((await axe.run(panel)).violations.map((v) => v.id)).toEqual([]);
+    await user.click(within(panel).getByRole('button', { name: 'Put all 2 equations in words' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'sayEquations' }]));
+    expect(await screen.findByText(/^The equations are in words now/)).toBeTruthy();
+  });
+
+  it('has no words for equations in a document in another language', async () => {
+    const { user } = await setup(TWO, { ...PAGE, settings: { ...PAGE.settings, lang: 'cy' } } as EditorView);
+    await user.click(await screen.findByRole('button', { name: /^Accessibility:/ }));
+    expect(screen.queryByRole('button', { name: /^Put all/ })).toBeNull();
+    await user.click(screen.getAllByRole('button', { name: /^Describe it/ })[0]!);
+    await screen.findByRole('textbox', { name: /^In words/ });
+    expect(screen.queryByRole('button', { name: 'Put it in words' })).toBeNull();
   });
 
   it('says so when there is nothing to put right, and stays out of the way', async () => {

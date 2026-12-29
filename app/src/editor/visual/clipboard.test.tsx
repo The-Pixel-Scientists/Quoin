@@ -20,6 +20,42 @@ import sample from './sample-view.json';
 const p = (...runs: (string | RichRun)[]): Rich => ({ type: 'paragraph', runs: runs.map((r) => (typeof r === 'string' ? { text: r } : r)) });
 const strong = (text: string): RichRun => ({ text, marks: ['strong'] });
 
+describe('an equation that was copied (issue #568)', () => {
+  const inside = '<mi>E</mi><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup>';
+  const maths = (more = '') => `<math xmlns="http://www.w3.org/1998/Math/MathML"${more}><semantics><mrow>${inside}</mrow><annotation encoding="application/x-tex">E=c^2</annotation></semantics></math>`;
+  const found = (html: string) => (readClipboard(html) ?? []).map((b) => (b.type === 'paragraph' ? b.runs.map((r) => ('text' in r ? r.text : 'equation' in r ? { tex: r.equation.tex, xml: r.equation.xml !== undefined, block: r.block } : r)) : b));
+  const katex = (more = '') => `<span class="katex"><span class="katex-mathml">${maths(more)}</span><span class="katex-html" aria-hidden="true"><span class="mord">E</span>=<span class="mord">c2</span></span></span>`;
+
+  it('is there once from a page that draws it with KaTeX', () => {
+    expect(found(`<p>So ${katex()} holds.</p><p>And</p><span class="katex-display">${katex(' display="block"')}</span><p>too</p>`)).toEqual([
+      ['So ', { tex: 'E=c^2', xml: true, block: false }, ' holds.'],
+      ['And'],
+      [{ tex: 'E=c^2', xml: true, block: true }],
+      ['too'],
+    ]);
+  });
+
+  it('is found on Wikipedia, on arXiv and where MathJax draws it', () => {
+    expect(found('<p>So <span class="mwe-math-element"><img class="mwe-math-fallback-image-inline" alt="{\\displaystyle E=c^{2}}" src="https://a.org/x"></span> holds</p>')).toEqual([['So ', { tex: '{\\displaystyle E=c^{2}}', xml: false, block: false }, ' holds']]);
+    expect(readCopied('<b>So</b> <span class="mwe-math-element"><img alt="E" src="https://a.org/x"></span>').pictures).toBe(0);
+    expect(found(`<p>So <math alttext="E=c^{2}" display="inline">${inside}</math> holds</p>`)).toEqual([['So ', { tex: 'E=c^{2}', xml: true, block: false }, ' holds']]);
+    expect(found(`<p>So</p><mjx-container display="true"><svg><text>E</text></svg><mjx-assistive-mml><math display="block">${inside}</math></mjx-assistive-mml></mjx-container>`)).toEqual([['So'], [{ tex: undefined, xml: true, block: true }]]);
+  });
+
+  it('is read from what Word says beside the picture of it', () => {
+    const look = "<span lang=EN-GB style='font-family:\"Cambria Math\",serif'>";
+    const html = `<html xmlns:m="x"><body><p class=MsoNormal>So ${look}<!--[if gte msEquation 12]><m:oMath><m:sSup><m:sSupPr><m:ctrlPr>${look}</span></m:ctrlPr></m:sSupPr><m:e><i>${look}<m:r><m:rPr><m:sty m:val="p"/></m:rPr>c</m:r></span></i></m:e><m:sup><i>${look}<m:r>2</m:r></span></i></m:sup></m:sSup></m:oMath><![endif]--></span><![if !msEquation]><span><img width=9 src="file:///C:/x.png"></span><![endif]> holds</p></body></html>`;
+    const [block] = readClipboard(html)!;
+    if (block?.type !== 'paragraph') throw new Error('no paragraph');
+    expect(block.runs.map((r) => ('text' in r ? r.text : 'equation' in r ? r.equation.xml : r))).toEqual([
+      'So ',
+      '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:sSup><m:sSupPr><m:ctrlPr/></m:sSupPr><m:e><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath></m:oMathPara>',
+      ' holds',
+    ]);
+    expect(readCopied(html).pictures).toBe(0);
+  });
+});
+
 describe('what was copied (issue #206)', () => {
   it('from a web page: headings, marks, links, lists, code and quotations', () => {
     const html = `<meta charset="utf-8"><h2 style="font-weight: 700"><b>Tides</b></h2>

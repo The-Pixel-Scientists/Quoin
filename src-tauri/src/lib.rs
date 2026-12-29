@@ -198,6 +198,7 @@ pub fn run() {
             reviewed::read_reviewed,
             chapters::chapters,
             tidy::made_by_hand,
+            tidy::equation_in_words,
             whole::rest_of_document,
             frames::put_frame,
             packages::packages_needed,

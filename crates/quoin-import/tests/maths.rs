@@ -53,6 +53,8 @@ fn equations() {
         ("\\|x\\|_2", "‖ x ‖_2"),
         ("{}_a b", "\"\"_a b"),
         ("\\overset{!}{=}", "limits(=)^!"),
+        ("a \\xrightarrow{f} b", "a stretch(->)^f b"),
+        ("\\xleftarrow[n]{\\text{to}}", "stretch(<-)_n^(\"to\")"),
         ("\\underbrace{a+b}_{n}", "underbrace(a + b, n)"),
         (
             "p \\approx 0.05, n = 1{,}000",
