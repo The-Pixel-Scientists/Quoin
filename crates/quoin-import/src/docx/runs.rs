@@ -469,11 +469,13 @@ impl Word<'_> {
                     self.notes.add(Kind::Endnotes, "");
                 }
                 let id = attr(n, "id").unwrap_or_default().to_string();
-                if let Some(body) = self.footnotes.remove(&(element, id)) {
+                let note = (element, id);
+                if let Some(body) = self.footnotes.remove(&note) {
                     flush(line, runs, look, own);
+                    let again = self.noted.values().any(|n| *n == note);
+                    let name = again.then(|| self.note_name(&note));
                     line.push(Inline::Footnote {
-                        // Nothing points at it again.
-                        name: String::new(),
+                        name: name.unwrap_or_default(),
                         body,
                     });
                 }
@@ -581,6 +583,14 @@ impl Word<'_> {
                 return line.put_citations(&shown, citations);
             }
             body.into_iter().for_each(|i| line.push(i));
+        } else if let Some(note) = self.marked_again(&words).filter(|_| f.showing && !f.hidden) {
+            let signs = remarks::signs_in(&plain(&line.taken(f.wraps)));
+            let name = self.note_name(&note);
+            let [start, end] = signs.map(Inline::Text);
+            [start, Inline::FootnoteAgain(name), end]
+                .into_iter()
+                .for_each(|i| line.push(i));
+            return;
         } else if f.showing {
             line.close_to(f.wraps);
         }
@@ -619,6 +629,24 @@ impl Word<'_> {
             }
             Some(_) => self.notes.add(Kind::Fields, "other values"),
         }
+    }
+
+    /// The note that a field of these `words` marks once more (issue #582).
+    /// One without `\f` is a number among the words, as in "see note 3".
+    fn marked_again(&self, words: &[String]) -> Option<(String, String)> {
+        let is = words.first()?.eq_ignore_ascii_case("NOTEREF");
+        let marks = is && words.iter().any(|w| w.eq_ignore_ascii_case("\\f"));
+        marks.then(|| self.noted.get(words.get(1)?).cloned())?
+    }
+
+    /// The label of a note that is marked more than once.
+    fn note_name(&mut self, note: &(String, String)) -> String {
+        // No bookmark has a space in its name.
+        let key = format!("{} {}", note.0, note.1);
+        if let Some((label, _)) = self.labels.get(&key) {
+            return label.clone();
+        }
+        self.label("note", super::Target::Place, &[key])
     }
 
     pub(super) fn drawing(&mut self, node: Node, line: &mut Line) {

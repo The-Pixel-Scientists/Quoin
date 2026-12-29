@@ -125,6 +125,24 @@ fn what_another_program_called_doc() {
     assert!(page.main.ends_with("\nHello\n"), "{}", page.main);
     let old = named("a.doc", &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     assert!(old.unwrap_err().contains("save it as a Word document"));
+    // Quoin says so before it asks where to keep the document (issue #584).
+    let folder = Folder::new();
+    let seen = |name: &str, bytes: &[u8]| {
+        folder.write(name, bytes);
+        quoin_import::check(&folder.path(name)).err()
+    };
+    let locked = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    assert!(seen("b.DOC", &locked).unwrap().contains("Word 2003"));
+    assert!(seen("b.docx", &locked).unwrap().contains("password"));
+    for (name, bytes) in [
+        ("c.doc", &b"{\\rtf1 Hello}"[..]),
+        ("c.docx", b"PK"),
+        ("c.md", b"Hello"),
+        ("c.html", b""),
+    ] {
+        assert_eq!(seen(name, bytes), None, "{name}");
+    }
+    assert!(quoin_import::check(&folder.path("gone.docx")).is_err());
     let not_one = named("a.rtf", b"Hello").unwrap_err();
     assert!(not_one.contains("not rich text"));
 }

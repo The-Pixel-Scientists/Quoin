@@ -93,24 +93,28 @@ impl Doc {
         self.style(NAME, look)
     }
 
-    /// Leaves out the names of footnotes that only one place marks.
+    /// Leaves out the names of footnotes that only one place marks, and the
+    /// marks of those that did not come in, at which Typst would stop.
     pub fn settle_notes(&mut self) {
         let mut again = HashSet::new();
+        let mut there = HashSet::new();
         let mut each = |f: &mut dyn FnMut(&mut Inline)| {
             each_run(self.title.as_deref_mut().unwrap_or_default(), f);
             each_runs(&mut self.blocks, &mut |runs| each_run(runs, f));
         };
         each(&mut |run| {
-            if let Inline::FootnoteAgain(name) = run {
-                again.insert(name.clone());
-            }
+            match run {
+                Inline::FootnoteAgain(name) => again.insert(name.clone()),
+                Inline::Footnote { name, .. } => there.insert(name.clone()),
+                _ => false,
+            };
         });
-        each(&mut |run| {
-            if let Inline::Footnote { name, .. } = run
-                && !again.contains(name)
-            {
-                name.clear();
+        each(&mut |run| match run {
+            Inline::Footnote { name, .. } if !again.contains(name) => name.clear(),
+            Inline::FootnoteAgain(name) if !there.contains(name) => {
+                *run = Inline::Text(String::new());
             }
+            _ => {}
         });
     }
 

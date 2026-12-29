@@ -33,6 +33,7 @@ pub use docx::{Remark, Returned, Said, Template, lift_alignment, returned};
 pub use equation::equation;
 pub use markdown::pasted as pasted_markdown;
 
+use std::io::Read;
 use std::path::Path;
 
 use quoin_compile::data::DATA_LIBRARY;
@@ -76,15 +77,42 @@ pub struct Imported {
     pub notes: Vec<String>,
 }
 
+fn ending(path: &Path) -> String {
+    let ending = path.extension().and_then(|e| e.to_str());
+    ending.unwrap_or_default().to_ascii_lowercase()
+}
+
+/// What a `.doc` really is. Many programs call something else that, for Word
+/// to open.
+fn kind_of_doc(bytes: &[u8]) -> Result<&'static str, &'static str> {
+    match bytes.trim_ascii_start() {
+        b if b.starts_with(b"{\\rtf") => Ok("rtf"),
+        b if b.starts_with(b"PK") => Ok("docx"),
+        b if b.starts_with(b"<") => Ok("html"),
+        _ => Err(OLD_WORD),
+    }
+}
+
+/// Whether the document at `path` can be seen at once to be one that Quoin
+/// does not read, from how it starts. The error is a sentence for the person,
+/// who is not asked where to keep it first (issue #584).
+pub fn check(path: &Path) -> Result<(), String> {
+    let mut start = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut start));
+    read.map_err(|e| e.to_string())?;
+    match ending(path).as_str() {
+        "doc" => kind_of_doc(&start).map(|_| ())?,
+        "docx" | "docm" | "dotx" => docx::is_open(&start)?,
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Reads the document at `path`, by its extension. Pictures it names are
 /// looked for from the folder it is in. The error is a sentence for the
 /// person.
 pub fn import(path: &Path) -> Result<Imported, String> {
-    let mut ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let mut ext = ending(path);
     if !EXTENSIONS.contains(&ext.as_str()) {
         return Err(
             "Choose a Word document (.docx), a LibreOffice document (.odt), a rich text file (.rtf), a Markdown file (.md), a LaTeX file (.tex) or a web page (.html).".into(),
@@ -96,13 +124,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     }
     let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if ext == "doc" {
-        // Many programs call something else that, for Word to open.
-        ext = match bytes.trim_ascii_start() {
-            b if b.starts_with(b"{\\rtf") => "rtf".into(),
-            b if b.starts_with(b"PK") => "docx".into(),
-            b if b.starts_with(b"<") => "html".into(),
-            _ => return Err(OLD_WORD.into()),
-        };
+        ext = kind_of_doc(&bytes)?.into();
     }
     match ext.as_str() {
         "odt" | "ott" => bytes = odt::as_word(bytes)?,

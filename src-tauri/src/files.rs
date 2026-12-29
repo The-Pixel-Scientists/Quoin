@@ -330,6 +330,9 @@ pub struct Kept {
 pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<Kept, String> {
     let full = |p: &Path| fs::canonicalize(p).map_err(crate::words::words);
     let (root, source) = (full(root)?, full(source)?);
+    let bytes = fs::read(&source).map_err(crate::words::words)?;
+    let name = Path::new(source.file_name().unwrap_or_default());
+    is_picture(name, &bytes)?;
     let relative = |p: &Path| {
         p.strip_prefix(&root).ok().map(|p| {
             p.components()
@@ -344,9 +347,39 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<Kept, String>
             new: false,
         });
     }
-    let bytes = fs::read(&source).map_err(crate::words::words)?;
-    let name = source.file_name().unwrap_or_default();
-    keep_in(&root, folder, Path::new(name), &bytes)
+    keep_in(&root, folder, name, &bytes)
+}
+
+/// The endings of the pictures that are made of dots.
+const DOTS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+/// Stops a file that is called a picture and is not one that Typst reads, such
+/// as a photo from a phone that somebody has only named `.jpg`. With one in it
+/// the document has no pages at all.
+fn is_picture(name: &Path, bytes: &[u8]) -> Result<(), String> {
+    let ending = name.extension().unwrap_or_default().to_string_lossy();
+    if DOTS.contains(&ending.to_lowercase().as_str()) && quoin_compile::ending(bytes).is_none() {
+        let name = name.display();
+        return Err(format!("{name} is not a picture Quoin can place."));
+    }
+    Ok(())
+}
+
+/// The ending that a file called `ending` is to have. A picture gets that of
+/// what is in it: Typst goes by the name, and many a JPEG is called `.png`
+/// (issue #580).
+fn true_ending(ending: String, bytes: &[u8]) -> String {
+    let named = match ending.to_lowercase().as_str() {
+        "jpeg" => "jpg",
+        "svg" => "svg",
+        dots if DOTS.contains(&dots) => dots,
+        _ => return ending,
+    }
+    .to_string();
+    match quoin_compile::ending(bytes) {
+        Some(is) if is != named => is.to_string(),
+        _ => ending,
+    }
 }
 
 /// Writes `bytes` in `folder` of the document folder `root` as `name`, or
@@ -369,7 +402,7 @@ pub(crate) fn keep_in(
         "" => folder.to_string(),
         stem => stem.to_string(),
     };
-    let extension = match text(name.extension()) {
+    let extension = match true_ending(text(name.extension()), bytes) {
         e if e.is_empty() => e,
         e => format!(".{e}"),
     };
@@ -553,6 +586,7 @@ pub async fn add_dropped_file<R: Runtime>(
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         let name = dropped_name(kind, &name)?;
+        is_picture(name, &bytes)?;
         let mut open = open.lock().map_err(|e| e.to_string())?;
         bring(&mut open, |root| keep_in(root, kind.folder(), name, &bytes))
     })
@@ -739,7 +773,7 @@ mod tests {
         assert_eq!(add(&mut open, "mine.png", "mine"), "assets/mine.png");
         fs::create_dir(root.join("pictures")).unwrap();
         let elsewhere = root.join("pictures/quay.png");
-        fs::write(&elsewhere, "quay").unwrap();
+        fs::write(&elsewhere, include_bytes!("../icons/32x32.png")).unwrap();
         let chosen = bring(&mut open, |root| copy_in(root, &elsewhere, "assets"));
         assert_eq!(chosen.as_deref(), Ok("pictures/quay.png"));
         for path in [
@@ -771,6 +805,41 @@ mod tests {
             assert_eq!(take_back(&mut open, &used), Ok(false));
             assert!(there(&used));
         }
+    }
+
+    /// Issue #580: Word's pictures, and many from the web, are not what
+    /// their names say, and Typst goes by the name.
+    #[test]
+    fn a_picture_is_named_for_what_is_in_it() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("doc");
+        fs::create_dir(&root).unwrap();
+        let png = include_bytes!("../icons/32x32.png");
+        let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
+        let keep = |name: &str, bytes: &[u8]| {
+            let kept = keep_in(&root, "assets", Path::new(name), bytes);
+            kept.unwrap().path
+        };
+        assert_eq!(keep("picture.png", jpeg), "assets/picture.jpg");
+        assert_eq!(keep("picture.png", png), "assets/picture.png");
+        assert_eq!(keep("the quay 2.1.jpg", png), "assets/the quay 2.1.png");
+        assert_eq!(keep("Photo.JPG", jpeg), "assets/Photo.JPG");
+        assert_eq!(keep("photo.jpeg", jpeg), "assets/photo.jpeg");
+        assert_eq!(keep("drawing.png", b"<svg/>"), "assets/drawing.svg");
+        assert_eq!(keep("figures.csv", png), "assets/figures.csv");
+
+        let chosen = |name: &str, bytes: &[u8]| {
+            let from = base.path().join(name);
+            fs::write(&from, bytes).unwrap();
+            copy_in(&root, &from, "assets").map(|kept| kept.path)
+        };
+        assert_eq!(chosen("a.gif", png), Ok("assets/a.png".into()));
+        // Nothing that Typst cannot read comes in under a picture's name.
+        assert_eq!(
+            chosen("phone.jpg", b"\0\0\0\x18ftypheic"),
+            Err("phone.jpg is not a picture Quoin can place.".into())
+        );
+        assert!(chosen("figures.csv", b"a,b").is_ok());
     }
 
     #[test]

@@ -69,12 +69,20 @@ const MAX_DEPTH: usize = 12;
 const NOT_WORD: &str =
     "That is not a Word document Quoin can read. Open it in Word and save it as a .docx file.";
 
+/// Whether a file that starts with `bytes` is not in Word's old format, as
+/// any document with a password is.
+pub(crate) fn is_open(bytes: &[u8]) -> Result<(), &'static str> {
+    match bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
+        true => Err(
+            "That document has a password or is in Word's older .doc format. Open it in Word, take off the password, and save it as a .docx file.",
+        ),
+        false => Ok(()),
+    }
+}
+
 /// A Word file, and the name of its main part.
 fn opened(bytes: Vec<u8>) -> Result<(Package, String), String> {
-    // Word's old format, and any document with a password.
-    if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-        return Err("That document has a password or is in Word's older .doc format. Open it in Word, take off the password, and save it as a .docx file.".into());
-    }
+    is_open(&bytes)?;
     let mut package = Package {
         zip: ZipArchive::new(Cursor::new(bytes)).map_err(|_| NOT_WORD)?,
     };
@@ -127,6 +135,7 @@ fn read_with(
         numbering,
         relations: HashMap::new(),
         footnotes: HashMap::new(),
+        noted: noted(body),
         fields: Vec::new(),
         counts: HashMap::new(),
         levels: clauses::Levels::default(),
@@ -353,6 +362,36 @@ fn is_set(node: Node, name: &str) -> bool {
     child(node, name).is_some_and(is_on)
 }
 
+/// The first footnote or endnote marked in each bookmark of `body` that a
+/// field marks again.
+fn noted(body: Node) -> HashMap<String, (String, String)> {
+    let mut open: Vec<(&str, &str)> = Vec::new();
+    let mut found = HashMap::new();
+    let mut fields = String::new();
+    for n in body.descendants() {
+        match n.tag_name().name() {
+            "bookmarkStart" => open.extend(attr(n, "id").zip(attr(n, "name"))),
+            "bookmarkEnd" => open.retain(|(id, _)| Some(*id) != attr(n, "id")),
+            "instrText" => fields.push_str(n.text().unwrap_or_default()),
+            "fldSimple" => fields.push_str(attr(n, "instr").unwrap_or_default()),
+            name @ ("footnoteReference" | "endnoteReference") => {
+                let note = (name.trim_end_matches("Reference"), attr(n, "id"));
+                let (kind, Some(id)) = note else { continue };
+                for (_, bookmark) in open.drain(..) {
+                    found.insert(bookmark.to_string(), (kind.to_string(), id.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let fields: HashSet<&str> = fields.split_whitespace().collect();
+    match fields.iter().any(|f| f.eq_ignore_ascii_case("NOTEREF")) {
+        true => found.retain(|name, _| fields.contains(name.as_str())),
+        false => found.clear(),
+    }
+    found
+}
+
 struct Word<'a> {
     package: Package,
     pictures: &'a mut Pictures,
@@ -363,6 +402,8 @@ struct Word<'a> {
     relations: HashMap<String, Relation>,
     /// By element name and id.
     footnotes: HashMap<(String, String), Vec<Block>>,
+    /// The note whose mark is in each bookmark, by the name of that.
+    noted: HashMap<String, (String, String)>,
     fields: Vec<Field>,
     /// The last number given at each level of each list.
     counts: HashMap<String, Vec<Option<u64>>>,

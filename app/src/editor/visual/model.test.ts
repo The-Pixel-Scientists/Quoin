@@ -252,6 +252,8 @@ describe('the visual model', () => {
     const notes: Record<string, unknown>[] = [];
     doc.descendants((n) => {
       if (n.attrs['kind'] === 'footnote') notes.push(n.attrs);
+      // Its name does not stand in the words (issue #584).
+      if (n.attrs['kind'] === 'label') expect(n.type.spec.toDOM!(n)).toMatchObject(['span', { class: 'q-chip q-chip-label q-chip-note-name' }, 'n']);
     });
     expect(notes.map((n) => n['label'])).toEqual(['1', '2', '1', '*']);
     expect(notes[2]).toMatchObject({ note: 'One.', target: '1', title: 'Footnote 1 again: One. Click to change it.' });

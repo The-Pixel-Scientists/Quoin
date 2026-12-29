@@ -1063,7 +1063,10 @@ pub(crate) fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &m
                     };
                 }
                 Some(t) => {
-                    notes.add(Kind::LinkBroken, format!("#{t}"));
+                    // Those that Word made for itself mean nothing to anyone.
+                    if !t.starts_with('_') {
+                        notes.add(Kind::LinkBroken, format!("#{t}"));
+                    }
                     *run = only_words(words);
                 }
                 // Typst refuses an address that is empty or very long.

@@ -52,7 +52,7 @@ it('gives them equations, charts, sources and the lines of a table (issue #560)'
   const sources = chip({ kind: 'call', label: 'Sources', lines: JSON.stringify([{ level: 1, number: '[1]', words: 'Lee, Tides.', page: '' }]) });
   const untitled = chip({ ...sources.attrs, note: 'none' });
   const out = document.createElement('div');
-  const made = new Copier(undefined, (svg) => (svg === '<svg/>' ? { src: 'data:image/png;base64,AA==', width: 300 } : null));
+  const made = new Copier(undefined, (svg) => (svg === '<svg/>' ? { src: 'data:image/png;base64,iVBORw0KGgo=', width: 300 } : null));
   const all = [
     paragraph('Before', equation('<math style="display: block math" onclick="x"><mi>d</mi><mo>=</mo><mi>v</mi></math>'), 'after it.'),
     paragraph(equation('<math><mi><img src="x"></mi></math>')),
@@ -66,7 +66,7 @@ it('gives them equations, charts, sources and the lines of a table (issue #560)'
   expect(out.children[1]!.innerHTML).toBe('<span class="q-chip q-chip-math" contenteditable="false" data-math="$ d = v $"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>d</mi><mo>=</mo><mi>v</mi></math></span>');
   // Only maths goes out as MathML.
   expect(out.children[3]!.innerHTML).toBe('<span class="q-chip q-chip-math" contenteditable="false">$ d = v $</span>');
-  expect(out.children[4]!.querySelector('img')!.outerHTML).toBe('<img src="data:image/png;base64,AA==" width="300" alt="Tides by port">');
+  expect(out.children[4]!.querySelector('img')!.outerHTML).toBe('<img src="data:image/png;base64,iVBORw0KGgo=" width="300" alt="Tides by port">');
   const cells = [...out.querySelectorAll<HTMLElement>('th, td')];
   expect(cells.map((c) => [c.style.borderTopWidth, c.style.borderBottomWidth, c.style.borderLeftWidth])).toEqual([['0.75pt', '0.75pt', ''], ['0.75pt', '0.75pt', ''], ['', '0.75pt', ''], ['', '0.75pt', '']]);
   expect([cells[1]!.style.textAlign, cells[2]!.style.color, out.innerHTML.includes('data-lines')]).toEqual(['right', 'white', false]);

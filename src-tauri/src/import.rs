@@ -157,6 +157,15 @@ pub async fn pick_import_file<R: Runtime>(window: WebviewWindow<R>) -> Option<Pa
     .await
 }
 
+/// Says why the document at `source` cannot be imported, where that is plain
+/// before it is read.
+#[tauri::command]
+pub async fn check_import(source: PathBuf) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || quoin_import::check(&source))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Asks which reviewed copy to bring back.
 #[tauri::command]
 pub async fn pick_reviewed_file<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {

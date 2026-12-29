@@ -1152,7 +1152,7 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false }, number: { default: null }, /** Of the list of sources: what is in it, as JSON. */ lines: { default: null } },
-      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}${n.attrs['kind'] === 'raw' && n.attrs['ownLine'] ? ' q-code-lines' : ''}${n.attrs['lines'] ? ' q-sources' : ''}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string, ...(n.attrs['lines'] ? [drawnContents(JSON.parse(n.attrs['lines'] as string) as ContentsLine[])] : [])],
+      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}${n.attrs['kind'] === 'raw' && n.attrs['ownLine'] ? ' q-code-lines' : ''}${n.attrs['kind'] === 'label' && n.attrs['note'] ? ' q-chip-note-name' : ''}${n.attrs['lines'] ? ' q-sources' : ''}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string, ...(n.attrs['lines'] ? [drawnContents(JSON.parse(n.attrs['lines'] as string) as ContentsLine[])] : [])],
     },
   },
   marks: {
@@ -1377,7 +1377,10 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'ref':
       return referenceChip(i.target, i.words === undefined ? i.target : `${i.target}[${i.words}]`, i.words, ctx);
     case 'label':
-      if (ctx?.lastNote?.range.end === i.range.start) ctx.notes.set(i.name, ctx.lastNote);
+      if (ctx?.lastNote?.range.end === i.range.start) {
+        ctx.notes.set(i.name, ctx.lastNote);
+        return { label: i.name, kind: 'label', note: 'footnote', title: 'The name of this footnote, by which it is marked again.' };
+      }
       return { label: i.name, kind: 'label', title: `Cross-references point here as @${i.name}.` };
     case 'link':
       return { label: i.url, kind: 'link', target: i.url, title: 'A web address. Click to change it.' };

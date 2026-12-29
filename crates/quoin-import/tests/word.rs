@@ -3349,3 +3349,74 @@ fn a_table_with_one_of_words_designs_keeps_its_colours() {
     assert!(main.contains("table.header[Berth][Boats]"), "{main}");
     assert!(!main.contains(quoin_source::LIGHT_WORDS), "{main}");
 }
+
+/// Insert > Cross-reference > Footnote, "formatted" (issue #582).
+#[test]
+fn a_footnote_marked_twice_is_one_note() {
+    let bookmark = |id: u8, name: &str, inside: &str| {
+        format!(
+            r#"<w:bookmarkStart w:id="{id}" w:name="{name}"/>{inside}<w:bookmarkEnd w:id="{id}"/>"#
+        )
+    };
+    let mark = |kind: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:{kind}Reference w:id="1"/></w:r>"#
+        )
+    };
+    let high = r(r#"<w:vertAlign w:val="superscript"/>"#, "1");
+    let (text, notes) = body(
+        &[
+            // One may come before the note that it is for.
+            p(
+                "Normal",
+                &[
+                    t("Early"),
+                    field(r"NOTEREF _Ref2 \f \h", &high),
+                    t(" and "),
+                    bookmark(5, "_Ref1", &mark("footnote")),
+                    t("so."),
+                ]
+                .concat(),
+            ),
+            p(
+                "Normal",
+                &[
+                    t("Late"),
+                    bookmark(6, "_Ref2", &mark("endnote")),
+                    t(" and again"),
+                    field(r"NOTEREF _Ref1 \f \h", &high),
+                    r#"<w:fldSimple w:instr=" NOTEREF _Ref1 \f \h "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#.into(),
+                    t(", see note "),
+                    field(r"NOTEREF _Ref1 \h", &t("1")),
+                    t("."),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "Early#footnote(<note>) and #footnote[A footnote.]<note-2>so.\n\n\
+         Late#footnote[A endnote.]<note> and again#footnote(<note-2>)#footnote(<note-2>), see note 1."
+    );
+    // The number among the words stays as it is, and is told of.
+    assert!(
+        notes.iter().any(|n| n.contains("other values")),
+        "{notes:?}"
+    );
+
+    // One whose first mark was struck out has nothing to be a mark of.
+    let gone = bookmark(5, "_Ref1", &mark("footnote"));
+    let (text, _) = body(&p(
+        "Normal",
+        &[
+            t("So"),
+            format!("<w:del>{gone}</w:del>"),
+            field(r"NOTEREF _Ref1 \f \h", &high),
+            t(" it is."),
+        ]
+        .concat(),
+    ));
+    assert_eq!(text, "So it is.");
+}

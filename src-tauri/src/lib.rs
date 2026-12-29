@@ -212,6 +212,7 @@ pub fn run() {
             document::jump_from_cursor,
             document::page_start,
             import::pick_import_file,
+            import::check_import,
             parcel::parcel_contents,
             parcel::send_parcel,
             import::import_document,

@@ -53,6 +53,12 @@ describe('an equation that was copied (issue #568)', () => {
       ' holds',
     ]);
     expect(readCopied(html).pictures).toBe(0);
+    // Word puts a drawing for old programs in there too (issue #581).
+    const drawn = `<span style='position:relative'><!--[if gte vml 1]><v:shapetype id="_x0000_t75"><v:f eqn="x"/></v:shapetype><v:shape id="_x0000_i1025" style='width:31.5pt'><v:imagedata src="a.png" o:title="" chromakey="white"/></v:shape><![endif]--><![if !vml]><img width=42 height=30 src="data:image/png;base64,iVBORw0KGgo=" v:shapes="_x0000_i1025"><![endif]></span>`;
+    const real = readCopied(html.replace('<span><img width=9 src="file:///C:/x.png"></span>', drawn).replace('</p></body>', '</p><p class=MsoNormal><img width=42 src="data:image/png;base64,iVBORw0KGgo="></p></body>'));
+    expect(real.blocks?.map((b) => b.type)).toEqual(['paragraph', 'picture']);
+    expect(real.blocks?.[0]).toEqual(block);
+    expect([real.pictures, real.files.length]).toEqual([0, 1]);
   });
 });
 
@@ -174,6 +180,41 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect([fewer.pictures, fewer.files.map((f) => f.name)]).toEqual([2, ['picture.jpg']]);
     // One with no file has its caption as words.
     expect(withPaths(blocks!, [null, 'assets/picture.jpg'])).toEqual([p('The quay'), p('Words more.'), { type: 'picture', path: 'assets/picture.jpg', alt: '', width: 2.65 }]);
+  });
+
+  it('with each picture named for what is in it, and not for what its address says (issue #580)', () => {
+    const img = (bytes: string, type = 'image/png') => `<img src="data:${type};base64,${btoa(bytes)}">`;
+    const names = (html: string, rtf = '') => {
+      const { files, pictures } = readCopied(`<p>So</p>${html}`, { rtf: () => rtf });
+      return [files.map((f) => [f.name, f.type]), pictures];
+    };
+    expect(names(img('\xff\xd8\xff\xe0\0\x10JFIF') + img('\x89PNG\r\n', 'image/jpg') + img('GIF89a') + img('RIFF\n\r\0\xffWEBPVP8 ', 'image/x-icon'))).toEqual([
+      [['picture.jpg', 'image/jpeg'], ['picture.png', 'image/png'], ['picture.gif', 'image/gif'], ['picture.webp', 'image/webp']],
+      0,
+    ]);
+    // One that Typst can't read would leave the document with no pages.
+    expect(names(img('BM\0\0') + img(''))).toEqual([[], 2]);
+    // The RTF can be wrong of its own.
+    expect(names('<img width=100 src="file:///C:/a.png">', `{\\rtf1 ${inRtf('pngblip', 'ffd8ffe0', 1500)}}`)).toEqual([[['picture.jpg', 'image/jpeg']], 0]);
+  });
+
+  it('from Word on Windows, with the whole picture and not the small copy (issue #580)', async () => {
+    const small = btoa('\xff\xd8\xff\xe0small');
+    const img = (width: number) => `<img width=${width} height=60 src="data:image/png;base64,${small}">`;
+    const whole = `89504e47${'00'.repeat(20)}`;
+    const read = (html: string, rtf: string) => readCopied(`<p class=MsoNormal>So</p>${html}`, { rtf: () => `{\\rtf1 ${rtf}}` }).files.map((f) => f.name);
+    expect(read(img(200) + img(100), inRtf('pngblip', whole, 6000, 50) + inRtf('jpegblip', `ffd8ffe0${'00'.repeat(20)}`, 1500))).toEqual(['picture.png', 'picture.jpg']);
+    // Not another picture, one that was cropped or turned on the page, or one with less in it.
+    const kept = ['picture.jpg'];
+    expect(read(img(200), inRtf('pngblip', whole, 6000))).toEqual(kept);
+    expect(read(img(200), inRtf('pngblip', whole, 3000).replace('\\picwgoal', '\\piccropt300\\picwgoal'))).toEqual(kept);
+    expect(read(img(200), inRtf('pngblip', whole, 3000).replace('shapeType}{\\sv 75', 'rotation}{\\sv 11796480'))).toEqual(kept);
+    expect(read(img(200), inRtf('pngblip', '89504e47', 3000))).toEqual(kept);
+    expect(read(img(200), inRtf('emfblip', whole, 3000))).toEqual(kept);
+    // What Word says of every picture does not count as a change.
+    expect(read(img(200), inRtf('pngblip', whole, 3000).replace('shapeType}{\\sv 75', 'fFlipH}{\\sv 0').replace('\\picwgoal', '\\piccropt0\\picwgoal'))).toEqual(['picture.png']);
+    // A web page has no need of it.
+    expect(readCopied(`<p>So</p>${img(200)}`, { rtf: () => { throw new Error('asked for'); } }).files).toHaveLength(1);
   });
 
   it('from Word, with colours, captions over tables, sides and its table of contents (issue #555)', () => {
@@ -304,7 +345,7 @@ describe('pasting', () => {
     const ref = createRef<VisualEditorHandle>();
     render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={said} onPastedFiles={saved} />);
     act(() => ref.current!.reveal(at));
-    const img = `<img src="data:image/png;base64,${btoa('png')}" width="96" alt="A crane">`;
+    const img = `<img src="data:image/png;base64,${btoa('\x89PNG')}" width="96" alt="A crane">`;
     const kinds: Record<string, string> = { 'text/plain': 'Look', 'text/html': `<p>Look</p>${img}<p>and</p>${img}` };
     fireEvent(screen.getByRole('textbox'), Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { getData: (k: string) => kinds[k] ?? '', items: [], files: [], types: Object.keys(kinds) } }));
     await waitFor(() => expect(edits).toEqual([{ op: 'pasteRich', at, blocks: [p('Look'), { type: 'picture', path: 'assets/picture.png', alt: 'A crane', width: 2.54 }, p('and')], text: 'Look' }]));

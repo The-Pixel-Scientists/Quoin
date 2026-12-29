@@ -36,6 +36,7 @@ mod docx_tables;
 mod dom;
 mod drawn;
 mod dress;
+mod endings;
 mod epub;
 mod equation_numbers;
 pub mod equations;
@@ -74,6 +75,7 @@ mod pptx;
 mod print;
 mod references;
 mod remarks;
+pub use endings::ending;
 pub use lost::Fix;
 pub use references::{Beside, Contents, ContentsLine, Numbered, Printed};
 pub use remarks::{Remark, Said};
@@ -674,6 +676,7 @@ impl Compiler {
                 nowhere: nowhere::Nowhere::default(),
                 smaller: smaller::Smaller::default(),
                 lighter: lighter::Lighter::default(),
+                as_named: endings::AsNamed::default(),
                 time: Arc::new(Time::system()),
             },
             last: None,
@@ -1638,6 +1641,8 @@ struct QuoinWorld {
     smaller: smaller::Smaller,
     /// Pictures with fewer dots, for the pages on screen.
     lighter: lighter::Lighter,
+    /// Pictures of another kind than their names say.
+    as_named: endings::AsNamed,
     time: Arc<Time>,
 }
 
@@ -1709,6 +1714,7 @@ impl QuoinWorld {
     /// Has every file read from disk again.
     fn reread(&mut self) {
         self.lighter.reread();
+        self.as_named.reread();
         match Arc::get_mut(&mut self.files) {
             Some(files) => files.reset(),
             // The pages are being set from those it has.
@@ -1777,8 +1783,14 @@ impl QuoinWorld {
     fn whole(&self, id: FileId) -> FileResult<Bytes> {
         match self.overlay.get(&id) {
             Some(_) => self.file(id),
-            None => self.files.file(id).map(|file| self.smaller.of(file)),
+            None => self.on_disk(id).map(|file| self.smaller.of(file)),
         }
+    }
+
+    /// The file in the folder, of the kind that its name says.
+    fn on_disk(&self, id: FileId) -> FileResult<Bytes> {
+        let file = self.files.file(id)?;
+        Ok(self.as_named.of(id.vpath().extension(), file))
     }
 
     /// Makes the pictures ready that the document has when it is opened, all
@@ -1797,13 +1809,13 @@ impl QuoinWorld {
                 match kind.as_deref() {
                     Some("typ") if seen.insert(id) => texts.push(id),
                     Some("jpg" | "jpeg" | "png") if seen.insert(id) => {
-                        pictures.extend(self.files.file(id));
+                        pictures.push(id);
                     }
                     _ => {}
                 }
             }
         }
-        self.lighter.make(&pictures);
+        fewer::at_once(&pictures, |id| self.file(*id));
     }
 
     /// Typst's warnings, with the fonts that are missing said once for each
@@ -1897,7 +1909,7 @@ impl World for QuoinWorld {
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         match self.overlay.get(&id) {
             Some(source) => Ok(Bytes::from_string(source.text().to_owned())),
-            None => Ok(self.lighter.of(self.files.file(id)?)),
+            None => Ok(self.lighter.of(self.on_disk(id)?)),
         }
     }
 
