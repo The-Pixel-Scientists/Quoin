@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use quoin_source::{Language, StyleLook, StyleSide};
+use quoin_source::{Language, PLAIN, StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
 use super::lines::{Style as TableStyle, TableStyles};
@@ -245,6 +245,8 @@ pub(super) struct Style {
     /// As the person sees it.
     pub(super) shown: String,
     pub(super) based_on: Option<String>,
+    /// The style Return goes on with after it.
+    pub(super) next: Option<String>,
     pub(super) custom: bool,
     pub(super) look: Look,
     pub(super) list: Option<(String, usize)>,
@@ -330,6 +332,7 @@ impl Styles {
                     based_on: child(s, "basedOn")
                         .and_then(|n| attr(n, "val"))
                         .map(str::to_string),
+                    next: (child(s, "next").and_then(|n| attr(n, "val"))).map(str::to_string),
                     look: Look::read(child(s, "rPr"), paragraph),
                     list: paragraph.and_then(list_of),
                     level: paragraph.and_then(outline_level),
@@ -418,6 +421,20 @@ impl Styles {
             Some(s) if s.custom => Role::Own(id.to_string()),
             _ => Role::Body,
         }
+    }
+
+    /// What comes after a paragraph in the style `id`, where that is not the
+    /// same again: ordinary text, or one of the document's own styles, which
+    /// `named` knows by their ids.
+    pub(super) fn after(&self, id: &str, named: impl Fn(&str) -> Option<String>) -> Option<String> {
+        let next = self.by_id.get(id)?.next.as_deref()?;
+        if next == id {
+            return None;
+        }
+        named(next).or_else(|| {
+            let plain = self.by_id.contains_key(next) && self.role(next) == Role::Body;
+            plain.then(|| PLAIN.to_string())
+        })
     }
 
     pub(super) fn text_size(&self) -> Option<f64> {

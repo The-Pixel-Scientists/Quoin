@@ -471,8 +471,12 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
 
 fn styled() -> Config {
     Config {
-        paragraph_styles: vec!["note".into()],
-        template_functions: vec!["note".into()],
+        paragraph_styles: vec!["note".into(), "said".into()],
+        template_functions: vec!["note".into(), "said".into()],
+        next_styles: vec![
+            ("note".into(), "said".into()),
+            ("said".into(), "none".into()),
+        ],
         ..Config::default()
     }
 }

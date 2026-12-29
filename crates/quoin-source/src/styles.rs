@@ -10,7 +10,7 @@ use serde::Serialize;
 use typst_syntax::{LinkedNode, Side, SyntaxKind, ast};
 
 use crate::title::TITLE;
-use crate::{BlockKind, Document, EditError, OwnStyle, Patch, STYLES_FILE, StyleLook};
+use crate::{BlockKind, Document, EditError, OwnStyle, PLAIN, Patch, STYLES_FILE, StyleLook};
 
 /// One style the template offers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -22,6 +22,10 @@ pub struct Style {
     /// How it looks, for one the document made for itself in Quoin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<StyleLook>,
+    /// The one that Return goes on with after a paragraph in this, or
+    /// [`PLAIN`], where that is not this one again (issue #520).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 /// The styles the template offers, in the order it declares them.
@@ -48,17 +52,27 @@ pub(crate) struct Styled {
     /// The whole call, `#` included.
     pub call: Range<usize>,
     /// The function's name.
-    callee: Range<usize>,
+    pub callee: Range<usize>,
     /// What is inside the brackets.
     pub body: Range<usize>,
     /// The body holds a paragraph break.
     breaks: bool,
     /// Of a prompt that says what a heading is to be: that heading's level.
     pub level: Option<u8>,
+    /// Of one that says what a paragraph in a style is to be: that style.
+    pub like: Option<String>,
 }
 
-/// The `n` of `level: n`, where that is all there is in the brackets.
-fn only_level(inside: &[LinkedNode]) -> Option<u8> {
+impl Styled {
+    /// Nothing but its words are in the call.
+    fn is_bare(&self) -> bool {
+        self.level.is_none() && self.like.is_none()
+    }
+}
+
+/// The `n` of `level: n` or the name of `style: name`, where that is all
+/// there is in the brackets.
+fn only_kind(inside: &[LinkedNode]) -> Option<(Option<u8>, Option<String>)> {
     let [open, named, close] = inside else {
         return None;
     };
@@ -68,14 +82,19 @@ fn only_level(inside: &[LinkedNode]) -> Option<u8> {
     let named = named.cast::<ast::Named>()?;
     match named.expr() {
         ast::Expr::Int(n) if named.name().as_str() == "level" => {
-            u8::try_from(n.get()).ok().filter(|n| (1..=6).contains(n))
+            let level = u8::try_from(n.get()).ok().filter(|n| (1..=6).contains(n))?;
+            Some((Some(level), None))
+        }
+        ast::Expr::Ident(style) if named.name().as_str() == "style" => {
+            Some((None, Some(style.as_str().to_string())))
         }
         _ => None,
     }
 }
 
 /// Reads `node` as `name[body]`: an identifier and one content block, with
-/// no other arguments but the level of a heading, `name(level: 1)[body]`.
+/// no other arguments but the level of a heading, `name(level: 1)[body]`, or
+/// the style of a paragraph, `name(style: speech)[body]`.
 pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if node.kind() != SyntaxKind::FuncCall {
         return None;
@@ -90,9 +109,9 @@ pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if content.kind() != SyntaxKind::ContentBlock {
         return None;
     }
-    let level = match parts.as_slice() {
-        [] => None,
-        inside => Some(only_level(inside)?),
+    let (level, like) = match parts.as_slice() {
+        [] => (None, None),
+        inside => only_kind(inside)?,
     };
     let markup = content
         .children()
@@ -110,6 +129,7 @@ pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
         body: markup.range(),
         breaks: markup.children().any(|c| c.kind() == SyntaxKind::Parbreak),
         level,
+        like,
     })
 }
 
@@ -121,6 +141,7 @@ impl Document {
             name: name.clone(),
             label: label(name),
             look: (own.iter().find(|s| s.name == *name)).and_then(|s| s.look.clone()),
+            next: self.config.next_style(name).map(str::to_owned),
         };
         Styles {
             paragraph: self.config.paragraph_styles.iter().map(style).collect(),
@@ -154,6 +175,13 @@ impl Document {
         self.import_names(STYLES_FILE, &[name])
     }
 
+    /// [`Document::import_style`] for that of the paragraph `at` is in, which
+    /// Return may have gone on with.
+    pub fn import_style_at(&self, at: usize) -> Option<Patch> {
+        let (block, ..) = self.styled_at(at)?;
+        self.import_style(&self.paragraph_style(block)?)
+    }
+
     /// The call to a paragraph style or a prompt that makes up block
     /// `block`, if it is one.
     pub(crate) fn paragraph_call(&self, block: usize) -> Option<Styled> {
@@ -180,7 +208,7 @@ impl Document {
             && s.call.end == end
             && !s.breaks
             && (self.config.prompts.contains(&s.name)
-                || s.level.is_none()
+                || s.is_bare()
                     && (self.config.paragraph_styles.contains(&s.name)
                         || s.name == TITLE && self.title_is_typsts())))
         .then_some(s)
@@ -222,8 +250,9 @@ impl Document {
 
     /// Patch for Return in a paragraph with a style, with where the cursor
     /// goes, or `None` when `at` is not in one. The new paragraph has the
-    /// style too, as in a list of references, and Return in one with nothing
-    /// in it takes the style away, as it ends a list (issue #435).
+    /// style too, as in a list of references, unless its style says which one
+    /// comes next (issue #520). Return in one with nothing in it takes the
+    /// style away, as it ends a list (issue #435).
     pub fn split_styled(&self, at: usize) -> Option<Result<(Patch, usize), EditError>> {
         let (block, words, open) = self.styled_at(at)?;
         let s = self.source();
@@ -249,12 +278,40 @@ impl Document {
             };
             return Some(Ok((patch, at + 2)));
         }
+        // Nothing after it but the ends of bold and the like.
+        let last = s[at..words.end.max(at)].trim_matches(['*', '_', ']', ';', ' ']);
+        if last.is_empty()
+            && let Some(name) = self.paragraph_style(block)
+            && let Some(next) = self.config.next_style(&name)
+        {
+            return Some(self.go_on_with(block, next));
+        }
         Some(self.split_block(at).map(|patch| {
             let again = patch.text.rfind(open).unwrap_or_default() + open.len();
             let dressed = self.split_markup(at, None).2.len();
             let caret = patch.range.start + (again + dressed).min(patch.text.len());
             (patch, caret)
         }))
+    }
+
+    /// Patch for an empty paragraph under `block` in the style `next`, or in
+    /// none, and where its words go.
+    fn go_on_with(&self, block: usize, next: &str) -> Result<(Patch, usize), EditError> {
+        if next == PLAIN {
+            return self.start_after(block);
+        }
+        let b = &self.blocks[block].range;
+        let end = b.start + self.source()[b.clone()].trim_end().len();
+        let open = format!("\n\n#{next}[");
+        let caret = end + open.len();
+        let range = end..end;
+        Ok((
+            Patch {
+                range,
+                text: open + "]",
+            },
+            caret,
+        ))
     }
 
     /// [`Document::split_markup`] for what starts a new paragraph: a style
@@ -382,7 +439,7 @@ impl Document {
         let mut node = root.leaf_at(at, Side::After)?;
         loop {
             if let Some(s) = styled(&node, text)
-                && s.level.is_none()
+                && s.is_bare()
                 && self.config.character_styles.contains(&s.name)
             {
                 return Some((s.name, s.call));

@@ -36,6 +36,7 @@ export const STARTER_WORDS: Record<string, string> = {
   letter: 'formal correspondence',
   minutes: 'meeting agenda attendees apologies actions',
   newsletter: 'news bulletin magazine',
+  play: 'script drama theatre theater stage screenplay film scene act dialogue character speech',
   poster: 'notice conference a1',
   report: 'project business annual',
   thesis: 'dissertation phd masters',

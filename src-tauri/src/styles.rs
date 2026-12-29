@@ -5,7 +5,7 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use quoin_source::{Config, STYLES_FILE, StyleLook, own_styles, style_name, with_style};
+use quoin_source::{Config, STYLES_FILE, StyleLook, own_styles, style_name, with_next, with_style};
 use serde::Deserialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -22,6 +22,10 @@ pub struct Wanted {
     /// For a whole paragraph, not some words in one.
     paragraph: bool,
     look: StyleLook,
+    /// The style that Return goes on with after a paragraph in this, or
+    /// `none`, where that is not this one again.
+    #[serde(default)]
+    next: Option<String>,
 }
 
 /// Whether something in the document, its template or Typst itself is
@@ -92,6 +96,8 @@ fn save(open: &mut Open, style: &Wanted) -> Result<String, String> {
         }
     };
     let now = with_style(&was, &name, style.paragraph, &style.look);
+    let next = style.next.as_deref().filter(|_| style.paragraph);
+    let now = with_next(&now, &name, next);
     let path = root.join(STYLES_FILE);
     crate::words::there(&root).map_err(words)?;
     write_atomic(&path, now.as_bytes())
@@ -128,7 +134,37 @@ mod tests {
             label: label.into(),
             paragraph,
             look: serde_json::from_str(look).unwrap(),
+            next: None,
         }
+    }
+
+    #[test]
+    fn return_goes_on_with_the_next_style_and_brings_it_in() {
+        // #520.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("main.typ"), "Plain.\n").unwrap();
+        let mut open = Open::for_test(dir.path());
+        for (label, next) in [("Speech", None), ("Who", Some("speech"))] {
+            let style = Wanted {
+                next: next.map(Into::into),
+                ..wanted(None, label, true, r#"{"bold":true}"#)
+            };
+            save(&mut open, &style).unwrap();
+        }
+        let text = "#import \"/quoin-styles.typ\": who\n\n#who[ROSA]\n";
+        let doc = EditorDoc::with(text, open.config());
+        open.editors.insert("main.typ".into(), doc);
+        let at = text.find("]\n").unwrap();
+        let split = Edit::SplitBlock { at };
+        let view =
+            crate::document::make_edit(&mut open, "main.typ", &[], |doc| doc.edit(&split)).unwrap();
+        assert_eq!(
+            view.source,
+            "#import \"/quoin-styles.typ\": who, speech\n\n#who[ROSA]\n\n#speech[]\n"
+        );
+        assert_eq!(view.caret, Some(view.source.len() - 2));
+        let doc = open.editors.get_mut("main.typ").unwrap();
+        assert_eq!(doc.edit(&Edit::Undo).unwrap().source, text);
     }
 
     #[test]

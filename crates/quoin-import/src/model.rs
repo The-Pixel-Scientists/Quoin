@@ -253,6 +253,8 @@ pub struct Style {
     /// For runs, not whole paragraphs.
     pub character: bool,
     pub look: StyleLook,
+    /// The one that comes after it, where that is another or none.
+    pub next: Option<String>,
 }
 
 /// How much empty space there is.

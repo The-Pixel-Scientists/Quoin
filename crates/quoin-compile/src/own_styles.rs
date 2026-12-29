@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-use quoin_source::{OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label};
+use quoin_source::{OwnStyle, PLAIN, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label};
 use typst::syntax::{FileId, Source, VirtualRoot};
 use typst_html::{HtmlAttr, HtmlElement, HtmlNode};
 
@@ -266,6 +266,17 @@ pub(crate) fn in_word(sheet: &str, styles: &[OwnStyle], boxes: &BTreeSet<usize>)
         return sheet.to_string();
     };
     let small = sheet.to_lowercase();
+    // One that says none comes after itself, in Word too.
+    let next = |style: &OwnStyle| {
+        let id = match style.next.as_deref()? {
+            PLAIN => "Normal".to_string(),
+            next => {
+                let there = |s: &&OwnStyle| s.name == next && s.paragraph && s.look.is_some();
+                word_id(&styles.iter().find(there)?.name)
+            }
+        };
+        Some(format!("<w:next w:val=\"{id}\"/>"))
+    };
     let mut own = String::new();
     for (n, style) in styles.iter().enumerate() {
         let Some(look) = &style.look else { continue };
@@ -275,15 +286,13 @@ pub(crate) fn in_word(sheet: &str, styles: &[OwnStyle], boxes: &BTreeSet<usize>)
         }
         let id = word_id(&style.name);
         let (kind, base) = match style.paragraph {
-            true => (
-                "paragraph",
-                "<w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/>",
-            ),
+            true => ("paragraph", "<w:basedOn w:val=\"Normal\"/>"),
             false => ("character", ""),
         };
+        let after = next(style).filter(|_| style.paragraph).unwrap_or_default();
         let _ = write!(
             own,
-            "<w:style w:type=\"{kind}\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{label}\"/>{base}<w:qFormat/>"
+            "<w:style w:type=\"{kind}\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{label}\"/>{base}{after}<w:qFormat/>"
         );
         if style.paragraph {
             let _ = write!(own, "<w:pPr>{}</w:pPr>", paragraph(look));

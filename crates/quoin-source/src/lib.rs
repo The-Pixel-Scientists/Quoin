@@ -63,7 +63,8 @@ mod order;
 pub use order::Ordered;
 mod own_styles;
 pub use own_styles::{
-    OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name, with_style,
+    OwnStyle, PLAIN, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
+    with_next, with_style,
 };
 mod pictures;
 mod pieces;
@@ -215,6 +216,9 @@ pub struct Config {
     /// The template's prompts: functions that take one content block that
     /// says what to write there, such as `#prompt[...]` (#363).
     pub prompts: Vec<String>,
+    /// Which of the template's paragraph styles comes after which, or
+    /// [`PLAIN`], where that is not the same one again (#520).
+    pub next_styles: Vec<(String, String)>,
     /// Those of them the document made for itself, and how each looks.
     pub own_styles: Vec<OwnStyle>,
     /// The template's slots, in its order (#30).
@@ -236,6 +240,7 @@ impl Default for Config {
             paragraph_styles: Vec::new(),
             character_styles: Vec::new(),
             prompts: Vec::new(),
+            next_styles: Vec::new(),
             own_styles: Vec::new(),
             slots: Vec::new(),
             counting: Counting::default(),
@@ -267,7 +272,8 @@ impl Config {
     /// list of names. A file with neither table adds nothing.
     ///
     /// `paragraph-styles` and `character-styles` name the template's styles
-    /// (#17), and `prompts` those that say what to write (#363). Each is
+    /// (#17), `next-styles` which of them comes after which (#520), and
+    /// `prompts` those that say what to write (#363). Each is
     /// a function too, so it is also owned. `slots`
     /// lists the template's slots (#30), which a document fills by calling
     /// `slot`, so that is owned with them.
@@ -288,6 +294,18 @@ impl Config {
             }
             if !self.template_functions.iter().any(|f| f == "slot") {
                 self.template_functions.push("slot".into());
+            }
+        }
+        if let Some(list) = table.get("next-styles") {
+            let list = list.as_table().ok_or_else(|| {
+                DeclarationError("`next-styles` must say a style for each style".into())
+            })?;
+            for (name, next) in list {
+                let next = next
+                    .as_str()
+                    .ok_or_else(|| DeclarationError("`next-styles` must hold only names".into()))?;
+                self.next_styles.retain(|(s, _)| s != name);
+                self.next_styles.push((name.clone(), next.to_string()));
             }
         }
         for key in [

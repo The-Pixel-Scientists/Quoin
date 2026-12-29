@@ -79,6 +79,7 @@ impl Doc {
             name: name.clone(),
             character: false,
             look,
+            next: None,
         });
         name
     }
@@ -162,6 +163,7 @@ fn named(blocks: &[Block], styles: &mut Vec<Style>) {
                 name: name.clone(),
                 character: false,
                 look: callout_look(name),
+                next: None,
             });
         }
     }

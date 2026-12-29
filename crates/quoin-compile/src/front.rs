@@ -131,6 +131,7 @@ impl Looks {
                     name: format!("{TEMPLATE}{}", slot.name),
                     paragraph: true,
                     look: Some(new),
+                    next: None,
                 })
             }));
             out.panels

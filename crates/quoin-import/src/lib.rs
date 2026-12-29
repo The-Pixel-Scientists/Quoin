@@ -29,7 +29,7 @@ pub use docx::{Remark, Returned, Said, Template, returned};
 
 use std::path::Path;
 
-use quoin_source::{INDEX_FILE, INDEX_TYPST, STYLES_FILE, with_style};
+use quoin_source::{INDEX_FILE, INDEX_TYPST, STYLES_FILE, with_next, with_style};
 
 /// Blocks as Typst, without a document's settings, for putting into one.
 pub fn markup(blocks: &[model::Block]) -> String {
@@ -134,6 +134,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let mut styles = String::new();
     for s in &doc.styles {
         styles = with_style(&styles, &s.name, !s.character, &s.look);
+        styles = with_next(&styles, &s.name, s.next.as_deref());
     }
     if !styles.is_empty() {
         pictures

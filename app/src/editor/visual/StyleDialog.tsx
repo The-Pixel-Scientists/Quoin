@@ -22,6 +22,8 @@ export interface WantedStyle {
   label: string;
   paragraph: boolean;
   look: StyleLook;
+  /** The one Return goes on with after a paragraph in it, or `none`. Without one it is the same again. */
+  next?: string;
 }
 
 interface Props {
@@ -78,6 +80,7 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
   const [label, setLabel] = useState('');
   const [paragraph, setParagraph] = useState(chosen?.paragraph ?? !use.words);
   const [look, setLook] = useState<StyleLook>(chosen?.look ?? PLAIN_LOOK);
+  const [after, setAfter] = useState(chosen?.next ?? '');
   const [fonts, setFonts] = useState<FontFamily[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -97,6 +100,7 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
     setName(next);
     setRefused(null);
     setLook(style?.look ?? PLAIN_LOOK);
+    setAfter(style?.next ?? '');
     setParagraph(style?.paragraph ?? !use.words);
   };
   const put = (part: Partial<StyleLook>) => setLook((l) => ({ ...l, ...part }));
@@ -105,7 +109,7 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
   const go = async () => {
     if (!ready) return;
     setSaving(true);
-    const why = await save({ name: chosen?.name ?? null, label: label.trim(), paragraph, look });
+    const why = await save({ name: chosen?.name ?? null, label: label.trim(), paragraph, look, ...(paragraph && after ? { next: after } : {}) });
     setSaving(false);
     if (why) setRefused(why);
     else onClose();
@@ -231,6 +235,20 @@ export function StyleDialog({ styles, now, use, points, families, save, onClose 
                   .map((cm) => (
                     <option key={cm} value={cm}>
                       {cm} cm further in
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Return at its end starts
+              <select value={after} onChange={(e) => setAfter(e.target.value)} className={field}>
+                <option value="">Another like it</option>
+                <option value="none">A plain paragraph</option>
+                {styles.paragraph
+                  .filter((s) => s.name !== name)
+                  .map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.label}
                     </option>
                   ))}
               </select>

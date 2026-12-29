@@ -2,7 +2,7 @@
 
 use quoin_source::{
     Config, Document, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
-    with_style,
+    with_next, with_style,
 };
 
 fn everything() -> StyleLook {
@@ -151,4 +151,81 @@ fn a_style_is_offered_shown_and_brought_in_where_it_is_used() {
     assert_eq!(doc.import_style("note"), None);
     doc.use_own_styles("");
     assert!(doc.styles().paragraph.is_empty());
+}
+
+#[test]
+fn a_style_says_which_comes_after_it() {
+    // #520, in a comment that Typst passes over.
+    let look = StyleLook::default();
+    let file = with_style("", "who", true, &look);
+    let file = with_style(&file, "speech", true, &look);
+    let next = |file: &str, name: &str| {
+        let all = own_styles(file).into_iter();
+        all.filter(|s| s.name == name).find_map(|s| s.next)
+    };
+    assert_eq!(next(&file, "who"), None);
+    let said = with_next(&file, "who", Some("speech"));
+    assert!(said.contains("body) // next: speech\n"), "{said}");
+    assert_eq!(next(&said, "who").as_deref(), Some("speech"));
+    assert_eq!(with_next(&said, "who", Some("speech")), said);
+    // How it looks can change under it.
+    let bold = StyleLook { bold: true, ..look };
+    let changed = with_style(&said, "who", true, &bold);
+    assert_eq!(next(&changed, "who").as_deref(), Some("speech"));
+    let none = with_next(&said, "who", Some("none"));
+    assert_eq!(next(&none, "who").as_deref(), Some("none"));
+    assert_eq!(with_next(&none, "who", None), file);
+    // Itself is what it does anyway, and one that is not there says nothing.
+    assert_eq!(with_next(&file, "who", Some("who")), file);
+    assert_eq!(with_next(&file, "gone", Some("who")), file);
+    // What a person wrote on the line stays.
+    let own = "#let term(body) = emph(body) // why\n#let b(body) = body\n";
+    let said = with_next(own, "term", Some("b"));
+    let line = "#let term(body) = emph(body) // next: b // why\n";
+    assert!(said.starts_with(line), "{said}");
+    assert_eq!(next(&said, "term").as_deref(), Some("b"));
+    assert_eq!(with_next(&said, "term", None), own);
+}
+
+#[test]
+fn return_goes_on_with_the_style_that_comes_after() {
+    let block =
+        |name: &str, next: &str| format!("#let {name}(body) = block(body) // next: {next}\n");
+    let file = [
+        block("who", "speech"),
+        block("speech", "who"),
+        block("aside", "none"),
+        block("lost", "gone"),
+    ];
+    let open = |source: &str| {
+        let mut config = Config::default();
+        config.add_own_styles(&file.concat());
+        Document::open(source, config)
+    };
+    let styles = open("").styles().paragraph;
+    let next: Vec<_> = styles.iter().map(|s| s.next.as_deref()).collect();
+    assert_eq!(next, [Some("speech"), Some("who"), Some("none"), None]);
+    for (before, after) in [
+        (
+            "#who[ROSA|]\n\nEnd.\n",
+            "#who[ROSA]\n\n#speech[|]\n\nEnd.\n",
+        ),
+        ("#speech[Hello.|]", "#speech[Hello.]\n\n#who[|]"),
+        ("#who[*ROSA|*]\n", "#who[*ROSA*]\n\n#speech[|]\n"),
+        ("#aside[Fog.|]\n\nEnd.\n", "#aside[Fog.]\n\n|\n\nEnd.\n"),
+        ("#lost[Fog.|]\n", "#lost[Fog.]\n\n#lost[|]\n"),
+        // Within one it parts the words, and an empty one goes.
+        ("#who[RO|SA]\n", "#who[RO]\n\n#who[|SA]\n"),
+        ("#who[ROSA]\n\n#speech[|]\n", "#who[ROSA]\n\n|\n"),
+    ] {
+        let at = before.find('|').unwrap();
+        let (patch, caret) = open(&before.replace('|', ""))
+            .split_styled(at)
+            .unwrap()
+            .unwrap();
+        let mut made = before.replace('|', "");
+        made.replace_range(patch.range, &patch.text);
+        made.insert(caret, '|');
+        assert_eq!(made, after, "{before}");
+    }
 }

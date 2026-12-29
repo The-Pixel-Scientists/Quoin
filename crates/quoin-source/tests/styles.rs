@@ -1,6 +1,6 @@
 //! Paragraph and character styles (#17).
 
-use quoin_source::{BlockKind, Config, Document, EditError, Patch, Style};
+use quoin_source::{BlockKind, Config, Document, Dressing, EditError, Patch, Style};
 
 fn config() -> Config {
     let mut cfg = Config::default();
@@ -199,6 +199,29 @@ fn return_goes_on_in_the_same_style() {
 }
 
 #[test]
+fn a_template_says_which_style_comes_after() {
+    // #520.
+    let mut cfg = Config::default();
+    let toml = "[tool.quoin]\nparagraph-styles = [\"who\", \"speech\"]\n\
+        next-styles = { who = \"speech\", speech = \"gone\" }\n";
+    cfg.add_declarations(toml).unwrap();
+    let doc = Document::open("#who[ROSA]\n", cfg.clone());
+    let next: Vec<_> = (doc.styles().paragraph.into_iter())
+        .map(|s| s.next)
+        .collect();
+    assert_eq!(next, [Some("speech".to_string()), None]);
+    let made = doc.split_styled(9).unwrap().unwrap();
+    assert_eq!(
+        with_caret("#who[ROSA]\n", made),
+        "#who[ROSA]\n\n#speech[|]\n"
+    );
+    for wrong in ["[\"who\"]", "{ who = 3 }"] {
+        let toml = format!("[tool.quoin]\nnext-styles = {wrong}\n");
+        assert!(cfg.add_declarations(&toml).is_err(), "{wrong}");
+    }
+}
+
+#[test]
 fn paragraphs_with_a_style_join_and_part_like_any_other() {
     // #435. Each joins the one before, and takes its style.
     for (before, then) in [
@@ -272,4 +295,30 @@ fn what_is_pasted_in_a_paragraph_with_a_style_keeps_it() {
         after(&mut doc, |d| d.paste_text(at - 2, "- a\n- b")),
         "#note[On]\n\n- a\n- b\n\n#note[e.]\n\nLast.\n"
     );
+}
+#[test]
+fn several_paragraphs_with_styles_take_a_mark_at_once() {
+    for (before, then) in [
+        ("#note[<One.]\n\nTwo.>\n", "#note[*One.*]\n\n*Two.*\n"),
+        (
+            "On<e.\n\n#note[T>wo.]\n",
+            "On#strong[e.]\n\n#note[#strong[T]wo.]\n",
+        ),
+        (
+            "#note[<One.]\n\n#key-point[Two.>]\n",
+            "#note[*One.*]\n\n#key-point[*Two.*]\n",
+        ),
+        ("#note[<*One.*]\n\n*Two.*>\n", "#note[One.]\n\nTwo.\n"),
+        ("#note[O<n>e.]\n", "#note[O#strong[n]e.]\n"),
+    ] {
+        let (from, to) = (before.find('<').unwrap(), before.find('>').unwrap() - 1);
+        let source = before.replace(['<', '>'], "");
+        let (patch, now) = open(&source)
+            .make_marked(from..to, Dressing::Strong)
+            .unwrap();
+        let mut made = source;
+        made.replace_range(patch.range, &patch.text);
+        assert_eq!(made, then, "{before}");
+        assert!(made.get(now).is_some());
+    }
 }

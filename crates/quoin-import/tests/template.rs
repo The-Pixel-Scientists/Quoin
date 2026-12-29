@@ -505,14 +505,14 @@ fn a_high_header_never_covers_the_writing() {
 
 #[test]
 fn names_from_the_file_do_no_harm() {
-    let style = |id: &str| {
+    let style = |id: &str, next: &str| {
         format!(
-            r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="Normal"/><w:rPr><w:b/></w:rPr></w:style>"#
+            r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="Normal"/><w:next w:val="{next}"/><w:rPr><w:b/></w:rPr></w:style>"#
         )
     };
     let made = Word {
         header: words("On every page"),
-        styles: style("House") + &style("Slot"),
+        styles: style("House", "Slot") + &style("Slot", "Normal"),
         // Typst takes these two as the ends of lines.
         name: "House\u{2028}#panic(1)\u{2029}#panic(2)",
         ..Word::default()
@@ -522,6 +522,16 @@ fn names_from_the_file_do_no_harm() {
     assert!(
         text(&made, "main.typ")
             .contains("#import \"/quoin-styles.typ\": key-message, style-house, style-slot\n")
+    );
+    // What comes after each comes with it (#520).
+    let styles = text(&made, "quoin-styles.typ");
+    let next: Vec<&str> = (styles.lines())
+        .map(|l| l.split_once("// next: ").map_or("", |l| l.1))
+        .collect();
+    assert_eq!(
+        next[next.len() - 3..],
+        ["", "style-slot", "none"],
+        "{styles}"
     );
     let lib = text(&made, "template/lib.typ");
     assert!(

@@ -16,6 +16,10 @@ const STYLES: &str = "#let hanging-indent(body) = block(width: 100%, { set par(h
 
 const NOTE: &str = "#let note(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#eaf2fb\"), stroke: (left: 2pt + rgb(\"#0b62c4\")), body)\n";
 
+const PLAY: &str = "#let who(body) = block(width: 100%, align(center, text(weight: \"bold\", body))) // next: speech\n\
+    #let speech(body) = pad(left: 1cm, block(width: 100%, body)) // next: who\n\
+    #let aside(body) = block(width: 100%, text(style: \"italic\", body)) // next: none\n";
+
 fn there_and_back(text: &str) -> Imported {
     by_way_of(&ExportFormat::Docx, text)
 }
@@ -24,7 +28,7 @@ fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
-    folder.write("quoin-styles.typ", [STYLES, NOTE].concat().as_bytes());
+    folder.write("quoin-styles.typ", [STYLES, NOTE, PLAY].concat().as_bytes());
     let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>";
     folder.write("a.svg", picture.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
@@ -770,4 +774,18 @@ fn rows_of_pictures_and_a_last_one_come_back() {
     // LaTeX does not say how many others there would be room for.
     assert!(shown[2].starts_with("#image("), "{latex}");
     assert!(shown[2].contains("width: 65"), "{latex}");
+}
+
+#[test]
+fn what_comes_after_a_style_comes_back_from_word() {
+    // #520.
+    let play = "#aside[Fog.]\n\n#who[ROSA]\n\n#speech[It was here.]\n\n#note[Lights.]";
+    let text = format!("#import \"/quoin-styles.typ\": aside, note, speech, who\n\n{play}\n");
+    let back = there_and_back(&text);
+    assert!(back.main.trim_end().ends_with(play), "{}", back.main);
+    let own = back.files.iter().find(|(p, _)| p == "quoin-styles.typ");
+    let own = String::from_utf8(own.unwrap().1.clone()).unwrap();
+    for line in PLAY.lines().chain(NOTE.lines()) {
+        assert!(own.contains(&format!("{line}\n")), "{line}\n{own}");
+    }
 }
