@@ -3,8 +3,8 @@
 
 use super::source::{Input, split};
 use super::{Align, Block, Cell, Mark, Reader, Table, centimetres, parts};
-use crate::model::{shares, without_mark};
-use quoin_source::Room;
+use crate::model::{Space, shares, without_mark};
+use quoin_source::{Lines, Room};
 
 /// Tables wider than this are a mistake in the file.
 const MAX_COLUMNS: usize = 200;
@@ -62,8 +62,14 @@ impl Reader<'_> {
         let mut heads = 0;
         let mut lines = 0;
         let mut heights = Vec::new();
+        // The columns that have a line of their own, and whether the table
+        // has only such lines.
+        let mut under = Vec::new();
+        let mut only = true;
         for text in split(&inside, true) {
-            let (text, rules) = without_rules(&text);
+            let (text, rules, some) = without_rules(&text);
+            only &= rules.iter().all(|r| matches!(*r, "cline" | "cmidrule"));
+            under.extend(some);
             for rule in rules {
                 match rule {
                     // A long table may give its first heading and those
@@ -112,6 +118,10 @@ impl Reader<'_> {
             }
         }
         table.room = Room::of(&heights);
+        // Lines to write on, each after what goes there.
+        if only && !under.is_empty() && under.iter().all(|n| n.is_some_and(|n| n % 2 == 0)) {
+            table.lines = Lines::Signing;
+        }
         table.header = rows;
         table.rows = body;
         if align
@@ -160,6 +170,11 @@ impl Reader<'_> {
             }
             inside = input.group();
         }
+        if let Some(high) = room(&inside) {
+            *self.scope() = around;
+            cell.blocks.push(Block::Space(Space::High(high)));
+            return cell;
+        }
         let blocks = self.blocks(&inside);
         *self.scope() = around;
         cell.blocks = blocks
@@ -180,6 +195,16 @@ impl Reader<'_> {
             .collect();
         cell
     }
+}
+
+/// How high the empty space is that `text` is, in centimetres, held open by a
+/// rule with no width that goes down from the line.
+fn room(text: &str) -> Option<f64> {
+    let (down, high) = (text.trim().strip_prefix("\\rule[-")?)
+        .strip_suffix("pt}")?
+        .split_once("pt]{0pt}{")?;
+    let high: f64 = high.parse().ok().filter(|_| down == high)?;
+    Some((high / 72.0 * 2.54 * 10.0).round() / 10.0)
 }
 
 /// How high a row is made by a rule with no width, in points.
@@ -251,8 +276,11 @@ fn spanning(text: &str) -> Option<(&'static str, Input)> {
 }
 
 /// A row without the lines and spaces at its start, and what they were.
-fn without_rules(text: &str) -> (String, Vec<&'static str>) {
+/// Then, for each line under only some of the columns, which one that is
+/// where it is one.
+fn without_rules(text: &str) -> (String, Vec<&'static str>, Vec<Option<usize>>) {
     let mut found = Vec::new();
+    let mut under = Vec::new();
     let mut rest = text.trim();
     'rules: loop {
         for (name, takes) in RULES {
@@ -269,13 +297,17 @@ fn without_rules(text: &str) -> (String, Vec<&'static str>) {
                 input.up_to(")");
             }
             for _ in 0..*takes {
-                input.group();
+                let said = input.group();
+                if matches!(*name, "cline" | "cmidrule") {
+                    let one = said.split_once('-').filter(|(a, b)| a.trim() == b.trim());
+                    under.push(one.and_then(|(a, _)| a.trim().parse().ok()));
+                }
             }
             input.option();
             rest = after[after.len() - input.left()..].trim_start();
             continue 'rules;
         }
-        return (rest.to_string(), found);
+        return (rest.to_string(), found, under);
     }
 }
 

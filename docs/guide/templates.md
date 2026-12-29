@@ -9,6 +9,9 @@ Quoin comes with fourteen starters:
 - **Letter**: both addresses, a date, a subject and a sign-off.
 - **Invoice**: a table of items with a total, and how to pay. It does for a quote
   or a receipt too.
+- **Agreement**: who agrees, clauses that count under their headings, such as 2.1 and
+  2.1(a), schedules, and places to sign that stay together. **Cross-reference** points at
+  a clause and follows its number.
 - **Certificate**: a page on its side with a line round it, a name in large letters
   and places to sign and date. With [a list of names](data.md#a-letter-or-certificate-for-each-person)
   it makes one for each person.

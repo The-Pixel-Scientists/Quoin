@@ -21,6 +21,8 @@ pub enum Lines {
     Across,
     /// One, under the first row.
     Top,
+    /// Those of [`crate::signing_markup`]: one under each place to write in.
+    Signing,
     None,
 }
 
@@ -75,7 +77,13 @@ impl Room {
 }
 
 impl Lines {
-    const WRITTEN: [Self; 4] = [Self::All, Self::Across, Self::Top, Self::None];
+    const WRITTEN: [Self; 5] = [
+        Self::All,
+        Self::Across,
+        Self::Top,
+        Self::Signing,
+        Self::None,
+    ];
 
     /// The value of `stroke:`.
     pub fn typst(self) -> Option<&'static str> {
@@ -84,6 +92,7 @@ impl Lines {
             Self::All => Some("0.5pt"),
             Self::Across => Some("(x: none, y: 0.5pt)"),
             Self::Top => Some("(_, y) => if y == 0 { (bottom: 0.5pt) }"),
+            Self::Signing => Some("(x, _) => if calc.odd(x) { (bottom: 0.5pt) }"),
             Self::None => Some("none"),
         }
     }
@@ -115,9 +124,6 @@ impl Shades {
     }
 }
 
-/// The lines of [`crate::signing_markup`]: one under each place to write in.
-pub(crate) const SIGNING: &str = "(x, _) => if calc.odd(x) { (bottom: 0.5pt) }";
-
 /// Where a setting is, whole, and its value.
 type Setting = (Range<usize>, Range<usize>);
 
@@ -129,7 +135,6 @@ pub(crate) fn is_known(value: &str) -> bool {
     lines
         .chain(shades)
         .chain(Room::WRITTEN.iter().filter_map(|r| r.typst()))
-        .chain([SIGNING])
         .any(|known| known == value)
         || is_of_cell(value)
 }

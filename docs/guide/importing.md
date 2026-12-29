@@ -23,16 +23,17 @@ These come across:
 
 - the title, headings, lists, tables, captions, cross-references and links. Lines that
   start with one of Word's check boxes, and lists with boxes for bullets, become a
-  list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are, and
-  the lines that a form has to write on are still that long. So are the empty boxes that
-  Quoin put in a file it exported. Words that a tab puts at
+  list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are. Words that a tab puts at
   the right of a line, such as dates in a CV, are still there, with the dots up to them
   if they have any, and so are tabs between words. Four or more empty paragraphs in a
   row become as much empty space. Captions can have names of their own, such as "Map 1"
+- the room that a form has for its answers: lines to write on, also those typed as dots
+  or underscores, empty boxes, and empty cells with their height. "Click or tap here to
+  enter text." is a line to write on, and a list to choose from is a row of boxes to tick
 - which lines a table has, rows high enough to write in, and the colours behind its
   cells. A table in one of Word's own designs gets the look of tables in your document
   instead
-- boxes with a colour behind them or a line down the side, as [styles of your
+- boxes with a colour behind them, lines round them or a line down the side, as [styles of your
   own](styles.md), with their headings, lists and tables in them
 - what Quoin's own Word files keep together on one page
 - part of a document in two or three columns, where the rest is in one
@@ -44,7 +45,8 @@ These come across:
 - words in another language than the rest, where the file says which
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - the clauses of an agreement, which count under their headings, and references to them
-  by number
+  by number. Schedules keep their own, such as "Schedule 1", as words in their headings.
+  The places to sign are there too
 - a line under each main heading, where all of them have one
 - heading numbers, also when they were typed by hand, and words such as
   "Section 2.1" or "Figure 3" that point to one. They keep up from then on

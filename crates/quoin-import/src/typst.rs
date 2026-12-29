@@ -47,6 +47,8 @@ pub fn write(doc: &Doc) -> String {
         .map(plain)
         .filter(|t| !t.trim().is_empty())
         .or_else(|| doc.detail.clone())
+        // The first of several numbered headings is no name for them all.
+        .or_else(|| doc.name.clone().filter(|_| doc.numbered))
         .or_else(|| first_heading(&doc.blocks, false).map(plain))
         .filter(|t| !t.trim().is_empty())
         .or_else(|| doc.name.clone())
@@ -827,6 +829,10 @@ fn table(t: &Table) -> String {
             .map(|w| format!("{}fr", number(*w)))
             .collect();
         let _ = writeln!(out, "  columns: ({}{comma}),", widths.join(", "));
+    } else if t.lines == quoin_source::Lines::Signing {
+        // Nothing is on the lines yet that would make them long.
+        let widths: Vec<_> = ["auto", "1fr"].into_iter().cycle().take(columns).collect();
+        let _ = writeln!(out, "  columns: ({}{comma}),", widths.join(", "));
     } else {
         let _ = writeln!(out, "  columns: {columns},");
     }
@@ -835,6 +841,8 @@ fn table(t: &Table) -> String {
             .map(|i| side(t.align.get(i).copied().unwrap_or_default()))
             .collect();
         let _ = writeln!(out, "  align: ({}{comma}),", names.join(", "));
+    } else if t.lines == quoin_source::Lines::Signing {
+        out.push_str("  align: left + bottom,\n");
     }
     for (name, value) in [
         ("inset", t.room.typst()),

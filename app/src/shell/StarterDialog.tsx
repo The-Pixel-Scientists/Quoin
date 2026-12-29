@@ -27,6 +27,7 @@ export function useStarters(backend: Backend) {
 
 /** What people may call the shipped ones, for Find anything. */
 export const STARTER_WORDS: Record<string, string> = {
+  agreement: 'contract terms clauses legal hire lease licence memorandum understanding',
   article: 'paper journal academic',
   briefing: 'brief policy memo',
   certificate: 'award diploma attendance prize',

@@ -78,6 +78,7 @@ impl Document {
             return (String::new(), "");
         };
         match (call.level, call.like) {
+            _ if call.item => ("+ ".into(), ""),
             (Some(level), _) => ("=".repeat(level.into()) + " ", ""),
             (_, Some(style)) if self.config.paragraph_styles.contains(&style) => {
                 (format!("#{style}["), "]")

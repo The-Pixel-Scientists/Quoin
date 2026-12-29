@@ -639,6 +639,80 @@ pub fn settle_gaps(runs: &mut [Inline]) {
     }
 }
 
+/// Has the dots or underscores at the end of each line in `runs`, typed there
+/// for something to be written on, be a line to write on.
+pub fn settle_rules(runs: &mut Vec<Inline>) {
+    let mut at = 0;
+    let mut line = 0;
+    while at < runs.len() {
+        if runs[at] == Inline::LineBreak {
+            line = at + 1;
+        }
+        let ends = (runs[at + 1..].iter())
+            .find(|r| !matches!(r, Inline::Text(t) if t.trim().is_empty()))
+            .is_none_or(|r| *r == Inline::LineBreak);
+        if let Inline::Text(text) = &mut runs[at]
+            && ends
+            && let Some(words) = before_rule(text)
+        {
+            text.truncate(words);
+            let empty = text.is_empty();
+            runs.insert(at + 1, Inline::Call(BLANK.into()));
+            if empty {
+                runs.remove(at);
+            }
+            // Those before it on the line are no different.
+            let rule = if empty { at } else { at + 1 };
+            let before = runs.splice(line..rule, []).collect::<Vec<_>>();
+            let before: Vec<Inline> = before.into_iter().flat_map(among).collect();
+            at = line + before.len();
+            runs.splice(line..line, before);
+        }
+        at += 1;
+    }
+}
+
+/// A run with each row of underscores in it a line to write on.
+fn among(run: Inline) -> Vec<Inline> {
+    let Inline::Text(text) = &run else {
+        return vec![run];
+    };
+    let mut out = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find("______") {
+        let (words, rule) = rest.split_at(start);
+        if !words.is_empty() {
+            out.push(Inline::Text(words.into()));
+        }
+        out.push(Inline::Call(BLANK.into()));
+        rest = rule.trim_start_matches('_');
+    }
+    if !rest.is_empty() {
+        out.push(Inline::Text(rest.into()));
+    }
+    out
+}
+
+/// How much of `text` comes before the dots or underscores that it ends in,
+/// where there are enough for more than the end of a sentence.
+fn before_rule(text: &str) -> Option<usize> {
+    let all = text.trim_end();
+    ["_", ".…"].iter().find_map(|signs| {
+        let words = all.trim_end_matches(|c| signs.contains(c) || c == ' ');
+        let rule = &all[words.len()..];
+        let long: usize = (rule.chars())
+            .map(|c| match c {
+                ' ' => 0,
+                '…' => 3,
+                _ => 1,
+            })
+            .sum();
+        // One space before the line stays.
+        let kept = words.len() + usize::from(rule.starts_with(' ') && !words.is_empty());
+        (long >= 6).then_some(kept)
+    })
+}
+
 /// Has the tabs in `runs` be spaces where nothing comes after them, and the
 /// only one before its first words, which sets in the first line.
 pub fn settle_tabs(runs: &mut [Inline]) {
@@ -688,6 +762,24 @@ pub const BOXES: [char; 3] = ['☐', '☑', '☒'];
 /// What an item to tick off starts with.
 pub fn tick_box(done: bool) -> Inline {
     Inline::Text(format!("{} ", BOXES[usize::from(done)]))
+}
+
+/// Has the ticked boxes among words be crossed ones, as Word has them. Typst
+/// takes the others from a font of coloured pictures, which a list of things
+/// to do has a rule against.
+pub fn cross_boxes(runs: &mut [Inline]) {
+    for run in runs {
+        match run {
+            Inline::Text(words) if words.contains(BOXES[1]) => {
+                *words = words.replace(BOXES[1], &BOXES[2].to_string());
+            }
+            Inline::Marked(_, body)
+            | Inline::Coloured(_, body)
+            | Inline::Link { body, .. }
+            | Inline::Styled { body, .. } => cross_boxes(body),
+            _ => {}
+        }
+    }
 }
 
 /// Has the item that is `blocks` start with a box to tick.

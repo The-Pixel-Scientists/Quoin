@@ -63,11 +63,12 @@
 /// Says what to write in a paragraph of a new document, such as
 /// `#prompt[Say why you are writing.]`, or in a heading, `#prompt(level: 1)[First
 /// story]`, or in a paragraph in one of the template's styles,
-/// `#prompt(style: note)[What to watch for.]`. Quoin puts what is typed there in its place. Like the names of
+/// `#prompt(style: note)[What to watch for.]`, or in a numbered item,
+/// `#prompt(item: true)[What has to be done.]`. Quoin puts what is typed there in its place. Like the names of
 /// empty slots it is only in the preview, and left out of every export.
-#let prompt(level: none, style: none, body) = if previewing {
+#let prompt(level: none, style: none, item: false, body) = if previewing {
   let words = text(fill: rgb("#6b6b6b"), body)
-  if style != none { style(words) } else if level == none { words } else { heading(level: level, outlined: false, words) }
+  if style != none { style(words) } else if item { enum.item(words) } else if level == none { words } else { heading(level: level, outlined: false, words) }
 }
 
 /// Takes a document apart into the slots `manifest` (the template's

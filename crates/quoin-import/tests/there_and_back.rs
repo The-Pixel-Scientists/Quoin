@@ -77,7 +77,10 @@ fn references_typed_by_hand_keep_their_hanging_indent() {
 fn tables_have_the_same_lines_and_colours() {
     let text = "#table(\n  columns: (1fr, 1fr),\n  stroke: (x: none, y: 0.5pt),\n  fill: (_, y) => if y > 0 and calc.even(y) { luma(242) },\n  table.header[Boat][Trips],\n  [Ada], [4],\n  [Bea], [7],\n)";
     assert_eq!(words(&there_and_back(text)), text);
-    let sign = "#table(\n  columns: (1fr, 1fr),\n  stroke: none,\n  [Signed], table.cell(stroke: (bottom: 0.5pt))[],\n  [Paid], table.cell(stroke: (bottom: 0.5pt), fill: rgb(\"#fff2b8\"))[],\n)";
+    let sum = "#table(\n  columns: (1fr, 1fr),\n  stroke: none,\n  [Boat], [4],\n  table.cell(stroke: (bottom: 0.5pt))[Oars], table.cell(stroke: (bottom: 0.5pt), fill: rgb(\"#fff2b8\"))[2],\n  [Both], [6],\n)";
+    assert_eq!(words(&there_and_back(sum)), sum);
+    // Lines to write on have one setting for them all.
+    let sign = "#table(\n  columns: (1fr, 1fr),\n  align: left + bottom,\n  stroke: (x, _) => if calc.odd(x) { (bottom: 0.5pt) },\n  [Signed], [],\n  [Paid], table.cell(fill: rgb(\"#fff2b8\"))[],\n)";
     assert_eq!(words(&there_and_back(sign)), sign);
 }
 
@@ -683,6 +686,49 @@ fn room_to_write_in_the_rows_comes_back() {
             );
             assert!(!made.contains("align: horizon"), "{format:?} {made}");
         }
+    }
+}
+
+#[test]
+fn room_for_an_answer_comes_back() {
+    let text = "#table(\n  columns: (1fr, 1fr),\n  [Address], [#v(3cm)],\n  [Name], [],\n)\n\n☒ Yes ☐ No\n\nOr ☑ yes";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, text).main;
+        for part in [
+            "[Address], [#v(3cm)],",
+            "[Name], [],",
+            "☒ Yes ☐ No",
+            "Or ☒ yes",
+        ] {
+            assert!(made.contains(part), "{format:?} {made}");
+        }
+    }
+}
+
+#[test]
+fn places_to_sign_come_back() {
+    let all = |all: &[&str]| all.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let words = all(&["Signature", "Name", "Date"]);
+    for people in [all(&[]), all(&["For the Owner", "The Hirer", "Witness"])] {
+        let table = quoin_source::signing_markup(&people, &words).unwrap();
+        let text = format!("= Agreement\n\n{table}\n");
+        for format in [ExportFormat::Docx, ExportFormat::Latex] {
+            let made = by_way_of(&format, &text).main;
+            for part in [
+                "stroke: (x, _) => if calc.odd(x) { (bottom: 0.5pt) },",
+                "align: left + bottom,",
+                "[Signature], []",
+            ] {
+                assert!(made.contains(part), "{format:?} {made}");
+            }
+            assert!(!made.contains("columns: 2,"), "{format:?} {made}");
+        }
+    }
+    // A table with a line somewhere else is no place to sign.
+    let text = "#table(\n  columns: 2,\n  stroke: none,\n  [Tea], [2],\n  table.cell(stroke: (bottom: 0.5pt))[Cake], table.cell(stroke: (bottom: 0.5pt))[3],\n)\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let made = by_way_of(&format, text).main;
+        assert!(!made.contains("calc.odd"), "{format:?} {made}");
     }
 }
 

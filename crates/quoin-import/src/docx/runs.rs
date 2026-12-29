@@ -10,7 +10,7 @@ use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
 use super::tabs::Tab;
-use super::{MAX_DEPTH, Word, remarks, sizes};
+use super::{MAX_DEPTH, Word, forms, remarks, sizes};
 use crate::model::{BOXES, Block, Inline, Mark, Picture, Width, index_mark, plain, push_blank};
 use crate::notes::Kind;
 use crate::omml;
@@ -358,7 +358,11 @@ impl Word<'_> {
         let text = |t: &str| Inline::Text(t.to_string());
         match n.tag_name().name() {
             "t" => {
-                let words = std::mem::take(&mut line.signs) + n.text().unwrap_or_default();
+                let mut words = std::mem::take(&mut line.signs);
+                match forms::instead(n, self.depth > 3) {
+                    Some(blank) => words += &blank,
+                    None => words += &forms::in_symbols(n),
+                }
                 runs.push(Inline::Text(words));
             }
             "tab" | "ptab" => {
@@ -415,6 +419,8 @@ impl Word<'_> {
             "fldChar" => {
                 if let Some(done) = ticked_field(n) {
                     runs.push(text(&BOXES[usize::from(done)].to_string()));
+                } else if let Some(blank) = forms::blank_field(n, self.depth > 3) {
+                    runs.push(text(&blank));
                 }
                 flush(line, runs, look, own);
                 match attr(n, "fldCharType") {
@@ -570,7 +576,8 @@ impl Word<'_> {
             }
             Some(
                 "TOC" | "HYPERLINK" | "REF" | "PAGEREF" | "SEQ" | "STYLEREF" | "PAGE" | "NUMPAGES"
-                | "INDEX" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
+                | "INDEX" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN"
+                | "=",
             )
             | None => {}
             // Made again, or only what EndNote keeps for the one around it.

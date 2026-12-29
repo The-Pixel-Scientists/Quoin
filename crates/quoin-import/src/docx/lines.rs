@@ -178,6 +178,10 @@ fn drawn(node: Node, styles: &TableStyles, cells: &[Placed]) -> Option<Vec<[bool
     let mut whole = said(child(settings, "tblBorders"));
     let mut next = child(settings, "tblStyle").and_then(|s| attr(s, "val"));
     for _ in 0..20 {
+        // What the table says of itself goes over any design.
+        if whole.iter().all(Option::is_some) {
+            break;
+        }
         let Some(id) = next else { break };
         let style = styles.get(id)?;
         if style.designed {
@@ -235,6 +239,13 @@ fn lines(edges: &[[bool; 4]], cells: &[Placed]) -> Lines {
         |(e, c): (&[bool; 4], &Placed)| e[0] == (c.row == 1) && e[2] == (c.row + c.rows == 1);
     if upright() && edges.len() > 1 && edges.iter().zip(cells).all(under_first) {
         return Lines::Top;
+    }
+    // Each line to write on is also at the top of the cell under it.
+    let to_write_on = |(e, c): (&[bool; 4], &Placed)| {
+        !e[1] && !e[3] && e[2] == (c.column % 2 == 1) && !(e[0] && c.row == 0)
+    };
+    if !all(2, false) && edges.iter().zip(cells).all(to_write_on) {
+        return Lines::Signing;
     }
     let on = edges.iter().flatten().filter(|on| **on).count();
     // One with most of its lines is better with those of the document.

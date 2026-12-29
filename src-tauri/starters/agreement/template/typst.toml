@@ -1,0 +1,45 @@
+[package]
+name = "quoin-agreement"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "An agreement or contract, with numbered clauses, schedules and places to sign."
+
+[tool.quoin]
+title = "Agreement"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what it is, such as Agreement to hire a boat"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "parties"
+label = "Parties"
+hint = "who agrees"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Clauses"
+hint = "what is agreed, under numbered headings"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "schedules"
+label = "Schedules"
+hint = "lists and details that the clauses point at, each under a heading"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "signatures"
+label = "Signatures"
+hint = "a place for each party to sign"
+kind = "text"

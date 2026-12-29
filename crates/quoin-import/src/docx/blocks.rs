@@ -14,8 +14,9 @@ use super::{MAX_DEPTH, Target, Word, equations, sizes, words_in};
 use crate::boxes::{NAME, look};
 use crate::letters;
 use crate::model::{
-    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, Style, boxed_item, named,
-    own_name, plain, settle_gaps, settle_tabs, take_box, without_mark,
+    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, Style, boxed_item,
+    cross_boxes, named, own_name, plain, settle_gaps, settle_rules, settle_tabs, take_box,
+    without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -117,6 +118,12 @@ impl Word<'_> {
                     let style = self.box_style(look);
                     self.waiting = bookmarks;
                     out.push(Piece::Block(Block::Boxed(style, inside)));
+                    return;
+                }
+                if let Some(high) = answer_box(&table).filter(|_| is_lined(n)) {
+                    self.waiting = bookmarks;
+                    let empty = Inline::Call(quoin_source::empty_box(high));
+                    out.push(Piece::Block(Block::Paragraph(vec![empty])));
                     return;
                 }
                 let table = match unboxed(table, n) {
@@ -312,6 +319,7 @@ impl Word<'_> {
         self.keeps_tabs = outside;
         line.signs_alone();
         line.close_to(0);
+        settle_rules(&mut line.done);
         settle_gaps(&mut line.done);
         settle_tabs(&mut line.done);
         for f in &mut self.fields {
@@ -493,6 +501,21 @@ impl Word<'_> {
             return;
         }
         if empty {
+            // "Schedule 1" may be all that a heading says.
+            if let Role::Heading(level) = role
+                && let Some((id, at)) = self.list_of(style, settings)
+                && self.is_schedule(&id, at, level)
+                && let Some(number) = self.count_schedule(&id, at)
+            {
+                let label =
+                    (!bookmarks.is_empty()).then(|| self.label(&number, Target::Place, &bookmarks));
+                out.push(Piece::Block(Block::Heading {
+                    level,
+                    body: vec![Inline::Text(number)],
+                    label,
+                    unnumbered: true,
+                }));
+            }
             return;
         }
 
@@ -521,7 +544,7 @@ impl Word<'_> {
         match role {
             Role::Title | Role::Heading(_) => {
                 // Headings are bold already.
-                let body = without_mark(runs, Mark::Strong);
+                let mut body = without_mark(runs, Mark::Strong);
                 // Zero is the title, until all the headings are known.
                 let level = if let Role::Heading(l) = role { l } else { 0 };
                 if plain(&body).chars().any(char::is_alphanumeric) {
@@ -548,6 +571,24 @@ impl Word<'_> {
                     let levels = self.numbering.lists.get(id)?;
                     Some(levels.get(*at)?.as_ref()?.1.kind)
                 });
+                if let Some((id, at)) = list.as_ref().filter(|_| form.is_some())
+                    && self.is_schedule(id, *at, level)
+                    && form != Some('A')
+                    && let Some(mut number) = self.count_schedule(id, *at)
+                {
+                    if number.ends_with(char::is_alphanumeric) {
+                        let named = number.starts_with(char::is_alphabetic);
+                        number.push_str(if named { ":" } else { "." });
+                    }
+                    body.insert(0, Inline::Text(number + " "));
+                    out.push(Piece::Block(Block::Heading {
+                        level,
+                        body,
+                        label,
+                        unnumbered: true,
+                    }));
+                    return;
+                }
                 if level == 1
                     && let Some(form) = form
                     && self.heads.replace(form).is_some_and(|b| b != 'A')
@@ -599,6 +640,9 @@ impl Word<'_> {
         });
         let numbered = matches!(list, Some((Some(_), ..)));
         let ticked = (boxed && !numbered).then(|| take_box(&mut runs)).flatten();
+        if ticked.is_none() {
+            cross_boxes(&mut runs);
+        }
         if let Some((number, id, level)) = list {
             let of_list = self.numbering.box_at(&id, level);
             let ticked = ticked.or(of_list).filter(|_| !numbered);
@@ -687,9 +731,14 @@ impl Word<'_> {
             // Answers to tick are often set as a list would be.
             Role::Body if self.depth <= 3 && !plain(&runs).starts_with(['☐', '☑', '☒']) => {
                 let under = style.map(|s| self.styles.look(s)).unwrap_or_default();
-                match direct.clone().over(under).hangs() {
-                    Some(cm) => Block::Styled {
-                        style: self.hanging_style(cm),
+                let hangs = direct.clone().over(under).hangs();
+                match settings.and_then(paragraph_box) {
+                    Some(look) => Block::Styled {
+                        style: self.box_style(look),
+                        body: runs,
+                    },
+                    None if hangs.is_some() => Block::Styled {
+                        style: self.hanging_style(hangs.unwrap_or_default()),
                         body: runs,
                     },
                     None => Block::Paragraph(runs),
@@ -1014,7 +1063,10 @@ impl Word<'_> {
     }
 }
 
-fn all<'a, 'b: 'a>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
+pub(super) fn all<'a, 'b: 'a>(
+    node: Node<'a, 'b>,
+    name: &'static str,
+) -> impl Iterator<Item = Node<'a, 'b>> {
     node.descendants()
         .filter(move |n| n.tag_name().name() == name)
 }
@@ -1283,6 +1335,20 @@ fn box_look(table: Node) -> Option<StyleLook> {
     Some(look)
 }
 
+/// The same for a paragraph that has a colour behind it, lines all round it,
+/// or one down its left side alone, whatever its style.
+fn paragraph_box(settings: Node) -> Option<StyleLook> {
+    let fill = child(settings, "shd").and_then(shade);
+    let lines = child(settings, "pBdr");
+    let line = |name| lines.and_then(|l| line_of(l, name)).flatten();
+    let [top, right, bottom, left] = ["top", "right", "bottom", "left"].map(line);
+    let sides = [&top, &right, &bottom].map(Option::is_some);
+    let round = sides == [true; 3] && left.is_some();
+    let bar = left.filter(|_| sides == [false; 3]);
+    let fill = fill.map(|[r, g, b]| format!("{r:02x}{g:02x}{b:02x}"));
+    (round || fill.is_some() || bar.is_some()).then(|| look(fill.as_deref(), bar.as_deref()))
+}
+
 /// What is said of the line called `name` in `lines`: its colour, or that
 /// there is none.
 fn line_of(lines: Node, name: &str) -> Option<Option<String>> {
@@ -1327,6 +1393,21 @@ fn is_lined(table: Node) -> bool {
     settings.is_some_and(|p| child(p, "tblStyle").is_some()) || lines.into_iter().any(drawn)
 }
 
+/// How high `table` is, in centimetres, when it is one empty cell with room
+/// for an answer.
+fn answer_box(table: &Block) -> Option<f64> {
+    let Block::Table(t) = table else {
+        return None;
+    };
+    let mut cells = t.header.iter().chain(&t.rows).flatten();
+    match (&cells.next()?.blocks[..], cells.next()) {
+        ([Block::Space(Space::High(high))], None) => {
+            quoin_source::BOX_HIGH.contains(high).then_some(*high)
+        }
+        _ => None,
+    }
+}
+
 /// Whether a table has nothing in it.
 fn is_blank(table: &Block) -> bool {
     let Block::Table(t) = table else {
@@ -1353,7 +1434,6 @@ fn last_line(runs: &mut Vec<Inline>) -> Option<Vec<Inline>> {
     Some(pictures)
 }
 
-/// Whether `runs` print nothing.
 /// The empty space that an empty paragraph is there for: a line that is
 /// high, as Quoin writes it, or the last of several paragraphs in a row.
 /// Fewer only stand between paragraphs, which have their own space.
@@ -1402,6 +1482,7 @@ fn space_of(node: Node) -> Option<Space> {
         .then_some(Space::Lines(lines))
 }
 
+/// Whether `runs` print nothing.
 fn is_empty(runs: &[Inline]) -> bool {
     runs.iter().all(|r| match r {
         Inline::Text(t) => t.trim().is_empty(),

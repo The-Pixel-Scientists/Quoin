@@ -37,6 +37,9 @@ struct Level {
     headings: usize,
     /// Those that the next level comes right after.
     over: usize,
+    /// Their numbers have a word before them, as "Schedule 1" does, which
+    /// nobody calls an item.
+    named: bool,
 }
 
 /// Whether some words read as part of a text and not as a heading.
@@ -94,7 +97,9 @@ impl Word<'_> {
                 above.over += 1;
             }
             let role = self.role_of(style, settings);
+            let named = level == 0 && self.numbering.is_named(&id);
             let level = found.entry(here.clone()).or_default();
+            level.named |= named;
             level.paragraphs += 1;
             level.sentences += usize::from(is_sentence(&words));
             level.headings += usize::from(matches!(role, Role::Heading(_)));
@@ -111,7 +116,8 @@ impl Word<'_> {
         for ((list, at), level) in found {
             if at == 0 && level.headings == 0 {
                 let all = level.paragraphs;
-                if all > 1 && level.sentences == 0 && level.strong == all && level.over * 2 > all {
+                let over = all > 1 && level.over * 2 > all;
+                if level.sentences == 0 && level.strong == all && (level.named || over) {
                     self.levels.headings.push(list);
                 }
             } else if at > 0 && level.headings > 0 && level.sentences * 5 > level.paragraphs * 3 {
@@ -150,6 +156,39 @@ impl Word<'_> {
             }
         }
         self.under = Some((kind, level));
+    }
+
+    /// Whether the headings in the list `id` count apart from the others, as
+    /// "Schedule 1" does after the clauses of an agreement. Their numbers are
+    /// words then, as Typst has one way to count headings.
+    pub(super) fn is_schedule(&self, id: &str, at: usize, level: u8) -> bool {
+        let kind = self.numbering.kind(id);
+        if at > 0 || level > 1 {
+            return self.schedules.as_deref() == Some(kind);
+        }
+        let others = (self.heads_in.as_ref())
+            .is_some_and(|(main, _)| !main.is_empty() && self.numbering.kind(main) != kind);
+        others && self.numbering.is_named(id)
+    }
+
+    /// Counts a heading of a schedule, and answers its number as Word shows
+    /// it, with what stands between that and its words.
+    pub(super) fn count_schedule(&mut self, id: &str, at: usize) -> Option<String> {
+        self.count_heading(id, at);
+        // The clauses under it have its number in words too.
+        self.under = None;
+        self.schedules = Some(self.numbering.kind(id).to_owned());
+        let (text, _) = self.numbering.texts.get(id)?.get(at)?;
+        let (levels, counts) = (self.numbering.lists.get(id)?, self.counts.get(id)?);
+        let mut parts = text.split('%');
+        let mut out = parts.next()?.to_owned();
+        for part in parts {
+            let level = part.chars().next()?.to_digit(10)?.checked_sub(1)? as usize;
+            let (start, form) = levels.get(level)?.as_ref()?;
+            out.push_str(&form.count(counts.get(level)?.unwrap_or(*start)));
+            out.push_str(&part[1..]);
+        }
+        Some(out.trim().to_owned())
     }
 
     /// Whether an item counts under the number of the heading before it.

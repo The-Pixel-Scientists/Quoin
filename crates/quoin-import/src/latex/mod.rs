@@ -29,9 +29,9 @@ use crate::headings::Shown;
 use crate::letters;
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
-    Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
-    index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
+    Align, BOXES, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize,
+    Pattern, Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label, each_run,
+    each_runs, index_mark, named, on_page, on_page_mut, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -813,6 +813,10 @@ impl Reader<'_> {
                     && let Some(high) = self.empty_frame() =>
             {
                 self.push(Inline::Call(quoin_source::empty_box(high)));
+            }
+            "mbox" if self.body && self.input.starts_with(CROSSED) => {
+                self.input.group();
+                self.push(Inline::Text(BOXES[2].into()));
             }
             "textrm" | "textsf" | "textnormal" | "textup" | "textmd" | "mbox" | "hbox" | "text"
             | "makebox" | "framebox" | "fbox" | "parbox" | "vbox" | "resizebox" | "scalebox"
@@ -1928,6 +1932,17 @@ impl Reader<'_> {
 
     fn maths(&mut self, tex: &str) {
         if !self.body {
+            return;
+        }
+        // A box to tick has words after it, and one that ends a proof none.
+        let more = (self.input.peek()).is_some_and(|c| c != '\n' && c != END);
+        let sign = match tex.trim() {
+            "\\square" | "\\Box" if more => Some(BOXES[0]),
+            "\\boxtimes" if more => Some(BOXES[2]),
+            _ => None,
+        };
+        if let Some(sign) = sign {
+            self.push(Inline::Text(sign.into()));
             return;
         }
         let typst = self.convert(tex);
@@ -3877,6 +3892,10 @@ fn superscript(c: char) -> char {
         c => c,
     }
 }
+
+/// A box with a tick in it among words, as Quoin writes one.
+const CROSSED: &str = "{\\rlap{$\\checkmark$}$\\square$}";
+
 /// The sign that `\\labelitemi` draws, where Quoin's settings have it.
 fn bullet(drawn: &str) -> Option<char> {
     const SIGNS: [(&str, char); 7] = [

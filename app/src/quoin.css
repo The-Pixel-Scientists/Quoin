@@ -659,9 +659,18 @@
   color: var(--color-accent);
   border-style: dashed;
 }
+/* In the space before the first word, and so on its line: as a letter of its
+   own it could be left at the end of the line above. */
+.q-visual .q-chip.q-chip-ref {
+  position: relative;
+  padding-inline-start: 1.45em;
+}
 .q-visual .q-chip-ref::before {
-  /* Kept on the line with the first word. */
-  content: '→\a0';
+  content: '→';
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0.35em;
+  line-height: normal;
 }
 /* These read as words of the sentence: on its line, and broken with it. A
    clipped box sits higher than the words beside it. */
