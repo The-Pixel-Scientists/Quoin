@@ -166,6 +166,10 @@ logo in a format only Windows reads (WMF or EMF), a watermark or a cover page. T
 writing stays behind too. To bring that into a document, choose
 [Import](importing.md).
 
+Word files made since 2023 mostly ask for the font **Aptos**. Word keeps its own copy,
+which other apps cannot see. The message at the foot of the window has a button to
+Microsoft's page, where it is free to download. Install it, then start Quoin again.
+
 After that it is a template like any other. The template editor changes its colours,
 fonts and margins, and in Expert the size of each heading. The header and footer are
 in `template/lib.typ`, for people who know some Typst.

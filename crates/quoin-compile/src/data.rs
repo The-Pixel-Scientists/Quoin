@@ -397,11 +397,16 @@ pub(crate) struct DrawingWorld<'a> {
     pub(crate) main: Source,
     /// The live data functions, for a folder that has no copy yet.
     pub(crate) library: Option<Source>,
+    /// It is set as a web page, and not drawn.
+    pub(crate) web: bool,
 }
 
 impl World for DrawingWorld<'_> {
     fn library(&self) -> &LazyHash<Library> {
-        self.world.library()
+        match self.web {
+            true => &self.world.libraries.html,
+            false => self.world.library(),
+        }
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
@@ -484,6 +489,7 @@ impl Compiler {
             world: &self.world,
             main,
             library,
+            web: false,
         };
         let mut out = DataDrawing {
             text: String::new(),

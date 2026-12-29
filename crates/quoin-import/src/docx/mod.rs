@@ -58,6 +58,7 @@ pub use reviewed::{Returned, returned};
 use runs::Field;
 pub(crate) use styles::style_name;
 use styles::{Numbering, Styles, twips};
+pub use table::lift_alignment;
 pub use template::{Template, template};
 
 /// Tables in tables and the like, nested deeper than this, are left out,
@@ -897,14 +898,16 @@ impl Word<'_> {
             frame(borders).filter(|_| !some)
         });
         let first = lines.next().flatten();
-        let all = first.filter(|line| lines.all(|other| other == Some(*line)));
+        let all = first.filter(|line| lines.all(|other| other.as_ref() == Some(line)));
         let any = |s: &Node| child(*s, "pgBorders").and_then(frame).is_some();
         if all.is_none() && sections.iter().any(any) {
             self.notes.add(Kind::PageLine, "");
         }
+        let (frame, frame_colour) = all.unzip();
         Running {
             bare_first,
-            frame: all,
+            frame,
+            frame_colour: frame_colour.flatten(),
             behind,
             ..settle(header, footer, &others, sign, self.notes)
         }
@@ -1209,24 +1212,28 @@ fn figures(section: Node) -> &'static str {
     }
 }
 
-/// The line round the pages of a section, where it goes all the way round.
-fn frame(borders: Node) -> Option<Frame> {
+/// The line round the pages of a section, where it goes all the way round,
+/// and its colour.
+fn frame(borders: Node) -> Option<(Frame, Option<String>)> {
     let sides = ["top", "left", "bottom", "right"].map(|side| {
         let line = child(borders, side)?;
         let kind = attr(line, "val").filter(|v| !matches!(*v, "none" | "nil"))?;
         let thick: f64 = attr(line, "sz").and_then(|s| s.parse().ok()).unwrap_or(4.0);
-        Some((kind, thick))
+        let colour = attr(line, "color").and_then(styles::any_colour);
+        Some((kind, thick, colour))
     });
-    let [Some((kind, thick)), Some(_), Some(_), Some(_)] = sides else {
+    let [Some((kind, thick, colour)), Some(_), Some(_), Some(_)] = sides else {
         return None;
     };
     // In eighths of a point. Pictures in a row, which Word has as well, are
     // measured in whole ones, and most are wide.
-    Some(match kind {
+    let frame = match kind {
         "double" | "triple" => Frame::Double,
         _ if thick >= 14.0 => Frame::Thick,
         _ => Frame::Thin,
-    })
+    };
+    let colour = colour.filter(|c| c != "000000");
+    Some((frame, colour.map(|c| format!("#{c}"))))
 }
 
 /// A paper size by its name, where it has one.

@@ -31,6 +31,7 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
         mark: out.mark.clone(),
         mark_by_hand: out.mark_by_hand,
         frame: out.frame,
+        frame_colour: out.frame_colour.clone(),
         behind: out.behind.clone(),
         frame_by_hand: out.frame_by_hand,
         bare_first: out.bare_first,
@@ -77,17 +78,19 @@ pub(crate) fn edges(
 
 /// The line round the pages, for the settings of a section. Word counts how
 /// thick it is in eighths of a point, and how far in it is in points.
-pub(crate) fn borders(frame: Option<Frame>) -> String {
-    let Some(frame) = frame else {
+pub(crate) fn borders(running: &Running) -> String {
+    let Some(frame) = running.frame else {
         return String::new();
     };
     let (kind, thick) = match frame {
         Frame::Double => ("double", frame.stroke()),
         Frame::Thin | Frame::Thick => ("single", frame.stroke()),
     };
+    let colour = running.frame_colour.as_deref();
+    let colour = colour.map_or("auto".into(), |c| c[1..].to_uppercase());
     let sides = ["top", "left", "bottom", "right"].map(|side| {
         format!(
-            "<w:{side} w:val=\"{kind}\" w:sz=\"{:.0}\" w:space=\"28\" w:color=\"auto\"/>",
+            "<w:{side} w:val=\"{kind}\" w:sz=\"{:.0}\" w:space=\"28\" w:color=\"{colour}\"/>",
             thick * 8.0
         )
     });
@@ -178,7 +181,7 @@ fn words(running: &Running, width: usize, counted: bool) -> [Option<String>; 2] 
             (false, Some(number)) if running.beside => {
                 (jc(running.side), run(&format!("{words} ")) + number)
             }
-            // The styles have a tab stop in the middle and one at the end.
+            // There is a tab stop in the middle and one at the end.
             (false, Some(number)) => (
                 "",
                 match running.side {
@@ -188,11 +191,18 @@ fn words(running: &Running, width: usize, counted: bool) -> [Option<String>; 2] 
                 },
             ),
         };
-        let tabs = match inside.contains(TAB) && width != STYLED {
+        // With nothing in the middle there is no stop there: long words go
+        // past it, and the number would land on a line of its own.
+        let open = inside.contains(&TAB.repeat(2));
+        let inside = inside.replace(&TAB.repeat(2), TAB);
+        let middle = match open {
+            true => String::new(),
+            false => format!("<w:tab w:val=\"center\" w:pos=\"{}\"/>", width / 2),
+        };
+        let tabs = match inside.contains(TAB) && (open || width != STYLED) {
             true => format!(
-                "<w:tabs><w:tab w:val=\"clear\" w:pos=\"{}\"/><w:tab w:val=\"clear\" w:pos=\"{STYLED}\"/><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{width}\"/></w:tabs>",
+                "<w:tabs><w:tab w:val=\"clear\" w:pos=\"{}\"/><w:tab w:val=\"clear\" w:pos=\"{STYLED}\"/>{middle}<w:tab w:val=\"right\" w:pos=\"{width}\"/></w:tabs>",
                 STYLED / 2,
-                width / 2
             ),
             false => String::new(),
         };

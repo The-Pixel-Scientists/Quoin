@@ -45,9 +45,10 @@ impl Frame {
         }
     }
 
-    /// As Typst, for the page's `background`.
-    fn code(self) -> String {
-        let line = format!("stroke: {}pt", self.stroke());
+    /// As Typst, for the page's `background`, in `colour` where it has one.
+    fn code(self, colour: Option<&str>) -> String {
+        let paint = colour.map_or_else(String::new, |c| format!(" + rgb({})", string_literal(c)));
+        let line = format!("stroke: {}pt{paint}", self.stroke());
         let inside = match self {
             Self::Double => {
                 format!(", inset: 3pt, rect(width: 100%, height: 100%, {line})")
@@ -81,8 +82,9 @@ impl Behind {
         }
     }
 
-    /// The picture, and the line round the page over it, that `value` is of.
-    fn read(value: &str) -> Option<(Self, Option<Frame>)> {
+    /// The picture, and the line round the page over it, that `value` is of
+    /// where the line is in `colour`.
+    fn read(value: &str, colour: Option<&str>) -> Option<(Self, Option<Frame>)> {
         let node = typst_syntax::parse_code(&value[value.find("image(")? + 6..]);
         let path = node
             .children()
@@ -97,13 +99,32 @@ impl Behind {
                 let path = path.clone();
                 (Self { path, first }, frame)
             })
-            .find(|(picture, frame)| background(Some(picture), *frame).as_deref() == Some(value))
+            .find(|(picture, frame)| {
+                background(Some(picture), *frame, colour).as_deref() == Some(value)
+            })
     }
 }
 
+/// `said` where it is a colour of six digits, such as `#1f3a5f`.
+fn colour(said: &str) -> Option<&str> {
+    let digits = said.strip_prefix('#')?;
+    let known = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    known.then_some(said)
+}
+
+/// The colour that the line in `background` is said to have.
+fn line_colour(background: &str) -> Option<&str> {
+    let (_, after) = background.rsplit_once("pt + rgb(\"")?;
+    colour(after.get(..7)?)
+}
+
 /// The page's `background`: the picture, and the line round the page over it.
-fn background(picture: Option<&Behind>, frame: Option<Frame>) -> Option<String> {
-    match (picture.map(Behind::code), frame.map(Frame::code)) {
+fn background(
+    picture: Option<&Behind>,
+    frame: Option<Frame>,
+    colour: Option<&str>,
+) -> Option<String> {
+    match (picture.map(Behind::code), frame.map(|f| f.code(colour))) {
         (Some(picture), Some(line)) => Some(format!("{picture} + place(center + horizon, {line})")),
         (picture, line) => picture.or(line),
     }
@@ -143,6 +164,9 @@ pub struct Running {
     /// The line round every page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
+    /// The colour of that line, such as `#1f3a5f`. It is black without.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_colour: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub behind: Option<Behind>,
     /// Something else is behind the words of the pages.
@@ -156,6 +180,13 @@ pub struct Running {
     /// at a side of their own.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub beside: bool,
+}
+
+impl Running {
+    /// The colour of the line round the pages, of what is one.
+    fn line_colour(&self) -> Option<&str> {
+        self.frame_colour.as_deref().and_then(colour)
+    }
 }
 
 /// What an edge that the first page is without starts and ends with.
@@ -443,10 +474,13 @@ impl Document {
             out.mark_by_hand = out.mark.is_empty();
         }
         if let Some(behind) = page("background").filter(|v| *v != "none") {
-            out.frame = Frame::ALL.into_iter().find(|f| f.code() == behind);
-            if let Some((picture, frame)) = Behind::read(behind) {
+            let colour = line_colour(behind);
+            out.frame = Frame::ALL.into_iter().find(|f| f.code(colour) == behind);
+            if let Some((picture, frame)) = Behind::read(behind, colour) {
                 (out.behind, out.frame) = (Some(picture), frame);
             }
+            let colour = colour.filter(|_| out.frame.is_some());
+            out.frame_colour = colour.map(str::to_owned);
             out.frame_by_hand = out.frame.is_none() && out.behind.is_none();
         }
         out
@@ -552,8 +586,9 @@ impl Document {
             let words = Some(&want.mark).filter(|w| !w.is_empty());
             changes.push(("foreground", words.map(|w| mark(w))));
         }
-        if (want.frame, &want.behind) != (now.frame, &now.behind) && !now.frame_by_hand {
-            let behind = background(want.behind.as_ref(), want.frame);
+        let is = |r: &Running| background(r.behind.as_ref(), r.frame, r.line_colour());
+        if is(want) != is(&now) && !now.frame_by_hand {
+            let behind = is(want);
             changes.push(("background", behind));
         }
 

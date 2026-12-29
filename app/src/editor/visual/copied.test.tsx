@@ -3,17 +3,19 @@
 // What goes on the clipboard, and what of it comes back.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Fragment } from 'prosemirror-model';
+import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection } from 'prosemirror-state';
 import { EditorView as PMView } from 'prosemirror-view';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { readClipboard } from './clipboard.ts';
+import { readClipboard, readCopied } from './clipboard.ts';
 import { Copier, copiedText } from './copied.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import type { Edit, EditorView } from './model.ts';
-import { build } from './model.ts';
+import { build, schema } from './model.ts';
 import links from './links-view.json';
 import quotes from './quotes-view.json';
 import rows from './rows-view.json';
@@ -39,6 +41,47 @@ it('gives other programs lists, links, pictures and notes, without what Quoin sa
   // One to a place in the document is only its words.
   expect([...new Set([...htmlOf(links).querySelectorAll('a')].map((a) => a.href))]).toEqual(['https://a.org/', 'https://b.org/', 'https://c.org/']);
   expect(htmlOf(quotes).querySelector('blockquote')!.children).toHaveLength(3);
+});
+
+it('gives them equations, charts, sources and the lines of a table (issue #560)', () => {
+  const chip = (attrs: Record<string, unknown>) => schema.nodes['chip']!.create(attrs);
+  const equation = (mathml: string) => chip({ kind: 'math', label: '$ d = v $', ownLine: true, drawn: { svg: '', width: 1, height: 1, below: 0, mathml } });
+  const cell = (words: string, more = {}) => schema.nodes['cell']!.create(more, schema.text(words));
+  const table = (lines: string, ...rows: PMNode[][]) => schema.nodes['table']!.create({ lines }, rows.map((r) => schema.nodes['row']!.create(null, r)));
+  const paragraph = (...of: (string | PMNode)[]) => schema.nodes['paragraph']!.create(null, of.map((o) => (typeof o === 'string' ? schema.text(o) : o)));
+  const sources = chip({ kind: 'call', label: 'Sources', lines: JSON.stringify([{ level: 1, number: '[1]', words: 'Lee, Tides.', page: '' }]) });
+  const untitled = chip({ ...sources.attrs, note: 'none' });
+  const out = document.createElement('div');
+  const made = new Copier(undefined, (svg) => (svg === '<svg/>' ? { src: 'data:image/png;base64,AA==', width: 300 } : null));
+  const all = [
+    paragraph('Before', equation('<math style="display: block math" onclick="x"><mi>d</mi><mo>=</mo><mi>v</mi></math>'), 'after it.'),
+    paragraph(equation('<math><mi><img src="x"></mi></math>')),
+    schema.nodes['data']!.create({ svg: '<svg/>', alt: 'Tides by port', words: '0 10 20' }),
+    table('across', [cell('Port', { header: true }), cell('Metres', { header: true, side: 'right' })], [cell('Hull', { behind: '#102030' }), cell('7')]),
+    paragraph(sources),
+    paragraph(untitled),
+  ];
+  out.append(made.serializeFragment(Fragment.from(all)));
+  expect([...out.children].map((c) => c.tagName)).toEqual(['P', 'P', 'P', 'P', 'P', 'TABLE', 'H1', 'P', 'P']);
+  expect(out.children[1]!.innerHTML).toBe('<span class="q-chip q-chip-math" contenteditable="false" data-math="$ d = v $"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>d</mi><mo>=</mo><mi>v</mi></math></span>');
+  // Only maths goes out as MathML.
+  expect(out.children[3]!.innerHTML).toBe('<span class="q-chip q-chip-math" contenteditable="false">$ d = v $</span>');
+  expect(out.children[4]!.querySelector('img')!.outerHTML).toBe('<img src="data:image/png;base64,AA==" width="300" alt="Tides by port">');
+  const cells = [...out.querySelectorAll<HTMLElement>('th, td')];
+  expect(cells.map((c) => [c.style.borderTopWidth, c.style.borderBottomWidth, c.style.borderLeftWidth])).toEqual([['0.75pt', '0.75pt', ''], ['0.75pt', '0.75pt', ''], ['', '0.75pt', ''], ['', '0.75pt', '']]);
+  expect([cells[1]!.style.textAlign, cells[2]!.style.color, out.innerHTML.includes('data-lines')]).toEqual(['right', 'white', false]);
+  expect([...out.children].slice(6).map((c) => c.textContent)).toEqual(['Sources', 'Lee, Tides.', 'Lee, Tides.']);
+
+  // In another of Quoin's documents an equation is what was written, and a chart is a picture.
+  const back = readCopied(out.innerHTML);
+  expect(back.blocks!.slice(0, 4)).toEqual([
+    { type: 'paragraph', runs: [{ text: 'Before' }] },
+    { type: 'paragraph', runs: [{ math: '$ d = v $' }] },
+    { type: 'paragraph', runs: [{ text: 'after it.' }] },
+    { type: 'paragraph', runs: [{ math: '$ d = v $' }] },
+  ]);
+  expect(back.blocks![4]).toEqual({ type: 'picture', path: '', file: 0, alt: 'Tides by port', width: 7.94 });
+  expect(back.files).toHaveLength(1);
 });
 
 it('is read back by Quoin as it was', () => {

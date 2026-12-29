@@ -20,6 +20,8 @@ export interface ReviewedChange {
   after: string;
   /** Runs a paragraph on into the next. */
   joins: boolean;
+  /** What it adds is rows of a table, a line for each with a bar between the cells. */
+  row?: boolean;
   file: string | null;
   /** What the shell needs to make it, handed back as it came. */
   take: unknown;
@@ -39,8 +41,10 @@ export interface Reviewed {
   comments: ReviewedComment[];
   /** Changes the document has already. */
   had: number;
-  /** Changes to how words look, which are only counted. */
+  /** Changes to how words look that Word kept track of, which are only counted. */
   looks: number;
+  /** Words that look different without Word keeping track of it. */
+  lookedAt?: string[];
   /** Whether changes made without tracking could be looked for. */
   compared: boolean;
 }
@@ -97,6 +101,7 @@ const quoted = (s: string) => `“${plain(s)}”`;
 /** A change in words, for one to be made by hand. */
 export function inWords(c: ReviewedChange): string {
   if (c.joins) return `Join the paragraph that ends ${quoted(c.before)} to the one after it.`;
+  if (c.row) return `Add to the table: ${quoted(c.added)}.`;
   const removed = plain(c.removed);
   const added = plain(c.added);
   const near = plain(c.before) ? ` after ${quoted(c.before)}` : plain(c.after) ? ` before ${quoted(c.after)}` : '';

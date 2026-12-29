@@ -51,9 +51,10 @@ export interface Diagnostic {
   /**
    * What Quoin can do about it: let long tables go on over the pages (issue
    * #359), or put back the list of sources read from a file. A pointer at
-   * nothing is for the person to point elsewhere (issue #400).
+   * nothing is for the person to point elsewhere (issue #400), and the font
+   * Aptos for them to get from Microsoft (issue #558).
    */
-  fix?: 'longTables' | 'pointer' | { sources: string };
+  fix?: 'longTables' | 'pointer' | 'aptos' | { sources: string };
 }
 
 /** A frame on a page and its call in the source (issue #34). Lengths are points from the page's top left corner. */
@@ -474,6 +475,8 @@ export interface Backend {
   heavyPictures?(): Promise<number>;
   /** Opens a file made since Quoin started, or the folder of one, in the computer's own program for it. */
   openMade?(path: string): Promise<void>;
+  /** Opens Microsoft's page for the font Aptos in the browser. */
+  openAptos?(): Promise<void>;
   /** A copy of the document for each row of a data file. */
   copies?: {
     /** What the document has copies for, or null when it is only itself. */
@@ -674,6 +677,7 @@ export const desktopBackend: Backend = {
   exportDocument: (path, { smaller, ...format }, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}), ...(smaller ? { smaller } : {}) }),
   heavyPictures: () => call('heavy_pictures'),
   openMade: (path) => call('open_made', { path }),
+  openAptos: () => call('open_aptos'),
   parcel: { contents: () => call('parcel_contents'), send: (path, chosen) => call('send_parcel', { path, with: chosen }) },
   readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),

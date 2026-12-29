@@ -75,7 +75,7 @@ PDF, Word and LaTeX files. Web pages have no pages, so they go without.
 in PDF, Word and LaTeX files and on paper. Some programs call it a watermark. Empty the box
 to take it off again.
 
-**Line round the page** draws a thin, thick or double line a centimetre in from the edge, as
+**Line round the page** draws a thin, thick or double line a centimetre in from the edge, in any colour, as
 on a certificate.
 
 ## Language, hyphens and bullets

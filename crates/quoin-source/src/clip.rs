@@ -27,6 +27,14 @@ impl Document {
         })
     }
 
+    /// Whether `at` is in a title that has no words yet.
+    pub fn in_empty_title(&self, at: usize) -> bool {
+        let at_title = |i: usize| self.title_words(i).is_some_and(|(w, _)| w.is_empty());
+        let block = self.block_for_words(at).ok();
+        let index = block.and_then(|b| self.blocks.iter().position(|o| o.range == b.range));
+        index.is_some_and(at_title)
+    }
+
     /// Patch to put `markup`, words of one paragraph, among the words at
     /// `at`, with where the cursor goes after them.
     pub fn paste_words(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
@@ -95,8 +103,8 @@ impl Document {
             && self.source()[at..block.range.end].trim().is_empty();
         // A title with nothing in it gives way to one that comes with words.
         let index = self.blocks.iter().position(|b| b.range == block.range);
-        if let Some((words, _)) = index.and_then(|i| self.title_words(i))
-            && words.is_empty()
+        let title = index.and_then(|i| self.title_words(i)).map(|(w, _)| w);
+        if title.as_ref().is_some_and(|words| words.is_empty())
             && Self::open(markup, self.config.clone())
                 .title_words(0)
                 .is_some()
@@ -108,7 +116,9 @@ impl Document {
         }
         let dressed =
             block.kind == BlockKind::Paragraph && !self.split_markup(at, None).1.is_empty();
-        if matches!(self.spot(at)?, Spot::After(_)) && !heading && !dressed {
+        // At the end of a title it goes under that.
+        let titled = title.is_some_and(|w| self.source()[at.min(w.end)..w.end].is_empty());
+        if matches!(self.spot(at)?, Spot::After(_)) && !heading && !titled && !dressed {
             return Err(EditError::WrongKind);
         }
         let patch = self.insert_block(at, markup)?;

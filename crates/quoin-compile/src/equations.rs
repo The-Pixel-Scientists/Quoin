@@ -9,6 +9,7 @@
 use serde::Serialize;
 use typst::layout::{Frame, FrameItem};
 use typst::syntax::{FileId, Source, SyntaxKind, SyntaxNode};
+use typst_html::{HtmlDocument, HtmlOptions};
 use typst_layout::PagedDocument;
 
 use crate::data::DrawingWorld;
@@ -36,6 +37,9 @@ pub struct EquationDrawing {
     pub height: f64,
     /// How far it goes below the line it stands on.
     pub below: f64,
+    /// As MathML, for a copy of it that goes into Word (#560). Empty where
+    /// there is none.
+    pub mathml: String,
 }
 
 /// What `source` sets up that an equation may need: its definitions, what it
@@ -152,6 +156,43 @@ impl Compiler {
         }
     }
 
+    /// Writes each of `equations` as MathML, in halves when one of them has
+    /// none.
+    fn write_maths(&self, at: FileId, set_up: &str, equations: &[&str], out: &mut Vec<String>) {
+        if equations.is_empty() {
+            return;
+        }
+        let mut text = format!("{set_up}\n#set math.equation(numbering: none)\n");
+        for equation in equations {
+            text.push_str(&format!("#block[{equation}]\n"));
+        }
+        let world = DrawingWorld {
+            world: &self.world,
+            main: Source::new(at, text),
+            library: None,
+            web: true,
+        };
+        let page = typst::compile::<HtmlDocument>(&world).output.ok();
+        let page = page.and_then(|p| typst_html::html(&p, &HtmlOptions::default()).ok());
+        let page = page.unwrap_or_default();
+        let made: Vec<String> = page
+            .match_indices("<math")
+            .filter_map(|(i, _)| {
+                let end = page[i..].find("</math>")?;
+                Some(page[i..i + end + "</math>".len()].to_string())
+            })
+            .collect();
+        match equations {
+            _ if made.len() == equations.len() => out.extend(made),
+            [_] => out.push(String::new()),
+            _ => {
+                let (first, second) = equations.split_at(equations.len() / 2);
+                self.write_maths(at, set_up, first, out);
+                self.write_maths(at, set_up, second, out);
+            }
+        }
+    }
+
     fn draw_all(
         &self,
         at: FileId,
@@ -189,13 +230,24 @@ impl Compiler {
             world: &self.world,
             main: Source::new(at, text),
             library: None,
+            web: false,
         };
         let document = typst::compile::<PagedDocument>(&world).output.ok()?;
         let pages = document.pages();
         if pages.len() != equations.len() {
             return None;
         }
-        let one = |(page, equation): (&typst_layout::Page, &String)| {
+        let maths: Vec<&str> = equations
+            .iter()
+            .filter(|e| e.starts_with('$'))
+            .map(|e| e.trim())
+            .collect();
+        let mut written = Vec::with_capacity(maths.len());
+        self.write_maths(at, set_up, &maths, &mut written);
+        let mut written = written.into_iter();
+        let mut one = |(page, equation): (&typst_layout::Page, &String)| {
+            let is_maths = equation.starts_with('$');
+            let mathml = is_maths.then(|| written.next()).flatten();
             let height = page.frame.height().to_pt();
             let line = line_of(&page.frame, 0.0)?;
             let svg = typst_svg::svg(page, &typst_svg::SvgOptions::default());
@@ -204,12 +256,13 @@ impl Compiler {
                 width: page.frame.width().to_pt() / SIZE,
                 height: height / SIZE,
                 // What is no equation stands on the line, as a picture does.
-                below: match equation.starts_with('$') {
+                below: match is_maths {
                     true => (height - line) / SIZE,
                     false => 0.0,
                 },
+                mathml: mathml.unwrap_or_default(),
             })
         };
-        Some(pages.iter().zip(equations).map(one).collect())
+        Some(pages.iter().zip(equations).map(&mut one).collect())
     }
 }

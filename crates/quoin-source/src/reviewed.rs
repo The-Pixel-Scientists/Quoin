@@ -20,6 +20,7 @@ use similar::{Algorithm, DiffOp, capture_diff_slices};
 use typst_syntax::SyntaxKind;
 
 use crate::reading::{Cell, cells};
+use crate::table::TableChange;
 use crate::{
     Arg, BlockKind, BlockKindView, BlockView, Did, Document, EditError, Inline, Patch, escape_text,
 };
@@ -54,6 +55,12 @@ pub struct Paragraph {
     pub caption: bool,
     /// Who took out the end of it, so that it runs on into the next.
     pub joined: Option<(String, String)>,
+    /// The table, the row and the column that it is in.
+    pub cell: Option<(usize, usize, usize)>,
+    /// How each character looks that was there before the changes.
+    pub looks: Vec<u32>,
+    /// Someone changed how some of it looks, and Word kept track of that.
+    pub looked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -117,6 +124,8 @@ pub struct Proposal {
     pub after: String,
     /// Whether it takes out the end of a paragraph.
     pub joins: bool,
+    /// Whether what it adds is rows of a table, a line for each.
+    pub row: bool,
     /// The file it is in, when its paragraph was found, and the words there
     /// that are nearest to it.
     pub file: Option<String>,
@@ -166,6 +175,8 @@ pub enum Act {
     Remove,
     /// Runs the paragraph on into the next.
     Join,
+    /// Puts rows of a table under or over the one that it is in.
+    Rows { rows: Vec<Vec<String>>, below: bool },
 }
 
 /// What came home.
@@ -176,6 +187,8 @@ pub struct Found {
     pub comments: Vec<Option<(String, Range<usize>)>>,
     /// How many changes the document has already.
     pub had: usize,
+    /// Words that look different, where Word did not keep track of it.
+    pub looks: Vec<String>,
 }
 
 /// Words that stand together in the document: a paragraph, a cell, a
@@ -808,10 +821,20 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
     let made: HashSet<String> = (made.iter().flat_map(|t| t.split('\n')))
         .map(|t| folded(&t.chars().collect::<Vec<_>>()))
         .collect();
+    let mut out = Found::default();
+    let mut news: HashSet<usize> = HashSet::new();
     for op in capture_diff_slices(Algorithm::Myers, &ours, &read) {
-        let (old, new) = match op {
-            DiffOp::Equal { .. } => continue,
-            op => (op.old_range(), op.new_range()),
+        let (old, new) = (op.old_range(), op.new_range());
+        if matches!(op, DiffOp::Equal { .. }) {
+            let pairs = old.zip(new);
+            let looks =
+                pairs.filter_map(|(o, n)| other_look(&own.paragraphs[o], &theirs.paragraphs[n]));
+            out.looks.extend(looks);
+            continue;
+        }
+        let new = match old.is_empty() {
+            true => from_a_row(&theirs.paragraphs, &read, new),
+            false => new,
         };
         // The likeliest pairs, in order.
         let mut from = old.start;
@@ -825,9 +848,8 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
             });
             let Some(o) = pair else {
                 let joined = n > 0 && theirs.paragraphs[n - 1].joined.is_some();
-                if !read[n].is_empty() && !paragraphs[n].changed() && !joined {
-                    let whole = whole(String::new(), read[n].clone());
-                    extra.entry(n).or_default().push(whole);
+                if !paragraphs[n].changed() && !joined {
+                    news.insert(n);
                 }
                 continue;
             };
@@ -838,8 +860,8 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
             }
         }
         gone.extend(from..old.end);
-        let news = |o: &usize| !ours[*o].is_empty() && !made.contains(&ours[*o]);
-        for o in gone.into_iter().filter(news) {
+        let known = |o: &usize| !ours[*o].is_empty() && !made.contains(&ours[*o]);
+        for o in gone.into_iter().filter(known) {
             let whole = whole(ours[o].clone(), String::new());
             extra.entry(new.end).or_default().push(whole);
         }
@@ -849,14 +871,29 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
         .flat_map(|(from, to)| from.0..=to.0)
         .collect();
     wanted.extend((0..paragraphs.len()).filter(|p| paragraphs[*p].changed()));
+    let additions = additions(&paragraphs, &news);
+    let is_new: HashSet<usize> = additions.iter().flat_map(|a| a.at.clone()).collect();
+    for a in &additions {
+        wanted.extend(beside(&paragraphs, a, &is_new, true));
+        wanted.extend(beside(&paragraphs, a, &is_new, false));
+    }
     wanted.retain(|p| *p < paragraphs.len());
     let found = match_up(&paragraphs, &places, &wanted);
 
-    let mut out = Found::default();
+    let whole_new = |a: &Addition| add(files, a, &paragraphs, &is_new, &found, &places);
+    let mut added: HashMap<usize, Vec<Proposal>> = HashMap::new();
+    for a in &additions {
+        match a.row && has_rows(a, &places) {
+            true => out.had += 1,
+            false => drop(added.insert(a.at.start, whole_new(a))),
+        }
+    }
     for (n, p) in paragraphs.iter().enumerate() {
         out.changes
             .append(&mut extra.remove(&n).unwrap_or_default());
-        if p.changed() {
+        out.changes
+            .append(&mut added.remove(&n).unwrap_or_default());
+        if p.changed() && !is_new.contains(&n) {
             let next = paragraphs.get(n + 1);
             offer(files, p, next, found[n], &places, &mut out);
         }
@@ -885,6 +922,229 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
     };
     out.comments = theirs.comments.iter().map(|c| on(c.as_ref()?)).collect();
     out
+}
+
+/// Paragraphs or rows of a table that only the Word file has.
+struct Addition {
+    at: Range<usize>,
+    row: bool,
+    /// The kind and the words of each, or for rows those of each cell.
+    lines: Vec<Vec<(LineKind, String)>>,
+    by: String,
+    when: String,
+}
+
+/// The words that look different in two readings of the same paragraph.
+fn other_look(own: &Paragraph, theirs: &Paragraph) -> Option<String> {
+    let text = own.before();
+    if theirs.looked || theirs.changed() || text != theirs.before() {
+        return None;
+    }
+    let differs =
+        |i: &usize| text[*i].is_alphanumeric() && own.looks.get(*i) != theirs.looks.get(*i);
+    let first = (0..text.len()).find(differs)?;
+    let last = (0..text.len()).rev().find(differs)?;
+    Some(text[first..=last].iter().take(2 * AROUND).collect())
+}
+
+/// `new`, paragraphs that were put in, from the start of a row where they are
+/// cells of a table: where the cells before them read like the last of them,
+/// either may be the new ones.
+fn from_a_row(all: &[Paragraph], read: &[String], new: Range<usize>) -> Range<usize> {
+    let row = |n: usize| all[n].cell.map(|(table, row, _)| (table, row));
+    let starts = |n: usize| n == 0 || row(n) != row(n - 1);
+    let (mut from, mut to) = (new.start, new.end);
+    while from < to && row(from).is_some() && !starts(from) {
+        if read[from - 1] != read[to - 1] {
+            return new;
+        }
+        (from, to) = (from - 1, to - 1);
+    }
+    from..to
+}
+
+/// What is new as a whole among `paragraphs`: `news`, which Word did not
+/// keep track of, and rows that it did.
+fn additions(paragraphs: &[Paragraph], news: &HashSet<usize>) -> Vec<Addition> {
+    let mut out: Vec<Addition> = Vec::new();
+    let mut n = 0;
+    while n < paragraphs.len() {
+        let start = n;
+        let row = |n: usize| paragraphs[n].cell.map(|(table, row, _)| (table, row));
+        let here = row(n);
+        n += 1;
+        while here.is_some() && n < paragraphs.len() && row(n) == here {
+            n += 1;
+        }
+        let own = &paragraphs[start..n];
+        let tracked = |p: &Paragraph| p.pieces.iter().all(|w| w.did == Did::Added);
+        let first = own.iter().flat_map(|p| &p.pieces).next();
+        let is_new = match first.map(|w| w.did) {
+            Some(Did::Added) => here.is_some() && own.iter().all(tracked),
+            Some(_) => (start..n).all(|p| news.contains(&p)),
+            None => false,
+        };
+        let by = first.map(|w| w.by.clone()).unwrap_or_default();
+        let blank = own.iter().all(|p| p.after().trim().is_empty());
+        if !is_new || blank {
+            // Some cells of a row that was there are told of on their own.
+            continue;
+        }
+        let mut line: Vec<(LineKind, String)> = Vec::new();
+        for p in own {
+            let kind = p.kinds.first().copied().unwrap_or_default();
+            let words = p.after().split_whitespace().collect::<Vec<_>>().join(" ");
+            let column = p.cell.map_or(0, |(_, _, column)| column);
+            line.resize_with(line.len().max(column + 1), Default::default);
+            let cell = &mut line[column];
+            match cell.1.is_empty() {
+                true => *cell = (kind, words),
+                false => cell.1 = format!("{} {words}", cell.1),
+            }
+        }
+        let table = |n: usize| paragraphs[n].cell.map(|(table, ..)| table);
+        match out.last_mut() {
+            Some(last)
+                if last.at.end == start
+                    && last.by == by
+                    && table(last.at.start) == table(start) =>
+            {
+                last.at.end = n;
+                last.lines.push(line);
+            }
+            _ => out.push(Addition {
+                at: start..n,
+                row: here.is_some(),
+                lines: vec![line],
+                by,
+                when: first.map(|w| w.at.clone()).unwrap_or_default(),
+            }),
+        }
+    }
+    out
+}
+
+/// The paragraphs before or after `a` that say where it goes: the nearest
+/// that has words, or all those of the row beside it.
+fn beside(all: &[Paragraph], a: &Addition, new: &HashSet<usize>, before: bool) -> Vec<usize> {
+    let table = |n: usize| all[n].cell.map(|(table, ..)| table);
+    let row = |n: usize| all[n].cell.map(|(table, row, _)| (table, row));
+    let says = |n: &usize| !new.contains(n) && !all[*n].before().iter().all(|c| c.is_whitespace());
+    let nearest = match before {
+        true => (0..a.at.start).rev().find(says),
+        false => (a.at.end..all.len()).find(says),
+    };
+    match nearest.filter(|n| table(*n) == table(a.at.start)) {
+        Some(n) if a.row => (0..all.len()).filter(|m| row(*m) == row(n)).collect(),
+        Some(n) => vec![n],
+        None => Vec::new(),
+    }
+}
+
+/// Whether the document has the rows of `a` already.
+fn has_rows(a: &Addition, places: &[Stretch]) -> bool {
+    let cells = a.lines.iter().flatten().map(|(_, words)| words);
+    let read = |t: &str| folded(&t.chars().collect::<Vec<_>>());
+    let cells: Vec<String> = cells.map(|w| read(w)).filter(|w| !w.is_empty()).collect();
+    let there: Vec<String> = (places.iter().map(|p| folded(&p.text())))
+        .filter(|w| !w.is_empty())
+        .collect();
+    !cells.is_empty() && there.windows(cells.len()).any(|w| w == cells)
+}
+
+/// `a` as one change, or as what is only told of where there is no place
+/// for it.
+fn add(
+    files: &[(String, &Document)],
+    a: &Addition,
+    all: &[Paragraph],
+    new: &HashSet<usize>,
+    found: &[Option<usize>],
+    places: &[Stretch],
+) -> Vec<Proposal> {
+    let words = |line: &Vec<(LineKind, String)>| {
+        let words: Vec<&str> = line.iter().map(|(_, w)| w.as_str()).collect();
+        words.join(" | ")
+    };
+    for below in [true, false] {
+        for n in beside(all, a, new, below) {
+            let Some(place) = found[n].map(|s| &places[s]) else {
+                continue;
+            };
+            let doc = files[place.doc].1;
+            let (Some(first), Some(last)) = (place.cells.first(), place.cells.last()) else {
+                continue;
+            };
+            let (at, act) = if a.row {
+                let cells =
+                    |line: &Vec<(LineKind, String)>| line.iter().map(|(_, w)| w.clone()).collect();
+                let rows = a.lines.iter().map(cells).collect();
+                (first.range.start, Act::Rows { rows, below })
+            } else if place.alone {
+                let lines: Vec<_> = a.lines.iter().flatten().cloned().collect();
+                let (above, under) = if below {
+                    (Vec::new(), lines)
+                } else {
+                    (lines, Vec::new())
+                };
+                let act = Act::Words {
+                    words: String::new(),
+                    above,
+                    below: under,
+                };
+                let at = if below {
+                    last.range.end
+                } else {
+                    first.range.start
+                };
+                (at, act)
+            } else {
+                continue;
+            };
+            let take = Take {
+                from: at,
+                to: at,
+                was: String::new(),
+                act,
+            };
+            if doc.take(std::slice::from_ref(&take)).is_err() {
+                continue;
+            }
+            let text = all[n].before();
+            let lines: Vec<String> = a.lines.iter().map(words).collect();
+            return vec![Proposal {
+                by: a.by.clone(),
+                at: a.when.clone(),
+                before: match below && !a.row {
+                    true => text[text.len().saturating_sub(AROUND)..].iter().collect(),
+                    false => String::new(),
+                },
+                removed: String::new(),
+                added: match a.row {
+                    true => lines.join("\n"),
+                    false if below => format!("\n{}", lines.join("\n")),
+                    false => format!("{}\n", lines.join("\n")),
+                },
+                after: match below || a.row {
+                    true => String::new(),
+                    false => text.iter().take(AROUND).collect(),
+                },
+                joins: false,
+                row: a.row,
+                file: Some(files[place.doc].0.clone()),
+                near: Some(word_at(doc.source(), &(at..at))),
+                take: Some(take),
+                why: None,
+            }];
+        }
+    }
+    let told = |line| Proposal {
+        by: a.by.clone(),
+        at: a.when.clone(),
+        row: a.row,
+        ..whole(String::new(), words(line))
+    };
+    a.lines.iter().map(told).collect()
 }
 
 /// The whole of the word that `at` is in.
@@ -918,6 +1178,7 @@ fn whole(removed: String, added: String) -> Proposal {
         added,
         after: String::new(),
         joins: false,
+        row: false,
         file: None,
         near: None,
         take: None,
@@ -979,6 +1240,7 @@ fn offer(
         added: e.added.clone(),
         after: text(e.at.end..(e.at.end + AROUND).min(old.len())),
         joins: false,
+        row: false,
         file: place.map(|s| files[s.doc].0.clone()),
         near: place.and_then(|s| {
             let at = pair
@@ -1244,6 +1506,31 @@ impl Document {
         Ok(())
     }
 
+    /// Puts `rows` under or over the row of the table that `at` is in.
+    fn add_rows(&mut self, at: usize, rows: &[Vec<String>], below: bool) -> Result<(), EditError> {
+        let mut at = at;
+        let change = match below {
+            true => TableChange::RowBelow,
+            false => TableChange::RowAbove,
+        };
+        // Over a row the last comes first.
+        let order: Vec<&Vec<String>> = match below {
+            true => rows.iter().collect(),
+            false => rows.iter().rev().collect(),
+        };
+        for cells in order {
+            let (call, row, _) = self.cell_at(at).ok_or(EditError::WrongKind)?;
+            let (patch, caret) = self.change_table(call, row, 0, change)?;
+            self.apply(&patch)?;
+            let cell = |(n, words): (usize, &String)| (0, n, escape_text(words, None, None));
+            let cells: Vec<_> = cells.iter().enumerate().map(cell).collect();
+            let (patch, caret) = self.fill_cells(caret, &cells)?;
+            self.apply(&patch)?;
+            at = caret;
+        }
+        Ok(())
+    }
+
     fn take_one(&mut self, t: &Take) -> Result<(), EditError> {
         // Words taken out of a paragraph have moved the end of it.
         let to = if t.act == Act::Join { t.from } else { t.to };
@@ -1263,6 +1550,7 @@ impl Document {
                 let patch = self.run_on(block)?;
                 return self.apply(&patch).map(drop);
             }
+            Act::Rows { rows, below } => return self.add_rows(t.from, rows, *below),
             Act::Words {
                 words,
                 above,

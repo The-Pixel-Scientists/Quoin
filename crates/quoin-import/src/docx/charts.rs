@@ -15,6 +15,14 @@ use crate::xml::{attr, child, elements, words};
 /// colours that can be told apart.
 const MOST_DRAWN: usize = 8;
 
+/// A place further along than this is a mistake, or meant to fill the memory:
+/// Word draws no more points in a series.
+const MOST_POINTS: usize = 32_000;
+
+/// More points of SmartArt than this are left out, as those of a file made to
+/// go round in circles would never end.
+const MOST_ITEMS: usize = 2_000;
+
 /// Deeper than this the points of SmartArt are left out.
 const MOST_LEVELS: usize = 8;
 
@@ -193,7 +201,8 @@ fn said(node: Node) -> Vec<(usize, String)> {
             Ok(n) if number => written(n, &form),
             _ => word.split_whitespace().collect::<Vec<_>>().join(" "),
         };
-        Some((attr(p, "idx")?.parse().ok()?, word))
+        let at = attr(p, "idx")?.parse().ok()?;
+        (at < MOST_POINTS).then_some((at, word))
     };
     points.filter_map(read).collect()
 }
@@ -366,7 +375,7 @@ pub(super) fn smart_art(part: &str) -> Option<Block> {
         }
     }
     under.values_mut().for_each(|points| points.sort_unstable());
-    list_under(top?, &said, &under, 0)
+    list_under(top?, &said, &under, 0, &mut 0)
 }
 
 fn list_under(
@@ -374,14 +383,19 @@ fn list_under(
     said: &HashMap<&str, String>,
     under: &HashMap<&str, Vec<(usize, &str)>>,
     level: usize,
+    seen: &mut usize,
 ) -> Option<Block> {
     if level == MOST_LEVELS {
         return None;
     }
     let mut items = Vec::new();
     for (_, id) in under.get(point)? {
+        *seen += 1;
+        if *seen > MOST_ITEMS {
+            break;
+        }
         let words = said.get(id).filter(|w| !w.is_empty());
-        let inside = list_under(id, said, under, level + 1);
+        let inside = list_under(id, said, under, level + 1, seen);
         let words = words.map(|w| Block::Paragraph(vec![Inline::Text(w.clone())]));
         let item: Vec<Block> = words.into_iter().chain(inside).collect();
         if !item.is_empty() {
@@ -399,6 +413,22 @@ fn list_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_made_to_never_end_does() {
+        let link = "<cxn srcId=\"1\" destId=\"1\" srcOrd=\"0\"/>".repeat(100);
+        let part = format!(
+            "<dataModel><ptLst><pt modelId=\"1\" type=\"doc\"/></ptLst><cxnLst>{link}</cxnLst></dataModel>"
+        );
+        assert!(smart_art(&part).is_none());
+        let far = |at: u64| {
+            format!(
+                "<chartSpace><chart><plotArea><lineChart><ser><val><numRef><numCache><pt idx=\"0\"><v>1</v></pt><pt idx=\"{at}\"><v>2</v></pt></numCache></numRef></val></ser></lineChart></plotArea></chart></chartSpace>"
+            )
+        };
+        assert_eq!(Chart::read(&far(u64::MAX)).unwrap().csv.lines().count(), 2);
+        assert_eq!(Chart::read(&far(3)).unwrap().csv.lines().count(), 5);
+    }
 
     #[test]
     fn a_number_is_as_a_person_would_write_it() {

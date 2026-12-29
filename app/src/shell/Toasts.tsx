@@ -26,7 +26,8 @@ function One({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   useEffect(() => {
     done.current = onDone;
   });
-  const wait = toast.tone === 'danger' || toast.action ? 9000 : 5000;
+  // Long enough to read, about ten letters a second and time to look there.
+  const wait = Math.max(toast.tone === 'danger' || toast.action ? 9000 : 5000, Math.min(2500 + toast.text.length * 100, 20_000));
   useEffect(() => {
     if (held) return;
     const t = setTimeout(() => done.current(), wait);

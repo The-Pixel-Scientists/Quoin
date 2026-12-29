@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { readClipboard, readCopied } from './clipboard.ts';
+import { readClipboard, readCopied, withPaths } from './clipboard.ts';
 import type { Rich, RichRun } from './clipboard.ts';
 import { Copier } from './copied.ts';
 import { build } from './model.ts';
@@ -103,15 +103,69 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
 
   it('as plain text, with its paragraphs, lists and tables still apart (issue #270)', () => {
     const word = '<p class=MsoNormal>The <b>first</b>.</p><p class=MsoNormal>The second.</p>';
-    expect(readCopied(word, true).blocks).toEqual([p('The first.'), p('The second.')]);
+    expect(readCopied(word, { plain: true }).blocks).toEqual([p('The first.'), p('The second.')]);
     expect(readClipboard('<p>One line.</p><p>Another.</p>')).toEqual([p('One line.'), p('Another.')]);
-    expect(readCopied('<h2>Ports</h2><ul><li><a href="https://a.org">Whitby</a><ul><li><i>Quay</i></li></ul></li></ul>', true).blocks).toEqual([p('Ports'), { type: 'list', items: [[p('Whitby'), { type: 'list', items: [[p('Quay')]] }]] }]);
+    expect(readCopied('<h2>Ports</h2><ul><li><a href="https://a.org">Whitby</a><ul><li><i>Quay</i></li></ul></li></ul>', { plain: true }).blocks).toEqual([p('Ports'), { type: 'list', items: [[p('Whitby'), { type: 'list', items: [[p('Quay')]] }]] }]);
     // Quoin's own text is set out already.
-    expect(readCopied('<p class="q-block">One</p><p class="q-block">Two <b>so</b></p>', true).blocks).toBeNull();
+    expect(readCopied('<p class="q-block">One</p><p class="q-block">Two <b>so</b></p>', { plain: true }).blocks).toBeNull();
   });
 
   it('counts the pictures it leaves out, but not the dots that count readers', () => {
     expect(readCopied('<p>A <b>b</b><img src="file:///C:/x/clip_image001.png"></p><img src="https://a.org/t.gif" width="1" height="1">').pictures).toBe(1);
+  });
+
+  /** A picture as Word has it in RTF: whole, and again for old programs. */
+  const inRtf = (kind: string, digits: string, goal: number, scale = 100) =>
+    `{\\*\\shppict{\\pict{\\*\\picprop\\shplid1025{\\sp{\\sn shapeType}{\\sv 75}}}\\picscalex${scale}\\picscaley${scale}\\picwgoal${goal}\\pichgoal900\\${kind}\\bliptag1{\\*\\blipuid 00ff}\n${digits.slice(0, 4)}\r\n${digits.slice(4)}}}{\\nonshppict{\\pict\\picwgoal${goal}\\wmetafile8 0100}}`;
+
+  it('from Word, with its pictures out of the same copy as RTF (issue #555)', async () => {
+    const img = (n: number, width: number, more = '') => `<img width=${width} height=60 src="file:///C:/Temp/clip_image00${n}.png" v:shapes="Picture_x0020_${n}"${more}>`;
+    const html = `<p class=MsoNormal align=center style='text-align:center'>${img(1, 200, ' alt="A quay at dawn"')}</p><p class=MsoCaption align=center>Figure <!--[if supportFields]>SEQ<![endif]-->1<!--[if supportFields]><![endif]-->: The quay</p>
+      <p class=MsoNormal>Words ${img(2, 100)} more.</p><p class=MsoNormal>${img(3, 50)}</p><img width=1 height=1 src="https://a.org/x.gif">`;
+    const rtf = `{\\rtf1{\\header ${inRtf('pngblip', 'aaaaaaaa', 3000)}}${inRtf('pngblip', '89504e470d', 6000, 50)}\\par Words ${inRtf('jpegblip', 'ffd8ffe0', 1500)} more.\\par ${inRtf('emfblip', '01000000', 750)}}`;
+    const { blocks, files, pictures, word } = readCopied(html, { rtf: () => rtf });
+    expect(blocks).toEqual([
+      { type: 'picture', path: '', file: 0, alt: 'A quay at dawn', width: 5.29, caption: [{ text: 'The quay' }] },
+      p('Words more.'),
+      { type: 'picture', path: '', file: 1, alt: '', width: 2.65 },
+    ]);
+    expect(files.map((f) => [f.name, f.type])).toEqual([['picture.png', 'image/png'], ['picture.jpg', 'image/jpeg']]);
+    expect([...new Uint8Array(await files[0]!.arrayBuffer())]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d]);
+    // The last is a drawing of Windows' own, which stays behind.
+    expect([pictures, word]).toEqual([1, true]);
+    // Where one copy has more than the other, they go by their widths.
+    const fewer = readCopied(html, { rtf: () => `{\\rtf1 ${inRtf('jpegblip', 'ffd8ffe0', 1500)}}` });
+    expect([fewer.pictures, fewer.files.map((f) => f.name)]).toEqual([2, ['picture.jpg']]);
+    // One with no file has its caption as words.
+    expect(withPaths(blocks!, [null, 'assets/picture.jpg'])).toEqual([p('The quay'), p('Words more.'), { type: 'picture', path: 'assets/picture.jpg', alt: '', width: 2.65 }]);
+  });
+
+  it('from Word, with colours, captions over tables, sides and its table of contents (issue #555)', () => {
+    const html = `<h1>Contents</h1><p class=MsoToc1><a href="#_Toc1">Tides<span style='display:none'>. 1</span></a></p><p class=MsoToc2><a href="#_Toc2">High</a></p>
+      <h1 style='color:#1F3864'>Tides</h1>
+      <p class=MsoNormal>Mind the <span style='color:#A32020'>red <span style='color:windowtext'>and</span> flag</span>, <span style='color:black'>always</span>.</p>
+      <p class=MsoCaption>Table 2.1. Heights</p>
+      <table class=MsoTableGrid><tr><td><p class=MsoNormal><b>Port</b></p></td><td><p class=MsoNormal align=right style='text-align:right'><b>Metres</b></p></td></tr><tr><td><p class=MsoNormal>Hull</p></td><td align=right><p class=MsoNormal>7</p></td></tr></table>
+      <p class=MsoListBullet style='mso-list:l1 level1 lfo1'><span style='mso-list:Ignore'>·<span>  </span></span>Boats</p>
+      <p class=MsoListBullet2 style='mso-list:l6 level1 lfo2'><span style='mso-list:Ignore'>·<span>  </span></span>Tugs</p>
+      <p class=MsoListNumber style='mso-list:l3 level1 lfo3'><span style='mso-list:Ignore'>3.<span>  </span></span>Count</p>`;
+    const cell = (...of: (string | RichRun)[]) => ({ blocks: [p(...of)], columns: 1, rows: 1 });
+    expect(readClipboard(html)).toEqual([
+      { type: 'contents', of: 'headings', title: 'Contents' },
+      { type: 'heading', level: 1, runs: [{ text: 'Tides' }] },
+      p('Mind the ', { text: 'red ', colour: '#a32020' }, 'and', { text: ' flag', colour: '#a32020' }, ', always.'),
+      { type: 'table', header: 1, rows: [[cell(strong('Port')), { ...cell(strong('Metres')), side: 'right' }], [cell('Hull'), { ...cell('7'), side: 'right' }]], caption: [{ text: 'Heights' }] },
+      { type: 'list', items: [[p('Boats'), { type: 'list', items: [[p('Tugs')]] }]] },
+      { type: 'list', start: 3, items: [[p('Count')]] },
+    ]);
+  });
+
+  it('from Excel, whose cells have their look in rules at the top (issue #555)', () => {
+    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><style>
+<!-- td {color:black;} .xl65 {font-weight:700;} .xl66 {mso-number-format:0; text-align:center;} --></style></head>
+<body><table><tr><td class=xl65>Port</td><td class=xl65>Boats</td><td class=xl65>Flag</td></tr><tr><td>Hull</td><td align=right>12</td><td class=xl66>B</td></tr></table></body></html>`;
+    const [table] = readClipboard(html)!;
+    expect(table).toMatchObject({ header: 1, rows: [[{}, {}, {}], [{ blocks: [p('Hull')] }, { side: 'right' }, { side: 'center' }]] });
   });
 
   it('has a bibliography’s entries as paragraphs, not bullets', () => {
@@ -164,7 +218,7 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect(readClipboard('<p>Ask <span contenteditable="false">@Sam</span> <b>now</b></p>')).toEqual([p('Ask @Sam ', strong('now'))]);
     for (const start of ['-1', '1.5', 'x', '']) expect(readClipboard(`<ol start="${start}"><li>A</li></ol>`)).toEqual([{ type: 'list', start: 1, items: [[p('A')]] }]);
     const table = readClipboard('<table><caption>Ports</caption><tr><td colspan="-2">A</td><td rowspan="1.5">B</td></tr></table>');
-    expect(table).toEqual([p('Ports'), { type: 'table', header: 0, rows: [[{ blocks: [p('A')], columns: 1, rows: 1 }, { blocks: [p('B')], columns: 1, rows: 1 }]] }]);
+    expect(table).toEqual([{ type: 'table', header: 0, rows: [[{ blocks: [p('A')], columns: 1, rows: 1 }, { blocks: [p('B')], columns: 1, rows: 1 }]], caption: [{ text: 'Ports' }] }]);
   });
 
   it('is nothing when it is only plain words, which paste from the plain text', () => {
@@ -205,6 +259,21 @@ describe('pasting', () => {
     // Only that once.
     paste(copied);
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
+  });
+
+  it('puts the pictures of a paste in the document first, and says which it could not (issue #555)', async () => {
+    const edits: Edit[] = [];
+    const [said, done] = [vi.fn(), vi.fn()];
+    const saved = vi.fn(async (files: File[]) => ({ paths: files.map((_, i) => (i === 0 ? 'assets/picture.png' : null)), done }));
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={said} onPastedFiles={saved} />);
+    act(() => ref.current!.reveal(at));
+    const img = `<img src="data:image/png;base64,${btoa('png')}" width="96" alt="A crane">`;
+    const kinds: Record<string, string> = { 'text/plain': 'Look', 'text/html': `<p>Look</p>${img}<p>and</p>${img}` };
+    fireEvent(screen.getByRole('textbox'), Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { getData: (k: string) => kinds[k] ?? '', items: [], files: [], types: Object.keys(kinds) } }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'pasteRich', at, blocks: [p('Look'), { type: 'picture', path: 'assets/picture.png', alt: 'A crane', width: 2.54 }, p('and')], text: 'Look' }]));
+    await waitFor(() => expect(said).toHaveBeenCalledWith('A picture was left out of what you pasted. Copy it on its own and paste it here, or choose Picture.'));
+    expect(done).toHaveBeenCalledTimes(1);
   });
 
   it('has the shell read plain text, which may be written in Markdown (#529)', async () => {

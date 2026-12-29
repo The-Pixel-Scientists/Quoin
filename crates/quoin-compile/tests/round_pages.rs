@@ -60,6 +60,17 @@ fn latex_and_the_web_draw_it() {
     assert!(page.contains("border: 5px double"), "{page}");
     let page = export(None, &ExportFormat::Html, "");
     assert!(!page.contains("5px double"));
+    // In a colour of its own.
+    let mut document = Document::open("Words.\n", Config::default());
+    let mut running = document.running();
+    running.frame = Some(Frame::Thin);
+    running.frame_colour = Some("#1f3a5f".into());
+    let patch = document.set_running(&running).unwrap();
+    document.apply_locked(&patch).unwrap();
+    let page = export_of(document.source(), &ExportFormat::Html, "");
+    assert!(page.contains("border: 1px solid #1f3a5f;"), "{page}");
+    let latex = export_of(document.source(), &ExportFormat::Latex, "main.tex");
+    assert!(latex.contains("{\\color[HTML]{1F3A5F}\\fboxsep"), "{latex}");
 }
 
 /// The title in the middle, which a rule of the document says (#430).
@@ -108,4 +119,25 @@ fn headings_stand_where_they_do_on_the_pages() {
         tex.contains("\\usepackage{sectsty}\n\\sectionfont{\\centering}"),
         "{tex}"
     );
+}
+
+/// A long header would push the number onto a line of its own.
+#[test]
+fn a_header_with_nothing_in_the_middle_has_no_stop_there() {
+    let header = |side| {
+        let mut document = Document::open("Words.\n", Config::default());
+        let mut running = document.running();
+        running.numbers = Some("\"1\"".into());
+        running.header = "Moving the boats".into();
+        (running.top, running.side) = (true, side);
+        let patch = document.set_running(&running).unwrap();
+        document.apply_locked(&patch).unwrap();
+        export_of(document.source(), &ExportFormat::Docx, "word/header1.xml")
+    };
+    let right = header(quoin_source::Side::Right);
+    assert_eq!(right.matches("<w:tab/>").count(), 1, "{right}");
+    assert!(!right.contains("w:val=\"center\""), "{right}");
+    let middle = header(quoin_source::Side::Center);
+    // The style has one.
+    assert!(!middle.contains("<w:tabs>"), "{middle}");
 }

@@ -11,7 +11,7 @@ use super::tabs::Tab;
 use super::{Word, words_in};
 use quoin_source::{DOTS, TO_RIGHT};
 
-use crate::model::{BOXES, Block, Inline, Mark, plain};
+use crate::model::{Align, BOXES, Block, Inline, Mark, plain};
 use crate::xml::{attr, child, elements};
 
 /// The longest that one of them is.
@@ -187,8 +187,8 @@ pub(super) fn goes_on<'a>(
 ) -> Option<&'a mut Vec<Inline>> {
     let (words, at_side) = match last? {
         Block::Paragraph(words) => (words, false),
-        Block::Aligned(crate::model::Align::Right, inside) => match inside.as_mut_slice() {
-            [Block::Paragraph(words)] => (words, true),
+        Block::Aligned(side, inside) => match inside.as_mut_slice() {
+            [Block::Paragraph(words)] => (words, *side == Align::Right),
             _ => return None,
         },
         _ => return None,

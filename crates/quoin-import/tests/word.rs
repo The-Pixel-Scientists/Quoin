@@ -2674,8 +2674,17 @@ fn the_lines_of_an_address_stay_together() {
         ),
         "{made}"
     );
+    // The same in the middle, as on an invitation.
+    let middle = r#"<w:jc w:val="center"/>"#;
+    let made = words(&[
+        line(middle, "on Saturday 5 June"),
+        line(middle, "at 7 for 7.30 pm"),
+    ]);
+    let want = "#align(center)[on Saturday 5 June \\ at 7 for 7.30 pm]";
+    assert!(made.ends_with(want), "{made}");
     // Tidy up the document makes headings, lists and the like of these.
     for (first, second) in [
+        (line(right, "Quay"), line(middle, "Harbour")),
         (bold("Apologies"), line("", "Jo Marsh")),
         (line("", "1. Apologies"), line("", "2. Minutes")),
         (line("", "• Nets"), line("", "• Ropes")),

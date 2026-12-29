@@ -32,6 +32,9 @@ pub enum Fix {
     Sources(String),
     /// Point it at something else, which is for the person to choose.
     Pointer,
+    /// Get the font Aptos from Microsoft, whose page for it only Quoin's shell
+    /// has the address of.
+    Aptos,
 }
 
 /// As many places as are told of.

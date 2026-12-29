@@ -815,7 +815,7 @@ impl Document {
 
     /// The innermost table with `at` in one of its cells, and the cell's row
     /// and column.
-    fn cell_at(&self, at: usize) -> Option<(Range<usize>, usize, usize)> {
+    pub(crate) fn cell_at(&self, at: usize) -> Option<(Range<usize>, usize, usize)> {
         let mut calls = Vec::new();
         let mut from = 0;
         let mut node = Some(self.src.root());

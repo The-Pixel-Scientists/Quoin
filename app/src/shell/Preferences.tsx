@@ -5,7 +5,7 @@
 // lives here, in Preferences, with the appearance, the page colour and the
 // reading font and the shortcut tips. Every change applies at once.
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
@@ -55,10 +55,15 @@ export function FirstOpen() {
 }
 
 /** A row of choices that behaves as one radio group. */
-function Choices<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+function Choices<T extends string | number>({ label, value, options, onChange, first = false }: { /** The window opens on it. */ first?: boolean; label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   const name = useId();
+  const group = useRef<HTMLFieldSetElement>(null);
+  // Focus alone leaves the choice at the very foot of the window.
+  useEffect(() => {
+    if (first) group.current?.scrollIntoView?.({ block: 'center' });
+  }, [first]);
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset ref={group} className="flex flex-col gap-2">
       <legend className="mb-2 text-sm font-medium">{label}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
@@ -69,7 +74,7 @@ function Choices<T extends string | number>({ label, value, options, onChange }:
               o.id === value ? 'border-accent bg-accent-soft font-semibold' : 'border-divider hover:border-edge',
             )}
           >
-            <input type="radio" name={name} className="sr-only" checked={o.id === value} onChange={() => onChange(o.id)} />
+            <input type="radio" name={name} className="sr-only" checked={o.id === value} data-autofocus={(first && o.id === value) || undefined} onChange={() => onChange(o.id)} />
             {o.label}
           </label>
         ))}
@@ -79,7 +84,7 @@ function Choices<T extends string | number>({ label, value, options, onChange }:
 }
 
 /** Who looks for slips of grammar, and where LanguageTool is (issue #288). */
-function GrammarSettings() {
+function GrammarSettings({ first }: { first: boolean }) {
   const { prefs, setPrefs, backend } = useStore();
   const [there, setThere] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
@@ -100,6 +105,7 @@ function GrammarSettings() {
       </h3>
       <p className="-mt-2 text-sm text-muted">Puts two lines under what may be a slip, such as “could of” or “the the”. Press F7 on one, or right-click it, to see why. Your words stay on this computer.</p>
       <Choices<Grammar>
+        first={first}
         label="Checked by"
         value={prefs.grammar}
         options={[
@@ -205,7 +211,10 @@ function SwapSettings({ first: starts }: { first: boolean }) {
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange, workspace, starters = [], at }: { /** Where it opens, if not at the top. */ at?: 'swaps' | undefined; open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
+/** What Find anything can open Preferences at. */
+export type PreferencesPart = 'swaps' | 'spelling' | 'grammar';
+
+export function PreferencesDialog({ open, onOpenChange, workspace, starters = [], at }: { /** Where it opens, if not at the top. */ at?: PreferencesPart | undefined; open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
   const { prefs, setPrefs, say, backend } = useStore();
   return (
     <Dialog
@@ -322,6 +331,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
             </h3>
             <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document. It leaves a document that is not in English alone.</p>
             <Choices<Spelling>
+              first={at === 'spelling'}
               label="Dictionary"
               value={prefs.spelling}
               options={[
@@ -333,7 +343,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
             />
           </section>
           <SwapSettings first={at === 'swaps'} />
-          {backend.grammar && <GrammarSettings />}
+          {backend.grammar && <GrammarSettings first={at === 'grammar'} />}
           {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
           <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
           <AssistantSettings />

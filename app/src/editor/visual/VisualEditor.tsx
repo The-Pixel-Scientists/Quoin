@@ -28,8 +28,9 @@ import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
 import { Copier, copiedText, heldCopy, hold } from './copied.ts';
 import type { HeldCopy } from './copied.ts';
-import { readCopied } from './clipboard.ts';
+import { readCopied, withPaths } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
+import { SvgPictures } from './svgPictures.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { dragEdge, edgeUnder } from './columnDrag.ts';
@@ -354,6 +355,8 @@ interface Props {
   onDropFiles?: (data: DataTransfer, at: number | null) => void;
   /** The copied picture, for a paste that brought nothing; empty when there is none. */
   pastedPicture?: (() => Promise<ArrayBuffer>) | undefined;
+  /** Puts the pictures of a paste in the document's folder. `done`, once the words are in, takes back those that nothing names. */
+  onPastedFiles?: ((files: File[]) => Promise<{ paths: (string | null)[]; done: () => void }>) | undefined;
   file: string;
   view: EditorView;
   /** Basic hides the document's settings (#124); the cursor steps past them. */
@@ -990,13 +993,15 @@ const sidesOf = (sides: HeadingSides) => Object.fromEntries(Object.entries(sides
 
 const NO_SWAPS: readonly Swap[] = [];
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, indentedAll = false, ruled = false, captionsAbove = false, light = false, headingSides = NO_SIDES, swaps = NO_SWAPS, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, indentedAll = false, ruled = false, captionsAbove = false, light = false, headingSides = NO_SIDES, swaps = NO_SWAPS, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, onPastedFiles }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
   cites.current = citations;
   const looks = useRef(drawings);
   looks.current = drawings;
+  const charts = useRef(new SvgPictures());
+  useEffect(() => charts.current.ready([...drawings.values()].flatMap((d) => d.svg ?? [])), [drawings]);
   const sums = useRef(equations);
   sums.current = equations;
   const names = useRef(chapters);
@@ -1041,7 +1046,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const escaped = useRef(false);
   /** Whether the key just pressed goes to the start of a line. */
   const homing = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides, swaps });
+  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, onPastedFiles, language, headingSides, swaps });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -1081,7 +1086,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides, swaps };
+  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, onPastedFiles, language, headingSides, swaps };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -1907,7 +1912,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!first) waiting.current = typed;
         return true;
       },
-      clipboardSerializer: new Copier((node) => [...shownPictures.current].find((p) => p.node.eq(node))?.asData() ?? null),
+      clipboardSerializer: new Copier((node) => [...shownPictures.current].find((p) => p.node.eq(node))?.asData() ?? null, (svg) => charts.current.drawn(svg)),
       clipboardTextSerializer: copiedText,
       handlePaste(view, event) {
         const data = event.clipboardData;
@@ -1920,10 +1925,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           picture(data);
           return true;
         }
-        const { blocks, pictures: left, id } = readCopied(data?.getData('text/html') ?? '', plain, isFromRight(latest.current.language));
+        const { blocks, pictures: left, files, word, id } = readCopied(data?.getData('text/html') ?? '', { plain, fromRight: isFromRight(latest.current.language), rtf: () => data?.getData('text/rtf') ?? '' });
         const held = plain ? null : heldCopy(id);
         if (held) {
-          const words = replaceSelection(text, blocks ?? []);
+          const words = replaceSelection(text, blocks ? withPaths(blocks, []) : []);
           void run((bb, state) => words(bb, state).map((e) => (e.op === 'pasteRich' ? { op: 'pasteHeld', at: e.at, held } : e)), true).then(async (why) => {
             if (why === null || (await run(words)) !== null) return;
             // The cells of a table go in those of another.
@@ -1939,10 +1944,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         if (text || blocks) {
-          void run(replaceSelection(text, blocks ?? (plain ? 'plain' : true))).then((refused) => {
-            // A web page or Word hands over only where a picture is, not the picture (#270).
-            if (refused === null && left > 0) latest.current.onRefused(`${left === 1 ? 'A picture was' : `${left} pictures were`} left out of what you pasted. Copy ${left === 1 ? 'it' : 'each one'} on its own and paste it here, or choose Picture.`);
-          });
+          void (async () => {
+            const { onPastedFiles } = latest.current;
+            const saved = files.length > 0 && onPastedFiles ? await onPastedFiles(files) : null;
+            const paths = saved?.paths ?? [];
+            const refused = await run(replaceSelection(text, blocks ? withPaths(blocks, paths) : plain ? 'plain' : true));
+            saved?.done();
+            // A web page hands over only where a picture is, not the picture (#270).
+            const missing = left + files.length - paths.filter((p) => p !== null).length;
+            if (refused !== null || missing === 0) return;
+            const next = word && missing > 1 ? 'Copy each one on its own and paste it here, or choose Import to bring in the whole Word file.' : `Copy ${missing === 1 ? 'it' : 'each one'} on its own and paste it here, or choose Picture.`;
+            latest.current.onRefused(`${missing === 1 ? 'A picture was' : `${missing} pictures were`} left out of what you pasted. ${next}`);
+          })();
         }
         // Nothing the page can see. On Linux that may be a picture.
         else void latest.current.pastedPicture?.().then((png) => png.byteLength > 0 && !view.isDestroyed && picture(asDropped([new File([png], 'image.png', { type: 'image/png' })])), latest.current.onRefused);
