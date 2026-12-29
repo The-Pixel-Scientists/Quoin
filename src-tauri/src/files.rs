@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use quoin_compile::pdf_pages;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
@@ -275,6 +276,8 @@ pub enum FileKind {
     Data,
     /// Pictures Typst can place (#121).
     Picture,
+    /// A PDF whose pages go in (#531).
+    Papers,
     /// References to cite from (#187).
     Bibliography,
 }
@@ -283,7 +286,7 @@ impl FileKind {
     fn folder(self) -> &'static str {
         match self {
             Self::Data => "data",
-            Self::Picture => "assets",
+            Self::Picture | Self::Papers => "assets",
             // Beside the text, where a reference manager would put it.
             Self::Bibliography => "",
         }
@@ -293,6 +296,7 @@ impl FileKind {
         match self {
             Self::Data => "Add a data file",
             Self::Picture => "Add a picture",
+            Self::Papers => "Add the pages of a PDF",
             Self::Bibliography => "Add a bibliography",
         }
     }
@@ -304,6 +308,7 @@ impl FileKind {
                 "Pictures",
                 &["png", "jpg", "jpeg", "gif", "svg", "webp", "pdf"],
             ),
+            Self::Papers => ("PDF", &["pdf"]),
             Self::Bibliography => ("Bibliographies", &["bib", "yml", "yaml"]),
         }
     }
@@ -504,6 +509,7 @@ fn dropped_name(kind: FileKind, name: &str) -> Result<&Path, String> {
         return Err(match kind {
             FileKind::Data => format!("{name} is not a CSV or JSON file."),
             FileKind::Picture => format!("{name} is not a picture Quoin can place."),
+            FileKind::Papers => format!("{name} is not a PDF."),
             FileKind::Bibliography => format!("{name} is not a .bib or .yml bibliography."),
         });
     }
@@ -647,6 +653,55 @@ pub async fn picture<R: Runtime>(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// How wide and high each page of the PDF is that `file` names as `path`, in
+/// points (#531).
+#[tauri::command]
+pub async fn pdf_pages<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    file: String,
+    path: String,
+) -> Result<Vec<(f32, f32)>, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || pdf_pages::pages_of(pdf(&open, &file, &path)?))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How many dots the longer side of a page has in the writing, where it is
+/// drawn small, and where it is as wide as the words.
+const SMALL: u32 = 440;
+const LARGE: u32 = 1600;
+
+/// A picture of page `page` of that PDF, counted from 1.
+#[tauri::command]
+pub async fn pdf_page<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    file: String,
+    path: String,
+    page: usize,
+    small: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dots = if small { SMALL } else { LARGE };
+        pdf_pages::picture_of_page(pdf(&open, &file, &path)?, page, dots)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What is in the PDF that `file` names as `path`. The document is free again
+/// while its pages are drawn.
+fn pdf(open: &Mutex<Open>, file: &str, path: &str) -> Result<Vec<u8>, String> {
+    let open = open.lock().map_err(|e| e.to_string())?;
+    let bytes = open.compiler.picture_beside(file, path);
+    let bytes = bytes.ok_or_else(|| format!("There is no PDF at {path}."))?;
+    Ok(bytes.to_vec())
 }
 
 #[cfg(test)]

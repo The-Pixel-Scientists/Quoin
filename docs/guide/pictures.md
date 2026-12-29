@@ -36,6 +36,30 @@ To add one, choose **Picture** above the page, drop the file on the writing, or 
   one chooses it, and a second press deletes it. For a table, **More** has **Delete
   table**.
 
+## The pages of a PDF
+
+A paper that goes with a set of minutes, or a scanned letter in an appendix, is usually
+a PDF. To put it in the document, press Ctrl+K and type `pdf`, then choose **Add the pages
+of a PDF…**. Choosing or dropping a PDF of several pages where a picture goes asks the
+same.
+
+- **What it is** is for people who cannot see the pages. A screen reader says it for each,
+  with its number.
+- **Which pages** has all of them at first. Write some like `1-3, 5`, in the order you want
+  them.
+- **Each on a page of its own** fills a page with each, edge to edge, and turns the page
+  where the PDF's is on its side. Your page numbers go on counting, but do not show on
+  them. In Word and LaTeX each has a page inside the margins, as there it is a picture.
+- **In the text, as pictures** puts one under another among the words.
+
+The writing shows them small, up to the first 12. Click them to choose other pages or to
+take them out.
+
+A PDF you export holds the pages as they were, so their words can be searched and copied.
+For PDF/A and PDF/UA they are drawn instead: they look the same, but only what you wrote
+in **What it is** can be read out. If the paper has to be read by everyone, put its words
+in the document too. A PDF that is locked with a password cannot go in.
+
 ## Several together
 
 - For a page of photos, choose several files at once with **Picture**, or drop them on

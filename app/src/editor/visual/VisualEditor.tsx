@@ -35,7 +35,7 @@ import { findIn } from './find.ts';
 import { dragEdge, edgeUnder } from './columnDrag.ts';
 import { written as columnsOf } from './columns.ts';
 import { fitGaps } from './gaps.ts';
-import { NO_LOOKS, PictureView } from './pictures.ts';
+import { NO_LOOKS, PapersView, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
 import { carryOn } from './series.ts';
 import { chartData } from './tableData.ts';
@@ -814,7 +814,7 @@ function lineAt(b: Built, state: EditorState): { from: number; to: number } | nu
   return ['---', '***'].includes(state.doc.textBetween(block.pmFrom, block.pmTo, undefined, '\ufffc').trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
 }
 
-const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', column: 'Column break', chapter: 'Chapter', space: 'Empty space', box: 'Box' };
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', column: 'Column break', chapter: 'Chapter', space: 'Empty space', box: 'Box', papers: 'Pages of a PDF' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
@@ -1000,6 +1000,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
+  const papersViews = useRef(new Set<PapersView>());
   /** What was copied last, when it can be pasted whole. */
   const keeps = useRef<HeldCopy | null>(null);
   // Made once here, not at every render: in a long document it is work.
@@ -1754,6 +1755,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       shownPictures.current.add(one);
       return Object.assign(one, { destroy: () => shownPictures.current.delete(one) });
     };
+    const shownPapers = (node: PMNode) => {
+      const one = new PapersView(node, (key) => pics.current.get(key));
+      papersViews.current.add(one);
+      return Object.assign(one, { destroy: () => papersViews.current.delete(one) });
+    };
     const v = new PMView(host.current, {
       scrollThreshold: EDGES,
       scrollMargin: EDGES,
@@ -1771,6 +1777,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         ...STAYING,
         picture: shownPicture,
         shot: shownPicture,
+        piece: (node, ...rest) => (node.attrs['papers'] ? shownPapers(node) : STAYING['piece']!(node, ...rest)),
       },
       decorations(state) {
         const sp = spelling.current;
@@ -2608,7 +2615,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   }, [misspelt, grammar, commented]);
 
   // A picture that has been read is drawn where it stands.
-  useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
+  useEffect(() => [...shownPictures.current, ...papersViews.current].forEach((p) => p.draw()), [pictures]);
 
   // New bibliography entries change how citations read, and new drawings
   // what comes from data files and the equations, as new names do chapters

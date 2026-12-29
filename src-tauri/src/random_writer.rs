@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use quoin_compile::{Compiler, Level, Location};
+use quoin_compile::{Compiler, ExportFormat, Level, Location};
 use quoin_source::{
     APPENDIX, Arg, COLUMNS, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines,
     NextPage, Place, Restart, Room, RowChange, Shades, TOGETHER, TableChange as Table,
@@ -661,6 +661,19 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             keeps = true;
         }
         if dice.upto(40) == 0 {
+            edits = vec![Edit::InsertPapers {
+                at,
+                papers: quoin_source::Papers {
+                    path: "a.pdf".into(),
+                    pages: (1..=1 + dice.upto(4)).collect(),
+                    wide: vec![2],
+                    said: "7 \"8\" ".into(),
+                    own: dice.upto(2) == 0,
+                },
+            }];
+            keeps = true;
+        }
+        if dice.upto(40) == 0 {
             edits = vec![Edit::InsertMonth {
                 at,
                 // No letters, as those are counted.
@@ -833,6 +846,13 @@ fn random_keys_never_stop_the_pages() {
     std::fs::write(folder.path().join("main.typ"), "").unwrap();
     let place = Location::find(folder.path()).unwrap();
     let mut pages = Compiler::open(&place).unwrap();
+    // As many pages as are ever asked for.
+    pages
+        .set_source("main.typ", "#for n in range(4) { page[] }")
+        .unwrap();
+    let plain = ExportFormat::Pdf { standard: None };
+    let paper = pages.export(&plain).unwrap().remove(0);
+    std::fs::write(folder.path().join("a.pdf"), paper).unwrap();
     let mut stops = |text: &str| -> Vec<String> {
         pages.set_source("main.typ", text).unwrap();
         let said = pages.compile(&HashSet::new()).diagnostics;

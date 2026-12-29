@@ -62,7 +62,8 @@ import { hasNewer, tallyUse } from '../tally/tally.ts';
 import type { TallyChange } from '../tally/tally.ts';
 import { useTally } from '../tally/useTally.ts';
 import { CropDialog } from '../editor/visual/CropDialog.tsx';
-import { canCrop, usePictures, type PictureChange } from '../editor/visual/pictures.ts';
+import { canCrop, isPdf, usePictures, type PictureChange } from '../editor/visual/pictures.ts';
+import { PapersDialog } from '../editor/visual/PapersDialog.tsx';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
@@ -750,7 +751,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box'; at: number; path: string | null; /** Several pictures that go in at once. */ paths?: string[] } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'papers' | 'table' | 'signing' | 'month' | 'blanks' | 'box'; at: number; path: string | null; /** Several pictures that go in at once. */ paths?: string[] } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space' | 'pages'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -875,36 +876,45 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [addRefused, setAddRefused] = useState<string | null>(null);
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
+  const sizesOf = useCallback(async (path: string) => (file && backend.pdfPages ? backend.pdfPages(file, `/${path.replace(/^\//, '')}`) : []), [backend, file]);
+  /** A PDF of several pages is asked about page by page (issue #531). */
+  const asPicture = useCallback(async (paths: readonly string[]) => (paths.length === 1 && isPdf(paths[0]!) && (await sizesOf(paths[0]!)).length > 1 ? 'papers' : 'picture'), [sizesOf]);
+  /** Someone who thinks better of a picture does not find it in the folder later (#219). */
+  const takeBack = useCallback((path: string | null | undefined) => void (path && backend.takeBack?.(path).catch(() => {})), [backend]);
   const add = useCallback(
-    async (kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box') => {
+    async (kind: 'picture' | 'papers' | 'table' | 'signing' | 'month' | 'blanks' | 'box') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
-      if (kind !== 'picture') {
+      if (kind !== 'picture' && kind !== 'papers') {
         pane.current?.focus();
         setAdding({ kind, at: sel.to, path: null });
         return;
       }
       choosing.current = true;
+      let taken: string | null = null;
       try {
-        const paths = backend.addPictures ? await backend.addPictures() : [(await backend.addPicture?.()) ?? null];
+        const paths = kind === 'papers' ? [await backend.addPapers!()] : backend.addPictures ? await backend.addPictures() : [(await backend.addPicture?.()) ?? null];
         const [path] = paths;
         if (!path) return;
+        taken = path;
+        const as = kind === 'papers' ? kind : await asPicture(paths as string[]);
+        taken = null;
         // Held here until the dialog is drawn and holds it.
         holding.current = true;
         pane.current?.focus();
-        setAdding({ kind, at: sel.to, path, ...(paths.length > 1 ? { paths: paths as string[] } : {}) });
+        setAdding({ kind: as, at: sel.to, path, ...(paths.length > 1 ? { paths: paths as string[] } : {}) });
       } catch (e) {
-        say(`The picture could not be copied into the folder: ${e instanceof Error ? e.message : String(e)}`, 'danger');
+        const why = e instanceof Error ? e.message : String(e);
+        say(taken ? why : `The ${kind === 'papers' ? 'PDF' : 'picture'} could not be copied into the folder: ${why}`, 'danger');
+        takeBack(taken);
       } finally {
         choosing.current = false;
       }
     },
-    [backend, say, cursor],
+    [backend, say, cursor, asPicture, takeBack],
   );
   const addPicture = useCallback(() => void add('picture'), [add]);
-  /** Someone who thinks better of a picture does not find it in the folder later (#219). */
-  const takeBack = useCallback((path: string | null | undefined) => void (path && backend.takeBack?.(path).catch(() => {})), [backend]);
   /** A package Typst stopped at, while Quoin asks whether to fetch it (#190). */
   const [packageWanted, setPackageWanted] = useState<string | null>(null);
   /** The picture going into the chosen frame, while Quoin asks about it (#189). */
@@ -1464,9 +1474,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
               }
               // The same picture twice is one file.
               const each = [...new Set(paths)];
+              const as = await asPicture(each).catch((e: unknown) => {
+                each.forEach(takeBack);
+                throw e;
+              });
               setAddRefused(null);
               holding.current = true;
-              setAdding({ kind, at: here() ?? 0, path: each[0]!, ...(each.length > 1 ? { paths: each } : {}) });
+              setAdding({ kind: as, at: here() ?? 0, path: each[0]!, ...(each.length > 1 ? { paths: each } : {}) });
               start = pane.current?.source();
               await closed();
             } else if (kind === 'data') {
@@ -2097,6 +2111,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Delete table', 'table remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom to a circle round square shape profile portrait headshot', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
       onPicture && ['Turn the picture to the right', 'image photo rotate quarter 90 degrees clockwise sideways upside down', withPicture((p) => turnPicture(p))],
+      backend.addPapers && ['Add the pages of a PDF…', 'insert attach attachment append appendix paper papers board pack scan scanned document file merge combine enclose enclosure embed bundle', () => add('papers')],
       onPicture && ['Turn the picture to the left', 'image photo rotate quarter 90 degrees anticlockwise counterclockwise sideways', withPicture((p) => turnPicture(p, 3))],
       onPicture && backend.addPicture && ['Replace the picture…', 'image photo change swap switch another file newer update', withPicture((p) => void replacePicture(p))],
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
@@ -2531,7 +2546,23 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
-      {pieceAt && <PieceDialog {...pieceAt} expert={expert} running={(rest?.main ?? shown?.view)?.running} refused={addRefused} send={sendPiece} onClose={doneAdding} />}
+      {(adding?.kind === 'papers' || pieceAt?.piece?.name === 'papers') && (
+        <PapersDialog
+          key={adding?.path ?? pieceAt?.piece?.block}
+          path={adding?.path ?? null}
+          at={adding?.at ?? 0}
+          {...(pieceAt?.piece?.name === 'papers' ? { now: pieceAt.piece } : {})}
+          english={isEnglish(written)}
+          sizesOf={sizesOf}
+          refused={addRefused}
+          send={sendAdd}
+          onClose={() => {
+            takeBack(adding?.path);
+            doneAdding();
+          }}
+        />
+      )}
+      {pieceAt && pieceAt.piece?.name !== 'papers' && <PieceDialog {...pieceAt} expert={expert} running={(rest?.main ?? shown?.view)?.running} refused={addRefused} send={sendPiece} onClose={doneAdding} />}
       <PicturesDialog
         paths={adding?.paths ?? null}
         at={adding?.at ?? null}
