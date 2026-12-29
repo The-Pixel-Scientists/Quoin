@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pictures and lines of code in the items of a list: a screenshot or a
-//! command belongs to its step, and the numbers go on after it (issue #420). One after the list ends it, and
-//! the next item is number 1 again.
+//! command belongs to its step, and the numbers go on after it (issue #420).
+//! One after the list ends it, and the next item is number 1 again.
 
 use std::ops::Range;
 
@@ -11,7 +11,7 @@ use crate::code::has_own_lines;
 use crate::pictures::{arguments, call_of};
 use crate::wide::UNCOUNTED;
 use crate::{
-    BlockKind, Document, EditError, Patch, callee_name, escape_markup, escape_text, is_item,
+    Block, BlockKind, Document, EditError, Patch, callee_name, escape_markup, escape_text, is_item,
     item_kind, sign_len,
 };
 
@@ -129,11 +129,15 @@ impl Document {
         (one && node.range().end == at).then_some(node)
     }
 
-    /// Patch to put `text`, typed right after a picture in an item, in a
-    /// paragraph of its own under it, as the pages show it.
+    /// Patch to put `text`, typed right after a picture in an item or after
+    /// lines of code, in a paragraph of its own under it, as the pages show
+    /// it.
     pub(crate) fn under_figure(&self, at: usize, text: &str) -> Option<Patch> {
         if text.trim().is_empty() {
             return None;
+        }
+        if let Some(patch) = self.under_code(at, text) {
+            return Some(patch);
         }
         let figure = self.figure_before(at)?;
         if figure
@@ -147,6 +151,17 @@ impl Document {
         Some(Patch {
             range: at..at,
             text: format!("\n\n{indent}{text}"),
+        })
+    }
+
+    /// The same for lines of code that are a block of the page.
+    fn under_code(&self, at: usize, text: &str) -> Option<Patch> {
+        let own = |b: &Block| b.range.end == at && b.kind == BlockKind::Paragraph;
+        let block = self.blocks().iter().position(own)?;
+        let code = &self.source()[self.blocks()[block].range.clone()];
+        (self.is_code(block) && has_own_lines(code)).then(|| Patch {
+            range: at..at,
+            text: format!("\n\n{}", escape_text(text.trim_start(), Some('\n'), None)),
         })
     }
 

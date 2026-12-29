@@ -502,6 +502,8 @@ export type Edit =
   | { op: 'insertPicture'; at: number; path: string; alt: string; /** Where the page reads the alt text instead, so that it follows the picture (issue #286). */ altFrom?: DataItem; caption: string }
   /** Places for `people` to sign, with a line after each of `words` (issue #417). */
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
+  /** A month as a table: `count` days, after `before` empty cells (issue #513). */
+  | { op: 'insertMonth'; at: number; title: string; days: string[]; before: number; count: number }
   | { op: 'insertBlanks'; at: number; lines: number }
   /** An empty box to draw or write in, `high` centimetres high (issue #483). */
   | { op: 'insertEmptyBox'; at: number; high: number }

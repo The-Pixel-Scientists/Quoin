@@ -4,7 +4,7 @@
 // piece a person typed is quoted or escaped here, so what they write is
 // always words, never Typst.
 
-use crate::table::SIGNING;
+use crate::table::{Room, SIGNING};
 use crate::wide::UNCOUNTED;
 use crate::{DataItem, escape_markup, quote};
 
@@ -122,6 +122,38 @@ pub fn signing_markup(people: &[String], words: &[String]) -> Option<String> {
     Some(figure(&table, ""))
 }
 
+/// A month as a table (issue #513): its name in `title`, over the seven
+/// `days` of a week as people write them, and a cell with room to write in
+/// for each of its `count` days, after `before` cells that are empty.
+pub fn month_markup(title: &str, days: &[String], before: usize, count: usize) -> Option<String> {
+    if days.len() != 7 || before > 6 || !(28..=31).contains(&count) {
+        return None;
+    }
+    let cells = |all: Vec<String>| -> String {
+        let all: Vec<_> = all.iter().map(|c| format!("[{c}]")).collect();
+        all.join(", ")
+    };
+    let of_days = cells(days.iter().map(|d| escape_markup(d.trim())).collect());
+    let mut lines = vec![
+        "columns: (1fr, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr),".to_owned(),
+        "align: left,".into(),
+        format!("inset: {},", Room::Write.typst()?),
+        "table.header(".into(),
+        format!("  table.cell(colspan: 7)[{}],", escape_markup(title.trim())),
+        format!("  {of_days},"),
+        "),".into(),
+    ];
+    for week in (0..(before + count).div_ceil(7)).map(|w| w * 7..w * 7 + 7) {
+        let day = |cell: usize| match (cell + 1).checked_sub(before) {
+            Some(n @ 1..) if n <= count => n.to_string(),
+            _ => String::new(),
+        };
+        lines.push(format!("{},", cells(week.map(day).collect())));
+    }
+    let table = format!("table(\n    {}\n  )", lines.join("\n    "));
+    Some(figure(&table, ""))
+}
+
 fn figure(body: &str, caption: &str) -> String {
     let caption = caption.trim();
     if caption.is_empty() {
@@ -199,5 +231,30 @@ mod tests {
             "{three}"
         );
         assert!(signing_markup(&[], &[]).is_none());
+    }
+
+    #[test]
+    fn a_month_has_its_days_under_those_of_the_week() {
+        let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(String::from);
+        let made = month_markup("January 2027", &days, 4, 31).unwrap();
+        for has in [
+            "table.cell(colspan: 7)[January 2027],",
+            "[Mon], [Tue], [Wed],",
+            "    [], [], [], [], [1], [2], [3],\n",
+            "    [25], [26], [27], [28], [29], [30], [31],\n  ),\n",
+        ] {
+            assert!(made.contains(has), "{has}: {made}");
+        }
+        // A month that ends inside a week, and one of exactly four of them.
+        let may = month_markup("May", &days, 5, 31).unwrap();
+        assert!(
+            may.contains("    [31], [], [], [], [], [], [],\n  ),\n"),
+            "{may}"
+        );
+        let february = month_markup("February", &days, 0, 28).unwrap();
+        assert!(february.contains("[28],\n  ),\n"), "{february}");
+        assert!(month_markup("", &days, 7, 31).is_none());
+        assert!(month_markup("", &days[1..], 0, 31).is_none());
+        assert!(month_markup("", &days, 0, 40).is_none());
     }
 }

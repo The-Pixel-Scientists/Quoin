@@ -656,6 +656,15 @@ pub enum Edit {
         #[serde(default)]
         caption: String,
     },
+    /// Adds a month as a table (issue #513): `count` days, the first of them
+    /// after `before` of the seven `days` of its week.
+    InsertMonth {
+        at: usize,
+        title: String,
+        days: Vec<String>,
+        before: usize,
+        count: usize,
+    },
     /// Puts places for `people` to sign at `at`, with a line after each of
     /// `words` (#417).
     InsertSigning {
@@ -2414,6 +2423,22 @@ impl EditorDoc {
                     None => return Err("Name what each of them fills in, for no more than 12 people.".into()),
                 }
             }
+            Edit::InsertMonth {
+                at,
+                title,
+                days,
+                before,
+                count,
+            } => match quoin_source::month_markup(title, days, *before, *count) {
+                Some(markup) => {
+                    let made = d.insert_block(*at, &markup);
+                    with_caret(
+                        made.and_then(|p| d.insert_and_go_on(*at, p)),
+                        &mut set_caret,
+                    )
+                }
+                None => return Err("That is not a month of a year.".into()),
+            },
             Edit::InsertContents {
                 at,
                 of,
@@ -5142,6 +5167,16 @@ mod tests {
         assert!(v.source[..caret].contains("numbering: none,\n)"), "{caret}");
         let undone = edit(&mut doc, Edit::Undo);
         assert_eq!(undone.source, "First.\n");
+        // So it does under a month (#513).
+        let month = r#"{"op": "insertMonth", "at": 6, "title": "May", "days": ["M", "T", "W", "T", "F", "S", "S"], "before": 5, "count": 31}"#;
+        let v = edit(&mut doc, serde_json::from_str(month).unwrap());
+        assert!(
+            v.source.contains("[], [], [], [], [], [1], [2],"),
+            "{}",
+            v.source
+        );
+        assert!(v.source[..v.caret.unwrap()].contains("numbering: none,\n)"));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "First.\n");
         // Lines and a colour are one step each.
         let table = "#table(columns: 2, [a], [b])\n";
         let mut doc = EditorDoc::open(table, None);

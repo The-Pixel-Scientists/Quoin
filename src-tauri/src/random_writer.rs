@@ -628,6 +628,17 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             edits = vec![Edit::InsertEmptyBox { at, high: 4.0 }];
             keeps = true;
         }
+        if dice.upto(40) == 0 {
+            edits = vec![Edit::InsertMonth {
+                at,
+                // No letters, as those are counted.
+                title: "5 *27*".into(),
+                days: ["1", "2", "3", "4", "5", "6", "7"].map(String::from).into(),
+                before: dice.upto(7),
+                count: 28 + dice.upto(4),
+            }];
+            keeps = true;
+        }
         if dice.upto(20) == 0 {
             edits = vec![Edit::InsertToRight { at }];
             keeps = true;

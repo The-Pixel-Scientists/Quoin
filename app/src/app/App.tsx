@@ -631,14 +631,14 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare two documents diff redline tracked changes changed different recover restore earlier', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back get back lost work deleted recover restore backup undo older publish push share remote compare two documents diff redline tracked changes changed different recover restore earlier', run: toggleVersions },
         );
       }
       if (desktop) {
         all.push(
-          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate another name', run: saveCopy },
+          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate another name copy of this document new from this one reuse', run: saveCopy },
           { id: 'rename', group: 'Actions', title: 'Rename the document…', icon: 'save', words: 'another name file folder call title change', run: askName },
-          { id: 'show-folder', group: 'Actions', title: 'Open the document’s folder', icon: 'open', words: 'show in explorer finder files where is it saved location path reveal find on disk', run: showFolder },
+          { id: 'show-folder', group: 'Actions', title: 'Open the document’s folder', icon: 'open', words: 'show in explorer finder files delete move the document where is it saved location path reveal find on disk', run: showFolder },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
@@ -688,11 +688,11 @@ function Window() {
         run: () => say(`Saved as ${saveAsPreset().name}. Rename it in Preferences.`, 'success'),
       });
     }
-    all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
+    all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free focus mode typewriter quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
       { id: 'swaps', group: 'Actions', title: 'Replace words as you type…', icon: 'chevron', words: 'autocorrect auto correct autotext text expander abbreviation abbreviations shorthand typo typos mistype expand short for replacement', run: () => setPreferences('swaps') },
-      { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
+      { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help keyboard hotkeys how do i', run: () => setShortcuts(true) },
     );
     if (desktop) {
       all.push(

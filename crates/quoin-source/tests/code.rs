@@ -116,3 +116,24 @@ fn code_is_changed_where_it_stands() {
     let not = doc.change_code(4..8, "x", None, false);
     assert_eq!(not.unwrap_err(), EditError::WrongKind);
 }
+
+/// The pages have what is typed after lines of code under them.
+#[test]
+fn words_after_lines_of_code_go_under_them() {
+    let typed = |src: &str, text: &str| {
+        let at = src.find('|').unwrap();
+        let mut doc = open(&src.replacen('|', "", 1));
+        let patch = doc.insert_text(at, text).unwrap();
+        doc.apply(&patch).unwrap();
+        doc.source().to_string()
+    };
+    let code = "```sh\nls\n```";
+    assert_eq!(
+        typed(&format!("{code}|\n\nEnd.\n"), "- Hi"),
+        format!("{code}\n\n\\- Hi\n\nEnd.\n")
+    );
+    assert_eq!(typed(&format!("{code}|"), "H"), format!("{code}\n\nH"));
+    // A space is nothing yet, and code among words is one of them.
+    assert_eq!(typed(&format!("{code}|\n"), " "), format!("{code} \n"));
+    assert_eq!(typed("See `ls`|\n", "H"), "See `ls`H\n");
+}

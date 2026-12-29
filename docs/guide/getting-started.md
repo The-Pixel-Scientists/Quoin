@@ -225,6 +225,9 @@ they will in the finished document.
 - For an agreement or minutes that people sign, press Ctrl+K and choose **Places to
   sign**. Write who signs, each on a line of their own, and tick what they fill in, such as
   a name and a date. The places stay together on one page.
+- For a rota or a planner, press Ctrl+K and choose **Add a calendar of a month**. It is a
+  table like any other, with room to write in each day and the names of the days in the
+  language of the document.
 - Cells copied from a spreadsheet and pasted in a table go into its cells, from the one
   the cursor is in, over what is there. The table grows to fit them. Pasted anywhere
   else they are a new table.
