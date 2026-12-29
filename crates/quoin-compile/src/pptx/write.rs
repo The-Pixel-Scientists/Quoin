@@ -381,6 +381,8 @@ impl Deck {
                 };
                 let anchor = cell.anchor.map(|a| format!(" anchor=\"{a}\""));
                 let anchor = anchor.unwrap_or_default();
+                let vert = cell.vert.map(|v| format!(" vert=\"{v}\""));
+                let vert = vert.unwrap_or_default();
                 let fill = match &cell.fill {
                     Some(fill) => {
                         format!("<a:solidFill><a:srgbClr val=\"{fill}\"/></a:solidFill>")
@@ -389,7 +391,7 @@ impl Deck {
                 };
                 let _ = write!(
                     rows,
-                    "<a:tc{span}><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody><a:tcPr{anchor}>{lines}{fill}</a:tcPr></a:tc>"
+                    "<a:tc{span}><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody><a:tcPr{vert}{anchor}>{lines}{fill}</a:tcPr></a:tc>"
                 );
                 for i in 0..across {
                     held[at + i] = (down - 1, i > 0);

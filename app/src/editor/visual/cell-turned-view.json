@@ -1,0 +1,309 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 30,
+                "start": 19
+              },
+              "source": "(1fr, auto)",
+              "type": "value"
+            },
+            {
+              "args": [
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 53,
+                        "start": 47
+                      },
+                      "text": "Hazard",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 54,
+                    "start": 46
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "args": [
+                        {
+                          "name": null,
+                          "range": {
+                            "end": 69,
+                            "start": 63
+                          },
+                          "source": "-90deg",
+                          "type": "value"
+                        },
+                        {
+                          "name": "reflow",
+                          "range": {
+                            "end": 83,
+                            "start": 79
+                          },
+                          "source": "true",
+                          "type": "value"
+                        },
+                        {
+                          "inlines": [
+                            {
+                              "exact": true,
+                              "marks": [],
+                              "range": {
+                                "end": 90,
+                                "start": 85
+                              },
+                              "text": "Very ",
+                              "type": "text"
+                            },
+                            {
+                              "exact": true,
+                              "marks": [
+                                "strong"
+                              ],
+                              "range": {
+                                "end": 97,
+                                "start": 91
+                              },
+                              "text": "likely",
+                              "type": "text"
+                            },
+                            {
+                              "exact": true,
+                              "marks": [],
+                              "range": {
+                                "end": 102,
+                                "start": 98
+                              },
+                              "text": " now",
+                              "type": "text"
+                            }
+                          ],
+                          "name": null,
+                          "range": {
+                            "end": 103,
+                            "start": 84
+                          },
+                          "type": "content"
+                        }
+                      ],
+                      "marks": [],
+                      "name": "rotate",
+                      "range": {
+                        "end": 103,
+                        "start": 55
+                      },
+                      "type": "call"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 104,
+                    "start": 54
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "table.header",
+              "name": null,
+              "range": {
+                "end": 104,
+                "start": 34
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 113,
+                    "start": 109
+                  },
+                  "text": "Fire",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 114,
+                "start": 108
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "args": [
+                    {
+                      "name": null,
+                      "range": {
+                        "end": 130,
+                        "start": 125
+                      },
+                      "source": "90deg",
+                      "type": "value"
+                    },
+                    {
+                      "name": "reflow",
+                      "range": {
+                        "end": 144,
+                        "start": 140
+                      },
+                      "source": "true",
+                      "type": "value"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 150,
+                            "start": 146
+                          },
+                          "text": "Down",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 151,
+                        "start": 145
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "marks": [],
+                  "name": "rotate",
+                  "range": {
+                    "end": 151,
+                    "start": 117
+                  },
+                  "type": "call"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 152,
+                "start": 116
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 162,
+                    "start": 157
+                  },
+                  "text": "Slips",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 163,
+                "start": 156
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 167,
+                    "start": 166
+                  },
+                  "text": "5",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 168,
+                "start": 165
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 171,
+            "start": 0
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 172,
+            "start": 171
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 172,
+        "start": 0
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "apart": {
+      "headings": 0,
+      "notes": 0,
+      "tables": 8
+    },
+    "blocks": 1,
+    "characters": 49,
+    "words": 8
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#table(\n  columns: (1fr, auto),\n  table.header[Hazard][#rotate(-90deg, reflow: true)[Very *likely* now]],\n  [Fire], [#rotate(90deg, reflow: true)[Down]],\n  [Slips], [5],\n)\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

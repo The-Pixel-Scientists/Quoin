@@ -54,6 +54,7 @@ use crate::remarks::{self, Remark, Remarks};
 use crate::rules;
 use crate::sizes::{self, Wide};
 use crate::spaces;
+use crate::table_look;
 use crate::turns::{self, Count, Paper, Turn};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
@@ -1934,7 +1935,11 @@ impl Writer<'_> {
         // How much room the words of each column want, in letters.
         let mut wants = vec![[LEAST; 2]; columns];
         for cell in placed.iter().flatten().filter(|c| c.across == 1) {
-            let want = letters(&words_of(cell.cell));
+            // Words on their side want no more than a letter does.
+            let want = match table_look::turned(cell.cell) {
+                Some(_) => [LEAST; 2],
+                None => letters(&words_of(cell.cell)),
+            };
             wants[cell.at] = [0, 1].map(|i| wants[cell.at][i].max(want[i]));
         }
         let room = self.text_width();

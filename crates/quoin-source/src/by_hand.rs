@@ -4,7 +4,7 @@
 //! Made real, they show in the outline and the table of contents, count by
 //! themselves, and tell a screen reader what they are.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
@@ -13,7 +13,7 @@ use crate::counting::SIGNS;
 use crate::items::counted;
 use crate::marks::between;
 use crate::pieces::ACROSS;
-use crate::settings::{HEADING_TEXT, RULED};
+use crate::settings::{HEADING_TEXT, RULED, quote};
 use crate::tabs::TAB;
 use crate::{
     Across, Block, BlockKind, Document, EditError, Patch, StyleLook, callee_name, sign_len,
@@ -568,6 +568,29 @@ impl Document {
                     .is_some_and(|l| number_before(&l.text).is_none())
                 && likely[1..].iter().all(less)
         });
+        // One in capitals in the middle, as on the front of a manuscript, needs
+        // no more to stand out.
+        let capitals = |n: &usize| {
+            let line = lines[*n].as_ref();
+            line.is_some_and(|l| {
+                let letters = || l.text.chars().filter(|c| c.is_alphabetic());
+                l.look.centred
+                    && !l.mixed
+                    && letters().count() > 3
+                    && !letters().any(char::is_lowercase)
+            })
+        };
+        let title = title.or_else(|| {
+            let before = likely
+                .first()
+                .copied()
+                .into_iter()
+                .chain(first_heading)
+                .min()?;
+            let mut near = (0..before).filter(|n| lines[*n].is_some()).take(NEAR_TOP);
+            near.find(capitals)
+                .filter(|_| real.is_none() && self.title_is_typsts())
+        });
         if let Some(n) = real.or(title) {
             // What is under it in the middle too, such as a date, is no heading.
             let under = (n + 1..lines.len())
@@ -726,9 +749,10 @@ impl Document {
         // For each heading, whether it had no number.
         let mut without = Vec::new();
         let shared = self.shared_colour(&these);
+        let sides = self.shared_sides(&these);
         // From the last, so that the ones before stay where they are.
         these.sort_by_key(|t| std::cmp::Reverse(t.blocks.start));
-        for one in these {
+        for one in &these {
             let mut next = doc.clone();
             // One that can't be is left as it is, and the others are made.
             match next.make_one(one, numbers, shared.as_deref()) {
@@ -755,12 +779,23 @@ impl Document {
                 doc.apply_locked(&patch)?;
             }
         }
+        if let Some(title) = these.iter().find(|t| t.what == Meant::Title) {
+            // What the file calls itself was its name, or a guess.
+            let words = quote(title.words.trim());
+            let patch = doc.set_doc_setting("document", "title", Some(&words))?;
+            doc.apply_locked(&patch)?;
+        }
         if centred {
             let patch = doc.set_doc_setting("title", "align", Some("center"))?;
             doc.apply_locked(&patch)?;
         }
         if let Some(colour) = &shared {
             let patch = doc.set_doc_setting(HEADING_TEXT, "fill", Some(colour))?;
+            doc.apply_locked(&patch)?;
+        }
+        for level in sides {
+            let name = format!("align {level}");
+            let patch = doc.set_doc_setting("heading", &name, Some("center"))?;
             doc.apply_locked(&patch)?;
         }
         if !without.is_empty() {
@@ -791,6 +826,24 @@ impl Document {
             None => *level > main,
         };
         heads.iter().all(goes).then_some(shared)
+    }
+
+    /// The levels whose headings among `these` all stand in the middle, where
+    /// the document has no others.
+    fn shared_sides(&self, these: &[&ByHand]) -> Vec<u8> {
+        let real = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+        if self.blocks().iter().any(real) {
+            return Vec::new();
+        }
+        let mut levels: BTreeMap<u8, bool> = BTreeMap::new();
+        for t in these {
+            if let Meant::Heading(level) = t.what {
+                let centred = self.line(t.blocks.start).is_some_and(|l| l.look.centred);
+                *levels.entry(level).or_insert(true) &= centred;
+            }
+        }
+        let centred = levels.into_iter().filter(|(_, centred)| *centred);
+        centred.map(|(level, _)| level).collect()
     }
 
     /// Has the main headings draw the line under them, where each of them has

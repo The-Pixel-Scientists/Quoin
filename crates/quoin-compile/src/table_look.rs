@@ -11,10 +11,11 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use typst::foundations::{Content, NativeElement, Packed, Smart, StyleChain};
+use typst::foundations::{Content, NativeElement, Packed, SequenceElem, Smart, StyleChain};
 use typst::layout::resolve::{Cell, CellGrid, Entry, Line as OwnLine, LinePosition};
-use typst::layout::{Abs, Sizing, VAlignment};
+use typst::layout::{Abs, RotateElem, Sizing, VAlignment};
 use typst::model::{TableCell, TableElem};
+use typst::text::SpaceElem;
 use typst::utils::Numeric;
 use typst::visualize::{DashLength, Paint, Stroke};
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElem, HtmlElement, HtmlNode, HtmlTag};
@@ -28,6 +29,7 @@ const STANDS: HtmlAttr = HtmlAttr::constant("data-stands");
 const CELLS: HtmlAttr = HtmlAttr::constant("data-cells");
 const LINES: HtmlAttr = HtmlAttr::constant("data-lines");
 const FILL: HtmlAttr = HtmlAttr::constant("data-fill");
+const TURNED: HtmlAttr = HtmlAttr::constant("data-turned");
 
 /// A line at one side of a cell.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +83,10 @@ pub(crate) fn told(table: &Packed<TableElem>) -> Option<Content> {
         let Entry::Cell(cell) = entry else { continue };
         let (x, y) = (n % wide, n / wide);
         let mut look = stands(cell).to_owned();
+        if let Some(way) = way(cell) {
+            look.push('^');
+            look.push_str(way);
+        }
         look.push('/');
         look.extend(cell.fill.as_ref().map(digits));
         some |= look != "/";
@@ -136,6 +142,27 @@ fn stands(cell: &Cell) -> &'static str {
         // With as much room under them as over them.
         None if room(cell).is_some() => "middle",
         _ => "",
+    }
+}
+
+/// `up` or `down`, where the words of a cell are on their side and read that
+/// way (issue #542).
+fn way(cell: &Cell) -> Option<&'static str> {
+    let body = &cell.body.to_packed::<TableCell>()?.body;
+    let turn = match body.to_packed::<SequenceElem>() {
+        Some(all) => {
+            let mut words = all.children.iter().filter(|c| !c.is::<SpaceElem>());
+            words.next().filter(|_| words.next().is_none())?
+        }
+        None => body,
+    };
+    let turn = turn.to_packed::<RotateElem>()?;
+    let styles = StyleChain::default();
+    let turns = turn.angle.get(styles).to_deg().round() as i64;
+    match (turn.reflow.get(styles), turns.rem_euclid(360)) {
+        (true, 270) => Some("up"),
+        (true, 90) => Some("down"),
+        _ => None,
     }
 }
 
@@ -367,10 +394,26 @@ fn give<'a>(el: &mut HtmlElement, told: &mut impl Iterator<Item = &'a str>) {
         }
         let Some(told) = told.next() else { return };
         let mut told = told.splitn(3, '/');
-        for name in [STANDS, FILL] {
-            if let Some(it) = told.next().filter(|t| !t.is_empty()) {
+        let (stands, way) = told
+            .next()
+            .map(|t| t.split_once('^').unwrap_or((t, "")))
+            .unwrap_or_default();
+        for (name, it) in [
+            (STANDS, stands),
+            (TURNED, way),
+            (FILL, told.next().unwrap_or_default()),
+        ] {
+            if !it.is_empty() {
                 e.attrs.push(name, it);
             }
+        }
+        if !way.is_empty() {
+            // The cell says it, so that its words are as those of any other.
+            let boxed = e.children.iter().find_map(|c| match c {
+                HtmlNode::Element(words) if tag(words) == "div" => Some(words.children.clone()),
+                _ => None,
+            });
+            e.children = boxed.unwrap_or_else(|| e.children.clone());
         }
         if let Some(lines) = told.next() {
             e.attrs.push(LINES, lines);
@@ -413,6 +456,30 @@ pub(crate) fn heights(table: &HtmlElement) -> Vec<Option<f64>> {
 /// `middle` or `bottom`, where the words of a cell are not at its top.
 pub(crate) fn standing(cell: &HtmlElement) -> Option<&str> {
     attr(cell, "data-stands")
+}
+
+/// `up` or `down`, where the words of a cell are on their side and read that
+/// way.
+pub(crate) fn turned(cell: &HtmlElement) -> Option<&str> {
+    attr(cell, "data-turned")
+}
+
+/// Makes the `down` rows from `row` on as high as `letters` on their side
+/// want, for the formats whose rows do not grow with such words.
+pub(crate) fn grow(heights: &mut [Option<f64>], row: usize, down: usize, letters: usize) {
+    /// As high as a row with one line of words is anyway.
+    const LINE: f64 = 16.0;
+    let last = (row + down).min(heights.len());
+    let Some(rows) = heights.get_mut(row..last).filter(|r| !r.is_empty()) else {
+        return;
+    };
+    let tall = (letters as f64 * 5.8 + 12.0) / rows.len() as f64;
+    for high in rows {
+        let now = high.unwrap_or(LINE);
+        if tall > now {
+            *high = Some(tall);
+        }
+    }
 }
 
 /// The lines round a cell, or nothing where its table has the usual ones.
@@ -530,9 +597,20 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
             css.push("print-color-adjust: exact".into());
         }
         css.extend(standing(el).map(|s| format!("vertical-align: {s}")));
+        // Few can lay words out upwards, so those are turned about.
+        let way = turned(el).map(|way| match way {
+            "up" => "display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg)",
+            _ => "display: inline-block; writing-mode: vertical-rl",
+        });
+        if let Some(way) = way {
+            let mut words = HtmlElement::new(typst_html::tag::div);
+            words.attrs.push(typst_html::attr::style, way);
+            words.children = std::mem::take(&mut el.children);
+            el.children.push(HtmlNode::Element(words));
+        }
         el.attrs
             .0
-            .retain(|(n, _)| ![LINES, FILL, STANDS].contains(n));
+            .retain(|(n, _)| ![LINES, FILL, STANDS, TURNED].contains(n));
         if !css.is_empty() {
             style(el, &css.join("; "));
         }

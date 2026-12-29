@@ -738,7 +738,15 @@ impl Word<'_> {
         }
 
         let direct = Look::read(None, settings);
-        let words = letters::starts_from_right(&plain(&runs));
+        let words = plain(&runs);
+        if self.depth <= 3 && matches!(role, Role::Body | Role::Own(_)) {
+            let normal = self.styles.normal.as_deref();
+            let of = |s: Option<&str>| s.and_then(|s| self.styles.look(s).apart);
+            let apart = direct.apart.or_else(|| of(style)).or_else(|| of(normal));
+            let apart = apart.or(self.styles.apart).unwrap_or(1.0);
+            self.apart.push((apart, words.chars().count()));
+        }
+        let words = letters::starts_from_right(&words);
         let paragraph = match role {
             Role::Quote => {
                 out.push(Piece::Quote(Block::Paragraph(without_mark(

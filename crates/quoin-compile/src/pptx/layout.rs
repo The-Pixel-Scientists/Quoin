@@ -385,6 +385,9 @@ impl Table {
                 continue;
             }
             for (w, cell) in widths.iter_mut().zip(row) {
+                if cell.vert.is_some() {
+                    continue;
+                }
                 let longest = cell.paras.iter().map(Para::width).fold(0.0, f64::max);
                 *w = w.max(longest.min(60.0));
             }
@@ -409,6 +412,7 @@ impl Table {
         let lines = row
             .iter()
             .enumerate()
+            .filter(|(_, cell)| cell.vert.is_none())
             .map(|(i, cell)| {
                 let wide = if row.len() == widths.len() {
                     widths[i]

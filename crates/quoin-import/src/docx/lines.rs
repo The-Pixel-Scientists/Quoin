@@ -6,10 +6,10 @@
 
 use std::collections::HashMap;
 
-use quoin_source::{Lines, Shades};
+use quoin_source::Lines;
 use roxmltree::Node;
 
-use crate::model::{Block, Inline, Table};
+use crate::model::{Block, Inline, Table, known_shades};
 use crate::xml::{attr, child};
 
 /// The lines at the top, right, bottom and left of a table or cell, and
@@ -100,17 +100,8 @@ pub(super) struct Placed {
 /// those of `table`, in order.
 pub(super) fn settle(table: &mut Table, node: Node, styles: &TableStyles, cells: &[Placed]) {
     let mut fills: Vec<Option<[u8; 3]>> = cells.iter().map(|c| c.cell.fill).collect();
-    let shades = [Shades::Top, Shades::Rows, Shades::Both];
-    let as_known = |s: &Shades| {
-        let mut each = cells.iter().zip(&fills);
-        each.all(|(c, fill)| match (fill, s.behind(c.row)) {
-            (Some(fill), Some(grey)) => fill.iter().all(|part| part.abs_diff(grey) <= 12),
-            (fill, grey) => fill.is_none() && grey.is_none(),
-        })
-    };
-    if fills.iter().any(Option::is_some)
-        && let Some(known) = shades.into_iter().find(as_known)
-    {
+    let each: Vec<_> = cells.iter().map(|c| (c.row, c.cell.fill)).collect();
+    if let Some(known) = known_shades(&each) {
         table.shades = known;
         fills.fill(None);
     }

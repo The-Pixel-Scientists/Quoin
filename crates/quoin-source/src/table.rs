@@ -13,6 +13,7 @@ mod look;
 mod turn;
 mod widths;
 pub use cells::{Block as CellBlock, CellWords, CellsChange};
+pub(crate) use lines::on_one_line;
 pub(crate) use look::is_known;
 pub use look::{Lines, Room, Shades};
 
@@ -23,6 +24,7 @@ use serde::Deserialize;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::order::in_order;
+use crate::turned::{turned, upright};
 use crate::{Document, EditError, Patch, callee_name, find_node_at};
 
 /// Functions whose positional arguments are cells.
@@ -1593,6 +1595,16 @@ fn inside(cell: &Cell) -> Result<String, EditError> {
 }
 
 fn joined(one: &str, other: &str) -> String {
+    let blank = one.trim().is_empty() || other.trim().is_empty();
+    let sides = [one, other].map(|words| upright(words).filter(|_| !blank));
+    if sides.iter().any(Option::is_some) {
+        // Those of the first cell say how all of them stand.
+        let way = sides[0].as_ref().map(|(way, _)| *way);
+        let [one, other] = [(&sides[0], one), (&sides[1], other)]
+            .map(|(side, was)| side.as_ref().map_or(was, |(_, words)| words));
+        let words = joined(one, other);
+        return turned(&words, way).unwrap_or(words);
+    }
     match (one.trim().is_empty(), other.trim().is_empty()) {
         (_, true) => one.to_string(),
         (true, false) => other.to_string(),

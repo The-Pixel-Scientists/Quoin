@@ -45,6 +45,8 @@ pub(super) struct Look {
     pub(super) first: Option<f64>,
     /// How much further in the others are.
     pub(super) hang: Option<f64>,
+    /// How many times as far apart as usual its lines are.
+    pub(super) apart: Option<f64>,
     pub(super) align: Option<Align>,
     /// It runs from the right.
     pub(super) from_right: Option<bool>,
@@ -106,6 +108,11 @@ impl Look {
                                 .unwrap_or_else(|| "000000".into())
                         });
                 }
+                "spacing" => {
+                    let line = attr(n, "line").and_then(|l| l.parse::<f64>().ok());
+                    let share = !matches!(attr(n, "lineRule"), Some("exact" | "atLeast"));
+                    out.apart = line.filter(|_| share).map(|l| l / 240.0);
+                }
                 "ind" => {
                     out.indent = twips(n, "left").or_else(|| twips(n, "start"));
                     out.hang = twips(n, "hanging");
@@ -151,6 +158,7 @@ impl Look {
             indent: self.indent.or(under.indent),
             first: self.first.or(under.first),
             hang: self.hang.or(under.hang),
+            apart: self.apart.or(under.apart),
             align: self.align.or(under.align),
             from_right: self.from_right.or(under.from_right),
             starts_page: self.starts_page.or(under.starts_page),
@@ -263,6 +271,8 @@ pub(super) struct Styles {
     pub(super) normal: Option<String>,
     pub(super) defaults: Look,
     pub(super) default_justified: bool,
+    /// As in [`Look`], where no style says.
+    pub(super) apart: Option<f64>,
     /// Paragraphs run from the right unless they say otherwise.
     pub(super) from_right: bool,
     /// What Word checks the spelling in: ordinary text, text that runs from
@@ -298,6 +308,7 @@ impl Styles {
             let run = child(defaults, "rPrDefault").and_then(|n| child(n, "rPr"));
             let paragraph = child(defaults, "pPrDefault").and_then(|n| child(n, "pPr"));
             out.defaults = Look::read(run, None);
+            out.apart = Look::read(None, paragraph).apart;
             out.default_justified = is_justified(paragraph);
             out.from_right = paragraph.is_some_and(is_from_right);
             out.spells(run);

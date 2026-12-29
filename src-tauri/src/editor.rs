@@ -2411,10 +2411,19 @@ impl EditorDoc {
                 to,
                 block,
                 change,
-            } => d.change_cells(range(*from, *to), *block, *change).map(|(patch, caret)| {
-                set_caret = caret;
-                patch
-            }),
+            } => match d.change_cells(range(*from, *to), *block, *change) {
+                // Only turning the words asks for these.
+                Err(EditError::MultiLine) => {
+                    return Err("Only a line or two of words can go on their side, not a list, a picture or several paragraphs.".into());
+                }
+                Err(EditError::NothingToMove) => {
+                    return Err("There are no words to turn yet. Type them first.".into());
+                }
+                made => made.map(|(patch, caret)| {
+                    set_caret = caret;
+                    patch
+                }),
+            },
             Edit::MarkCells {
                 from,
                 to,

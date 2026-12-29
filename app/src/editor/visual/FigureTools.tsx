@@ -278,6 +278,16 @@ export function cellsChanges({ rows, columns, part }: CellPlace, block: CellBloc
   ];
 }
 
+/** What turns the words of a cell on their side, or back (issue #542). */
+export const turnChanges = ({ turned }: CellPlace): { id: CellsChange; name: string; words: string }[] => [
+  ...(turned === 'up' ? [] : [{ id: 'turnUp' as const, name: 'Turn the words on their side', words: 'text direction rotate vertical sideways upwards narrow column heading 90 degrees' }]),
+  ...(turned === 'down' ? [] : [{ id: 'turnDown' as const, name: 'Turn the words to read downwards', words: 'text direction rotate vertical sideways narrow column heading 90 degrees' }]),
+  ...(turned ? [{ id: 'upright' as const, name: 'Put the words upright', words: 'text direction rotate back horizontal straight level' }] : []),
+];
+
+/** The cell alone, as a block of them. */
+export const alone = ({ row, column, span, deep }: CellPlace): CellBlock => ({ rows: [row, row + deep - 1], columns: [column, column + span - 1] });
+
 /** The button that asks for a colour behind the cells. */
 const behindTool = (cell: CellPlace, ask: (what: 'behind') => void): Tool => ({
   id: 'behind',
@@ -289,6 +299,19 @@ const behindTool = (cell: CellPlace, ask: (what: 'behind') => void): Tool => ({
     </Button>
   ),
 });
+
+/** The buttons that turn the words. */
+const turnTools = (cell: CellPlace, go: (change: CellsChange) => void): Tool[] =>
+  turnChanges(cell).map(({ id, name }) => ({
+    id,
+    group: 'Cells',
+    fold: Infinity,
+    node: (
+      <Button variant="quiet" onClick={() => go(id)}>
+        {name}
+      </Button>
+    ),
+  }));
 
 /** Controls for the cells that are selected, when they are more than one. */
 export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block: CellBlock; apply: (edit: Edit) => void; ask: (what: 'lines' | 'behind') => void }) {
@@ -313,6 +336,7 @@ export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block
       </Button>
     ),
   }));
+  tools.push(...turnTools(cell, go));
   tools.splice(4, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'), behindTool(cell, ask));
   return <ToolRow label="Cells" more="More for the cells" bare tools={tools} />;
 }
@@ -383,6 +407,7 @@ export function TableTools({ cell, fromRight = false, apply, addUp, multiply, as
     under('Columns', 'fit'),
     under('Columns', 'deleteColumn'),
     under('Cells', 'mergeDown'),
+    ...turnTools(cell, (change) => apply({ op: 'changeCells', ...t, block: alone(cell), change })),
     {
       id: 'addUp',
       group: 'Cells',

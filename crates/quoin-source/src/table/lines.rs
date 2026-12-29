@@ -7,6 +7,7 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::{Part, inside};
+use crate::turned::upright;
 use crate::{BlockKind, Document, EditError, Patch, TAB, count_errors, mark_at_start};
 
 /// Where one line or cell ends and the next starts.
@@ -203,7 +204,10 @@ impl Document {
                 if cell.rows > 1 {
                     return Err(EditError::Merged);
                 }
-                cells.push(on_one_line(&inside(cell)?)?);
+                let words = inside(cell)?;
+                cells.push(on_one_line(
+                    &upright(&words).map_or(words, |(_, words)| words),
+                )?);
             }
             while cells.last().is_some_and(String::is_empty) {
                 cells.pop();
@@ -217,7 +221,7 @@ impl Document {
 }
 
 /// The words of a cell as they are in a line, without line ends.
-fn on_one_line(words: &str) -> Result<String, EditError> {
+pub(crate) fn on_one_line(words: &str) -> Result<String, EditError> {
     let mut out = String::new();
     let (words, mut at) = (words.trim(), 0);
     for node in typst_syntax::parse(words).children() {

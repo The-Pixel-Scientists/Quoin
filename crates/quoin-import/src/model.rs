@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use quoin_source::{
     BLANK, DOTS, Entry, Language, Lines, NextPage, Restart, Room, Running, Shades, StyleLook,
-    TO_RIGHT,
+    TO_RIGHT, Way,
 };
 
 pub use crate::headings::Pattern;
@@ -39,6 +39,8 @@ pub struct Doc {
     /// How far in a paragraph that follows another starts, in ems. There is
     /// no space between them then.
     pub indent: Option<f64>,
+    /// How far apart its lines are.
+    pub apart: Apart,
     /// Numbers the headings: all of them, or those below the title.
     pub numbered: bool,
     /// How the numbers of headings show, when it is not `1.1`.
@@ -188,6 +190,36 @@ pub fn on_page_mut(blocks: &mut [Block]) -> Box<dyn Iterator<Item = &mut Block> 
         Block::Boxed(_, inside) => on_page_mut(inside),
         _ => Box::new(std::iter::once(block)) as Box<dyn Iterator<Item = &mut Block>>,
     }))
+}
+
+/// How far apart the lines of the text are, of those that Quoin has a name for.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Apart {
+    #[default]
+    Single,
+    OneAndAHalf,
+    Double,
+}
+
+impl Apart {
+    /// The nearest to `times` as far as usual.
+    pub fn nearest(times: f64) -> Self {
+        match times {
+            t if t >= 1.75 => Self::Double,
+            t if t >= 1.3 => Self::OneAndAHalf,
+            _ => Self::Single,
+        }
+    }
+
+    /// The space between two lines and between two paragraphs, in ems, as
+    /// the interface's settings write them.
+    pub fn ems(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Single => None,
+            Self::OneAndAHalf => Some(("1.1em", "1.65em")),
+            Self::Double => Some(("1.7em", "2.25em")),
+        }
+    }
 }
 
 /// Which equations on their own lines have a number.
@@ -406,6 +438,8 @@ pub struct Cell {
     /// Lines of its own at the top, right, bottom and left, in a table with
     /// none.
     pub lines: [bool; 4],
+    /// Which way its words read, where they are on their side.
+    pub turned: Option<Way>,
 }
 
 impl Cell {
@@ -417,8 +451,25 @@ impl Cell {
             align: Align::Auto,
             fill: None,
             lines: [false; 4],
+            turned: None,
         }
     }
+}
+
+/// The shades that Quoin has for a table that are those of its cells, each by
+/// its row and the colour behind it. `None` where they have none, or others.
+pub(crate) fn known_shades(cells: &[(usize, Option<[u8; 3]>)]) -> Option<Shades> {
+    let as_known = |s: &Shades| {
+        cells
+            .iter()
+            .all(|(row, fill)| match (fill, s.behind(*row)) {
+                (Some(fill), Some(grey)) => fill.iter().all(|part| part.abs_diff(grey) <= 12),
+                (fill, grey) => fill.is_none() && grey.is_none(),
+            })
+    };
+    let some = cells.iter().any(|(_, fill)| fill.is_some());
+    let all = [Shades::Top, Shades::Rows, Shades::Both];
+    all.into_iter().find(|s| some && as_known(s))
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

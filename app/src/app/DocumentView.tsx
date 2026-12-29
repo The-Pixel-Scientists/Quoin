@@ -28,7 +28,7 @@ import { SizeDialog } from '../editor/visual/SizeDialog.tsx';
 import { WordsLanguageDialog } from '../editor/visual/WordsLanguageDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, turnChanges, alone, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { MOST_PICTURES, PicturesDialog } from '../editor/visual/PicturesDialog.tsx';
@@ -2107,6 +2107,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Row height…', 'rows higher taller cells table room space padding write in by hand rota timetable form', () => ask('heights')],
       cell && ['Lines and shading of the table…', 'table borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
       cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share fit autofit', () => ask('widths')],
+      ...(cell ? turnChanges(cell) : []).map((c): Entry => [c.name, `table cell ${c.words}`, () => rowEdit({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block: place?.cells ?? alone(cell!), change: c.id })]),
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color traffic light red amber green', () => ask('behind')],
       cell && ['Delete table', 'table remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom to a circle round square shape profile portrait headshot', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],

@@ -245,3 +245,36 @@ fn latex_keeps_a_table_as_narrow_as_its_words() {
     let over = export(over, &ExportFormat::Latex, "main.tex");
     has(&over, &["{0.600\\linewidth}", "\\linewidth*600/1000"]);
 }
+
+#[test]
+fn words_on_their_side_are_so_everywhere() {
+    // #542.
+    let text = "= Risks\n\n#table(\n  columns: (1fr, auto, auto),\n  table.header[Hazard][#rotate(-90deg, reflow: true)[Likelihood]][#rotate(90deg, reflow: true)[Two \\ lines]],\n  [Fire], [5], [10],\n)\n";
+    let word = export(text, &ExportFormat::Docx, "word/document.xml");
+    has(
+        &word,
+        &[
+            "<w:textDirection w:val=\"btLr\"/>",
+            "<w:textDirection w:val=\"tbRl\"/>",
+            // Word does not make the row higher for them.
+            "<w:trHeight",
+        ],
+    );
+    let latex = export(text, &ExportFormat::Latex, "main.tex");
+    has(
+        &latex,
+        &[
+            "\\rotatebox{90}{",
+            "\\rotatebox{-90}{",
+            "\\begin{varwidth}",
+            "\\usepackage{varwidth}",
+        ],
+    );
+    let slides = export(text, &ExportFormat::Pptx, "slides/slide1.xml");
+    has(&slides, &["vert=\"vert270\"", "vert=\"vert\""]);
+    for (format, part) in [(ExportFormat::Html, ""), (ExportFormat::Epub, ".xhtml")] {
+        let page = export(text, &format, part);
+        has(&page, &["writing-mode: vertical-rl", "rotate(180deg)"]);
+        assert!(!page.contains("data-turned"), "{page}");
+    }
+}

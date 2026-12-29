@@ -1088,6 +1088,16 @@
   border-left: 1px solid var(--chosen, var(--color-muted));
 }
 /* Paper is white and its words are black, on a dark page too. */
+/* Words on their side (issue #542). Turned about, those that read upwards, as few web views can lay them out so. */
+.q-visual :is(.q-turned-up, .q-turned-down) {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  text-align: start;
+}
+.q-visual .q-turned-up {
+  transform: rotate(180deg);
+}
+
 .q-visual .q-cell-behind {
   background: var(--behind);
   color: #1b1d21;

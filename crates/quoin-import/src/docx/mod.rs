@@ -39,8 +39,8 @@ use zip::ZipArchive;
 use crate::edges::{Edge, settle};
 use crate::letters;
 use crate::model::{
-    Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, on_page, on_page_mut,
-    plain, without_mark,
+    Align, Apart, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, on_page,
+    on_page_mut, plain, without_mark,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -134,6 +134,7 @@ fn read_with(
         depth: 0,
         keeping: false,
         starts: Vec::new(),
+        apart: Vec::new(),
         outline: false,
         heads: None,
         heads_in: None,
@@ -195,6 +196,7 @@ fn read_with(
         justified: word.styles.justified(),
         hyphens,
         indent: first_line(&word.starts, word.styles.text_size()),
+        apart: apart(&word.apart),
         language,
         index: word.index.is_some(),
         ..Default::default()
@@ -327,6 +329,19 @@ fn first_line(starts: &[f64], points: Option<f64>) -> Option<f64> {
     Some(further[further.len() / 2] / em)
 }
 
+/// How far apart the lines of more than half of the text are.
+fn apart(all: &[(f64, usize)]) -> Apart {
+    let letters = |of: &dyn Fn(Apart) -> bool| -> usize {
+        let these = all.iter().filter(|(times, _)| of(Apart::nearest(*times)));
+        these.map(|(_, letters)| letters).sum()
+    };
+    let whole = letters(&|_| true);
+    [Apart::OneAndAHalf, Apart::Double]
+        .into_iter()
+        .find(|a| letters(&|b| b == *a) * 2 > whole)
+        .unwrap_or_default()
+}
+
 /// Whether a setting such as `titlePg` is there and on.
 fn is_set(node: Node, name: &str) -> bool {
     child(node, name).is_some_and(is_on)
@@ -369,6 +384,9 @@ struct Word<'a> {
     /// How much further in the first line of each paragraph of the text
     /// itself starts, in centimetres.
     starts: Vec<f64>,
+    /// How far apart the lines of each paragraph of the text are, and how many
+    /// letters it has.
+    apart: Vec<(f64, usize)>,
     /// The table of contents is written.
     outline: bool,
     /// How the last numbered heading of the first level counts.

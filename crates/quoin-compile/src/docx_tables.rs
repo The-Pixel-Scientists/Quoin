@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use typst_html::HtmlElement;
 
-use crate::dom::Placed;
+use crate::dom::{Placed, words_of};
 use crate::table_look::{self, Edges, Line, Width};
 
 /// How a table as a whole looks.
@@ -36,15 +36,23 @@ pub(crate) struct Cell<'a> {
     edges: Option<Edges>,
     fill: Option<&'a str>,
     stands: Option<&'a str>,
+    turned: Option<&'a str>,
 }
 
 impl Table {
     pub(crate) fn of(table: &HtmlElement, rows: &[Vec<Placed>], columns: usize) -> Self {
+        let mut heights = table_look::heights(table);
+        for (n, row) in rows.iter().enumerate() {
+            for c in row.iter().filter(|c| table_look::turned(c.cell).is_some()) {
+                let letters = words_of(c.cell).chars().count();
+                table_look::grow(&mut heights, n, c.down, letters);
+            }
+        }
         Self {
             lines: Whole::of(rows, columns),
             widths: table_look::widths(table).filter(|w| w.len() == columns),
             columns: Vec::new(),
-            heights: table_look::heights(table),
+            heights,
         }
     }
 
@@ -176,6 +184,11 @@ impl Table {
                 "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>"
             );
         }
+        match cell.turned {
+            Some("up") => out.push_str("<w:textDirection w:val=\"btLr\"/>"),
+            Some(_) => out.push_str("<w:textDirection w:val=\"tbRl\"/>"),
+            None => {}
+        }
         match cell.stands {
             Some("middle") => out.push_str("<w:vAlign w:val=\"center\"/>"),
             Some(_) => out.push_str("<w:vAlign w:val=\"bottom\"/>"),
@@ -191,6 +204,7 @@ impl<'a> Cell<'a> {
             edges: table_look::lines(cell),
             fill: table_look::fill(cell),
             stands: table_look::standing(cell),
+            turned: table_look::turned(cell),
         }
     }
 }
