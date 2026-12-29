@@ -154,6 +154,7 @@ pub fn run() {
             data::draw_data,
             data::draw_equations,
             files::add_file,
+            files::add_pictures,
             files::take_back_file,
             sources::look_up_doi,
             sources::add_source,

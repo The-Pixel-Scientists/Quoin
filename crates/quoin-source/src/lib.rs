@@ -6,6 +6,7 @@
 //! small text patches. Nothing outside a patch's range ever changes, so a
 //! file opened and saved without edits is byte-for-byte the same.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
@@ -15,7 +16,7 @@ mod blanks;
 mod captions;
 mod cases;
 mod cell_lists;
-pub use beside::{MOST_BESIDE, RowChange};
+pub use beside::{MOST_BESIDE, MOST_PICTURES, NewPicture, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 pub use blanks::{BLANK, BOX_HIGH, DOTS, MOST_BLANKS, TO_RIGHT, empty_box, is_dots};
@@ -222,6 +223,9 @@ pub struct Config {
     pub counting: Counting,
     /// The template, or the main file of a chapter, has the pages in columns.
     pub columns: bool,
+    /// How many times as wide as it is high each picture is, by its path as
+    /// written, where that is known (#514).
+    pub shapes: HashMap<String, f64>,
 }
 
 impl Default for Config {
@@ -236,6 +240,7 @@ impl Default for Config {
             slots: Vec::new(),
             counting: Counting::default(),
             columns: false,
+            shapes: HashMap::new(),
         }
     }
 }

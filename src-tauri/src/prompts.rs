@@ -51,6 +51,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertPicture { at, .. }
         | Edit::InsertTable { at, .. }
         | Edit::InsertSigning { at, .. }
+        | Edit::InsertPictures { at, .. }
         | Edit::InsertMonth { at, .. }
         | Edit::InsertContents { at, .. }
         | Edit::InsertEntry { at, .. }

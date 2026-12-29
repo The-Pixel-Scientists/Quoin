@@ -97,6 +97,44 @@ fn a_figure_of_several_pictures_has_them_in_a_row_too() {
 }
 
 #[test]
+fn one_alone_in_a_last_row_is_as_wide_as_those_over_it() {
+    // #514.
+    let text =
+        "#grid(columns: (1fr, 1fr, 1fr), gutter: 1em, [#figure(image(\"a.svg\", alt: \"A\"))])\n";
+    let document = export(text, &ExportFormat::Docx, "word/document.xml");
+    assert_eq!(document.matches("<w:tc>").count(), 3, "{document}");
+    let tex = export(text, &ExportFormat::Latex, "main.tex");
+    assert!(
+        tex.contains("\\begin{minipage}[t]{0.320\\linewidth}"),
+        "{tex}"
+    );
+    assert!(tex.contains("\\end{minipage}\\hspace*{\\fill}"), "{tex}");
+    let page = export(text, &ExportFormat::Html, "");
+    assert!(page.contains("class=\"beside-3\""), "{page}");
+    // As wide as what is in them, so there is only one here.
+    let own = text.replace("(1fr, 1fr, 1fr)", "3");
+    let page = export(&own, &ExportFormat::Html, "");
+    assert!(!page.contains("beside-"), "{page}");
+}
+
+#[test]
+fn the_columns_of_a_row_keep_their_widths() {
+    let text = ROW.replace("(1fr, 1fr)", "(3fr, 1fr)");
+    assert!(text.contains("3fr"));
+    let tex = export(&text, &ExportFormat::Latex, "main.tex");
+    assert!(tex.contains("{0.735\\linewidth}"), "{tex}");
+    assert!(tex.contains("{0.245\\linewidth}"), "{tex}");
+    let page = export(&text, &ExportFormat::Html, "");
+    assert!(page.contains("minmax(0, 3fr) minmax(0, 1fr)"), "{page}");
+    let document = export(&text, &ExportFormat::Docx, "word/document.xml");
+    let widths = document.split("<w:gridCol w:w=\"").skip(1);
+    let widths = widths.map(|w| w.split_once('"').unwrap().0.parse().unwrap());
+    let widths: Vec<f64> = widths.collect();
+    // The room at the edges of each cell is the same.
+    assert!(widths[0] / widths[1] > 2.5, "{widths:?}");
+}
+
+#[test]
 fn a_grid_of_words_is_no_row_of_pictures() {
     let text = "#grid(columns: 2, [One], image(\"a.svg\", alt: \"A\"))\n";
     let page = export(text, &ExportFormat::Html, "");
@@ -108,11 +146,18 @@ fn slides_have_them_on_one_slide() {
     let slide = export(ROW, &ExportFormat::Pptx, "ppt/slides/slide1.xml");
     assert_eq!(slide.matches("<p:pic>").count(), 2, "{slide}");
     assert!(slide.contains("Low water") && slide.contains("High water"));
-    let across: Vec<u64> = slide
-        .split("<p:pic>")
-        .skip(1)
-        .map(|p| p.split_once("<a:off x=\"").unwrap().1)
-        .map(|p| p.split_once('"').unwrap().0.parse().unwrap())
-        .collect();
-    assert!(across[0] < across[1], "{across:?}");
+    let across = |slide: &str| -> Vec<u64> {
+        slide
+            .split("<p:pic>")
+            .skip(1)
+            .map(|p| p.split_once("<a:off x=\"").unwrap().1)
+            .map(|p| p.split_once('"').unwrap().0.parse().unwrap())
+            .collect()
+    };
+    let even = across(&slide);
+    assert!(even[0] < even[1], "{even:?}");
+    let wider = ROW.replace("(1fr, 1fr)", "(3fr, 1fr)");
+    let slide = export(&wider, &ExportFormat::Pptx, "ppt/slides/slide1.xml");
+    let wider = across(&slide);
+    assert!(wider[1] > even[1], "{even:?} {wider:?}");
 }

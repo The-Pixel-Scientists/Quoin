@@ -489,6 +489,8 @@ export interface Backend {
   highlight(text: string): Promise<Token[]>;
   /** Asks for a picture and copies it into the document; its path there, or null if cancelled. */
   addPicture?(): Promise<string | null>;
+  /** The same for one or more, all of them or none (issue #514). */
+  addPictures?(): Promise<string[]>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
   /** Makes a file of part of that picture, its sides as shares from the top left; its path in the document's folder (issue #410). */
@@ -664,6 +666,7 @@ export const desktopBackend: Backend = {
   turnPicture: (file, path, quarters) => call('turn_picture', { file, path, quarters }),
   wholePicture: (file, path) => call('whole_picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),
+  addPictures: () => call('add_pictures'),
   takeBack: (path) => call('take_back_file', { path }),
   pastedPicture: () => call('pasted_picture'),
   addDropped: async (kind, file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': kind, 'x-quoin-name': encodeURIComponent(file.name) }),

@@ -31,6 +31,7 @@ import { hold } from '../editor/visual/copied.ts';
 import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, MULTIPLY, TO_LINES, TURN } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
+import { MOST_PICTURES, PicturesDialog } from '../editor/visual/PicturesDialog.tsx';
 import { BlanksDialog, MonthDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
@@ -723,7 +724,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
-  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box'; at: number; path: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'month' | 'blanks' | 'box'; at: number; path: string | null; /** Several pictures that go in at once. */ paths?: string[] } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space' | 'pages'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
@@ -858,14 +859,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       }
       choosing.current = true;
       try {
-        const path = await backend.addPicture?.();
+        const paths = backend.addPictures ? await backend.addPictures() : [(await backend.addPicture?.()) ?? null];
+        const [path] = paths;
         if (!path) return;
         // Held here until the dialog is drawn and holds it.
         holding.current = true;
         pane.current?.focus();
-        setAdding({ kind, at: sel.to, path });
+        setAdding({ kind, at: sel.to, path, ...(paths.length > 1 ? { paths: paths as string[] } : {}) });
       } catch (e) {
-        say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+        say(`The picture could not be copied into the folder: ${e instanceof Error ? e.message : String(e)}`, 'danger');
       } finally {
         choosing.current = false;
       }
@@ -889,7 +891,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         if (now && now.path !== path) takeBack(now.path);
         setFramePicture({ path, alt: '', crop: now?.crop ?? false });
       } catch (e) {
-        say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+        say(`The picture could not be copied into the folder: ${e instanceof Error ? e.message : String(e)}`, 'danger');
       } finally {
         choosing.current = false;
       }
@@ -902,7 +904,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     try {
       return (await backend.addPicture?.()) ?? null;
     } catch (e) {
-      say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      say(`The picture could not be copied into the folder: ${e instanceof Error ? e.message : String(e)}`, 'danger');
       return null;
     } finally {
       choosing.current = false;
@@ -1410,7 +1412,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       const closed = () => new Promise<void>((done) => (afterDialog.current = done));
       let spot = at === null ? null : { at, source: pane.current.source() };
       taking.current = taking.current.then(async () => {
+        const pictures = files.filter((f) => dropKind(f.name) === 'picture');
         for (const f of files) {
+          // Several pictures go in together, with the first of them (#514).
+          const together = pictures.length > 1 && pictures.includes(f);
+          if (together && f !== pictures[0]) continue;
           // Where it fell, on the same words if someone wrote meanwhile.
           const here = () => (spot && pane.current ? movedWith(spot.source, pane.current.source(), { from: spot.at, to: spot.at }).from : pane.current?.selection()?.to);
           let start: string | undefined;
@@ -1420,10 +1426,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             // Until its dialog is drawn, an assistant leaves the text alone.
             choosing.current = true;
             if (kind === 'picture') {
-              const path = await backend.addDropped!(kind, f);
+              if (pictures.length > MOST_PICTURES) say(`Quoin adds ${MOST_PICTURES} pictures at a time, so it left out the last ${pictures.length - MOST_PICTURES}.`, 'neutral');
+              const paths: string[] = [];
+              try {
+                for (const p of together ? pictures.slice(0, MOST_PICTURES) : [f]) paths.push(await backend.addDropped!(kind, p));
+              } catch (e) {
+                paths.forEach(takeBack);
+                throw e;
+              }
+              // The same picture twice is one file.
+              const each = [...new Set(paths)];
               setAddRefused(null);
               holding.current = true;
-              setAdding({ kind, at: here() ?? 0, path });
+              setAdding({ kind, at: here() ?? 0, path: each[0]!, ...(each.length > 1 ? { paths: each } : {}) });
               start = pane.current?.source();
               await closed();
             } else if (kind === 'data') {
@@ -1456,7 +1471,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }
       });
     },
-    [backend, say, readBibliography],
+    [backend, say, readBibliography, takeBack],
   );
   useEffect(() => {
     if (!drops) return;
@@ -2014,7 +2029,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
       place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => putSide(place.side!)],
-      backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert screenshot scan drawing from the web', () => add('picture')],
+      backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert screenshot scan drawing from the web several pictures photos at once album gallery grid collage', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
       place?.picture && place.picture.of > 1 && ['Take the picture out of its row', 'side by side apart alone separate images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'out' })],
@@ -2471,7 +2486,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} expert={expert} running={(rest?.main ?? shown?.view)?.running} refused={addRefused} send={sendPiece} onClose={doneAdding} />}
-      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
+      <PicturesDialog
+        paths={adding?.paths ?? null}
+        at={adding?.at ?? null}
+        file={file}
+        backend={backend}
+        refused={addRefused}
+        send={sendAdd}
+        onClose={() => {
+          adding?.paths?.forEach(takeBack);
+          doneAdding();
+        }}
+      />
+      <PictureDialog open={adding?.kind === 'picture' && !adding.paths} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
         takeBack(adding?.path);
         doneAdding();
       }} />

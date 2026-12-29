@@ -147,7 +147,11 @@ impl Document {
     /// Patch to change how the picture whose `image(...)` is at `call` looks.
     pub fn set_picture(&self, call: Range<usize>, look: &PictureLook) -> Result<Patch, EditError> {
         let Some(on) = look.across else {
-            return self.set_picture_look(call, look);
+            let patch = self.set_picture_look(call, look)?;
+            return Ok(match look.path {
+                Some(_) => self.kept_level(patch),
+                None => patch,
+            });
         };
         // One after the other, as a single patch. A figure that runs across
         // has no side, so it is one before the side is changed, or after.

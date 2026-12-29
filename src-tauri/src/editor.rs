@@ -645,6 +645,12 @@ pub enum Edit {
         #[serde(default)]
         caption: String,
     },
+    /// Adds several pictures in rows of `across` (issue #514).
+    InsertPictures {
+        at: usize,
+        pictures: Vec<quoin_source::NewPicture>,
+        across: usize,
+    },
     /// Puts an empty table of `rows` by `columns` at `at` as a figure,
     /// its first row headings when `header` is set (#121).
     InsertTable {
@@ -1477,6 +1483,24 @@ impl EditorDoc {
     /// Says how lists count where the file starts.
     pub(crate) fn starts_counting(&mut self, counting: Counting) {
         self.doc.starts_counting(counting);
+    }
+
+    /// Says what shapes the pictures have, where `edit` goes by them.
+    /// `shape` tells that of the one at a path as written.
+    pub(crate) fn measures_for(&mut self, edit: &Edit, shape: &dyn Fn(&str) -> Option<f64>) {
+        let mut paths: Vec<String> = match edit {
+            Edit::InsertPictures { pictures, .. } => {
+                pictures.iter().map(|p| format!("/{}", p.path)).collect()
+            }
+            Edit::SetPicture { path: Some(p), .. } => vec![format!("/{p}")],
+            Edit::PutBeside { .. } => Vec::new(),
+            _ => return,
+        };
+        paths.extend(self.doc.picture_uses().into_iter().map(|p| p.path));
+        paths.sort();
+        paths.dedup();
+        let known = paths.into_iter().filter_map(|p| Some((shape(&p)?, p)));
+        self.doc.knows_shapes(known.map(|(s, p)| (p, s)).collect());
     }
 
     /// Takes in the document's own styles again, once their file has changed.
@@ -2392,6 +2416,20 @@ impl EditorDoc {
                     }),
                 };
                 with_caret(made, &mut set_caret)
+            }
+            Edit::InsertPictures {
+                at,
+                pictures,
+                across,
+            } => {
+                for p in pictures {
+                    in_folder(&p.path)?;
+                }
+                let most = quoin_source::MOST_PICTURES;
+                if !(1..=most).contains(&pictures.len()) {
+                    return Err(format!("Add 1 to {most} pictures at a time."));
+                }
+                with_caret(d.insert_pictures(*at, pictures, *across), &mut set_caret)
             }
             Edit::InsertTable {
                 at,
@@ -5092,6 +5130,27 @@ mod tests {
 
     /// The caption was asked for with the picture, so what is typed next
     /// goes on below, not in it.
+    #[test]
+    fn a_row_of_new_pictures_goes_by_their_files() {
+        let mut doc = EditorDoc::open("", None);
+        let one = |path: &str| quoin_source::NewPicture {
+            path: path.into(),
+            alt: "Quay".into(),
+        };
+        let edit = Edit::InsertPictures {
+            at: 0,
+            pictures: vec![one("a.jpg"), one("b.jpg")],
+            across: 2,
+        };
+        doc.measures_for(&edit, &|path| match path {
+            "/a.jpg" => Some(1.5),
+            "/b.jpg" => Some(0.75),
+            _ => None,
+        });
+        let view = doc.edit(&edit).unwrap();
+        assert!(view.source.contains("(1.5fr, 0.75fr)"), "{}", view.source);
+    }
+
     #[test]
     fn writing_goes_on_after_a_new_picture() {
         for (source, at, after) in [

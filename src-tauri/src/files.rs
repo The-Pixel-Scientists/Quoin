@@ -432,6 +432,53 @@ pub async fn add_file<R: Runtime>(
     .map_err(|e| e.to_string())?
 }
 
+/// Asks for one or more pictures and brings them into the open document (issue
+/// #514). Answers their paths in the folder, which are none if cancelled.
+#[tauri::command]
+pub async fn add_pictures<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+) -> Result<Vec<String>, String> {
+    let open = documents.get(window.label())?;
+    let kind = FileKind::Picture;
+    let (name, extensions) = kind.filter();
+    let chosen = dialogs::ask_all(
+        &window,
+        Pick::Files,
+        Start::LastUsed,
+        "Add pictures",
+        |dialog| dialog.add_filter(name, extensions),
+    )
+    .await;
+    let most = quoin_source::MOST_PICTURES;
+    if chosen.len() > most {
+        return Err(format!("Quoin adds up to {most} at a time."));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        bring_all(&mut open, &chosen, kind.folder())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Brings all of `sources` into `folder`, or none of them.
+fn bring_all(open: &mut Open, sources: &[PathBuf], folder: &str) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    for source in sources {
+        match bring(open, |root| copy_in(root, source, folder)) {
+            Ok(path) => paths.push(path),
+            Err(why) => {
+                for path in &paths {
+                    take_back(open, path)?;
+                }
+                return Err(why);
+            }
+        }
+    }
+    Ok(paths)
+}
+
 /// `name` as a file name. A name is all it may be: anything that leads to
 /// another folder is refused.
 pub(crate) fn plain_name(name: &str) -> Result<&Path, String> {

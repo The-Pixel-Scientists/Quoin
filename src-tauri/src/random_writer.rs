@@ -629,6 +629,18 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             keeps = true;
         }
         if dice.upto(40) == 0 {
+            let one = |path: &str| quoin_source::NewPicture {
+                path: path.into(),
+                alt: "7 \"8\"".into(),
+            };
+            edits = vec![Edit::InsertPictures {
+                at,
+                pictures: ["a.png"; 3].map(one).into(),
+                across: 1 + dice.upto(4),
+            }];
+            keeps = true;
+        }
+        if dice.upto(40) == 0 {
             edits = vec![Edit::InsertMonth {
                 at,
                 // No letters, as those are counted.
@@ -706,6 +718,7 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
             }
             done.push(format!("{edit:?} on {:?}", doc.source()));
             let before = (doc.source().to_string(), letters(&doc));
+            doc.measures_for(&edit, &|path| Some(path.len() as f64 / 6.0));
             match doc.edit(&edit) {
                 Ok(view) => {
                     let why = made(&before.0, &view.source);

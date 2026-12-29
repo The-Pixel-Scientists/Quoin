@@ -563,33 +563,39 @@ impl Deck {
                             ));
                         }
                     }
-                    Some(Thing::Row(row, columns)) => {
+                    Some(Thing::Row(row, shares)) => {
+                        let columns = shares.len();
                         let top = BODY.1 + over;
                         let under = if caption.is_some() { CAPTION } else { 0.0 };
-                        let lines = row.len().div_ceil(*columns) as f64;
+                        let lines = row.len().div_ceil(columns) as f64;
                         let high = (BODY.3 - over - under) / lines;
-                        let wide = (BODY.2 - APART * (*columns as f64 - 1.0)) / *columns as f64;
+                        let room = BODY.2 - APART * (columns as f64 - 1.0);
                         // The captions of a row are all at one height.
                         let words = match row.iter().any(|b| b.caption.is_some()) {
                             true => CAPTION + 18.0,
                             false => 6.0,
                         };
                         for (n, one) in row.iter().enumerate() {
-                            let left = BODY.0 + (n % columns) as f64 * (wide + APART);
+                            let nth = n % columns;
+                            let before: f64 = shares[..nth].iter().sum();
+                            let left = BODY.0 + room * before + APART * nth as f64;
+                            let wide = room * shares[nth];
                             let from = top + (n / columns) as f64 * high;
                             let shown = &one.picture;
-                            let fits = |p: &Picture| {
-                                (wide / p.width).min((high - words) / p.height).min(2.0)
+                            let fits = |p: &Picture, nth: usize| {
+                                let wide = room * shares[nth] / p.width;
+                                wide.min((high - words) / p.height).min(2.0)
                             };
-                            let scale = fits(shown);
+                            let scale = fits(shown, nth);
                             let (w, h) = (shown.width * scale, shown.height * scale);
                             let place = (left + (wide - w) / 2.0, from + 6.0, w, h);
                             pictures.push((shown.clone(), one.alt.clone(), place));
                             if let Some(caption) = one.caption.as_ref().filter(|c| !c.is_empty()) {
-                                let beside = row.chunks(*columns).nth(n / columns).unwrap_or(row);
+                                let beside = row.chunks(columns).nth(n / columns).unwrap_or(row);
                                 let tallest = beside
                                     .iter()
-                                    .map(|b| b.picture.height * fits(&b.picture))
+                                    .enumerate()
+                                    .map(|(nth, b)| b.picture.height * fits(&b.picture, nth))
                                     .fold(0.0, f64::max);
                                 let place = (left, from + tallest + 12.0, wide, words - 12.0);
                                 shapes.push_str(&self.words(

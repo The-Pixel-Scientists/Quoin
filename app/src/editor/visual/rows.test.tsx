@@ -55,6 +55,19 @@ describe('pictures side by side (issue #370)', () => {
     expect(build(view).pictures.map((p) => p.look?.beside ?? false)).toEqual([false, true, true, false]);
   });
 
+  it('has the last row of several look like the others with one picture in it', () => {
+    const last = structuredClone(view);
+    const [grid] = last.blocks[blockOf('#grid')]!.inlines;
+    if (grid?.type !== 'call') throw new Error('no grid');
+    const pictures = grid.args!.filter((a) => a.name === null);
+    grid.args = grid.args!.filter((a) => a !== pictures[1]);
+    const rows: string[] = [];
+    build(last).doc.descendants((n) => {
+      if (n.type.name === 'pictures') rows.push(`${n.childCount} of ${n.attrs['columns']}`);
+    });
+    expect(rows).toEqual(['1 of 2']);
+  });
+
   it('offer what can be done with those next to them', () => {
     const { buttons } = open();
     expect(buttons('quay.png')).toEqual(['Change alt text', 'Size', 'Replace', 'Add a caption']);

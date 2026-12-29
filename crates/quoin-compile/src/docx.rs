@@ -2089,20 +2089,25 @@ impl Writer<'_> {
     /// Pictures next to each other, `columns` in a row: a table with no
     /// lines, as Word has nothing else that keeps each with its caption.
     fn beside(&mut self, el: &HtmlElement, columns: usize) {
-        let width = self.text_width() / columns;
+        // The edges of a cell are as wide in each, whatever is in it.
+        let edges = 2 * CELL_EDGE;
+        let room = self.text_width().saturating_sub(edges * columns) as f64;
+        let widths = laid_out::shares(el, columns).into_iter();
+        let widths: Vec<_> = widths.map(|s| (room * s) as usize + edges).collect();
         self.body.push_str(
             "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>",
         );
-        for _ in 0..columns {
+        for width in &widths {
             let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
         }
         self.body.push_str("</w:tblGrid>");
-        let outside = self.room.replace(width.saturating_sub(2 * CELL_EDGE));
+        let outside = self.room;
         let lists = std::mem::take(&mut self.lists);
         let pictures: Vec<_> = laid_out::pictures(el).collect();
         for row in pictures.chunks(columns) {
             self.body.push_str("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
-            for at in 0..columns {
+            for (at, width) in widths.iter().enumerate() {
+                self.room = Some(width - edges);
                 let _ = write!(
                     self.body,
                     "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/></w:tcPr>"
