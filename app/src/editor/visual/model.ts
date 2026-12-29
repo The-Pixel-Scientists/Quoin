@@ -16,6 +16,7 @@ import { Schema } from 'prosemirror-model';
 import type { DOMOutputSpec, Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
+import { bytesOf } from './bytes.ts';
 import type { Rich } from './clipboard.ts';
 import { columnsStyle, widthsOf } from './columns.ts';
 import type { HeldCopy } from './copied.ts';
@@ -1977,9 +1978,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
-  const sourceBytes = encoder.encode(view.source);
+  const raw = bytesOf(view.source);
   const patterns = new Map<number, string>();
-  const numbers = itemNumbers(view, sourceBytes, printed.headings, patterns);
+  const numbers = itemNumbers(view, raw, printed.headings, patterns);
   /** How numbered lists count where the block now drawn is. */
   let pattern = patterns.get(-1)!;
   const pageFrame = pageFrameName(view.source);
@@ -1996,7 +1997,6 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
    * to a character style shows its text, marked with the style, and
    * `outer` carries those marks inward.
    */
-  const raw = new TextEncoder().encode(view.source);
   const slots = new Map((view.slots ?? []).map((s) => [s.name, s]));
   /** The slot whose marker was the last block drawn, while it is empty. */
   let emptySlot = false;
@@ -2321,7 +2321,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       continue;
     }
 
-    const frame = frameOf(b, sourceBytes, pageFrame);
+    const frame = frameOf(b, raw, pageFrame);
     if (frame) {
       // <frame> opens at pos; each part opens one further in.
       let at = pos + 1;
