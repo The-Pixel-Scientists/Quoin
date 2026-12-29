@@ -74,7 +74,7 @@ mod print;
 mod references;
 mod remarks;
 pub use lost::Fix;
-pub use references::{Beside, Numbered, Printed};
+pub use references::{Beside, Contents, ContentsLine, Numbered, Printed};
 pub use remarks::{Remark, Said};
 mod rules;
 mod sizes;

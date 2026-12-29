@@ -149,6 +149,15 @@ describe('the data dialog (issue #27)', () => {
     expect(edits).toEqual([{ op: 'insertData', at: 12, caption: 'Trust by nation', alt: 'Wales leads.', item: { type: 'chart', file: 'data/survey.csv', at: [], kind: 'bar', x: 'nation', y: ['share', 'people'], names: ['share', 'People asked'], xTitle: null, yTitle: null } }]);
   });
 
+  it('asks only about the chart when it is of a table in the writing', async () => {
+    const data = shell();
+    render(<DataDialog open at={12} use={null} start="data/survey.csv" fromTable data={data} apply={async () => null} onClose={() => {}} />);
+    expect(await screen.findByRole('dialog', { name: 'Make a chart of the table' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Kind of chart')));
+    expect(screen.queryByLabelText('File')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
   it('adds one number to the text by its row and column', async () => {
     const { edits, user } = dialog();
     await user.click(await screen.findByLabelText('One number or word'));

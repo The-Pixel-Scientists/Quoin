@@ -170,6 +170,15 @@ impl Document {
         }
     }
 
+    /// Whether the list of sources, on a line of its own, ends at `at`. What
+    /// is typed next goes under it (issue #524).
+    pub fn ends_in_sources(&self, at: usize) -> bool {
+        find(&LinkedNode::new(self.src.root())).is_some_and(|call| {
+            let before = self.source()[..call.offset()].trim_end_matches([' ', '#']);
+            call.range().end == at && (before.is_empty() || before.ends_with('\n'))
+        })
+    }
+
     /// Adds `path`, a string literal, to the files `call` reads. Nothing
     /// when they are not written in the call itself.
     fn join_bibliography(&self, call: &LinkedNode, path: &str) -> Option<Patch> {

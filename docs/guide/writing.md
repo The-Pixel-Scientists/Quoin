@@ -221,5 +221,5 @@ A word that is underlined offers the same when you press F7 on it.
 
 ## Grey boxes
 
-Some parts of a document sit in a grey box, such as a table of contents. These
+Some parts of a document sit in a grey box, such as settings made by hand. These
 are written in Typst. Click one to see what it says and change it.

@@ -242,7 +242,9 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
     return f ? points.filter((t) => `${t.name ?? ''} ${t.text} ${KIND_WORD[t.kind]} ${t.said}`.toLowerCase().includes(f)) : points;
   }, [points, filter]);
   // One that points at something in another file is not moved to the first here.
-  const first = change && filter.trim() === '' ? null : shown[0];
+  // What is written about is mostly the figure, table or equation just before it.
+  const before = filter.trim() === '' && at ? points.findLast((t) => ['figure', 'table', 'equation'].includes(t.kind) && t.said !== KIND_WORD[t.kind] && files[t.place[0]] === file && t.place[1] < at.to) : undefined;
+  const first = change && filter.trim() === '' ? null : (before ?? shown[0]);
   const pick = (chosen !== null && shown.find((t) => t.key === chosen)) || first || null;
   const go = () => {
     if (!pick || !at) return;

@@ -13,7 +13,7 @@
 // picture shows its file and alt text, which changes through a dialog.
 
 import { Schema } from 'prosemirror-model';
-import type { Mark as PMMark, Node as PMNode } from 'prosemirror-model';
+import type { DOMOutputSpec, Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
@@ -366,6 +366,19 @@ export interface Printed {
   headings?: readonly string[];
   figures?: readonly string[];
   equations?: readonly string[];
+  /** What each table of contents lists, by how many times `#outline(` is written before it. */
+  contents?: readonly (readonly ContentsLine[])[];
+  /** The same for the sources, by `#bibliography(`. */
+  sources?: readonly (readonly ContentsLine[])[];
+}
+
+/** A line of a table of contents, or a source in the list of them, as the pages have it. */
+export interface ContentsLine {
+  level: number;
+  /** What stands before the words, such as "1.1", "Figure 2" or "[1]". */
+  number: string;
+  words: string;
+  page: string;
 }
 
 export interface EditorView {
@@ -916,13 +929,13 @@ export const schema = new Schema({
       group: 'block',
       atom: true,
       selectable: true,
-      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, /** Of empty space. */ high: { default: null }, title: { default: 'Click to change it or take it out.' } },
+      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, /** Of empty space. */ high: { default: null }, /** Of a table of contents: its lines, as JSON. */ lines: { default: null }, title: { default: 'Click to change it or take it out.' } },
       toDOM: (n) => {
         if (n.attrs['name'] === 'line') return ['div', { class: 'q-block q-piece q-piece-line', contenteditable: 'false', role: 'separator', 'aria-label': n.attrs['label'] as string, title: 'A line across the page. To take it out, click it and press Delete.' }];
         const detail = n.attrs['detail'] as string | null;
         const high = n.attrs['high'] as string | null;
         const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
-        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string, ...(high ? { style: `height: ${high.endsWith('fr') ? '6em' : high}` } : {}) }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
+        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string, ...(high ? { style: `height: ${high.endsWith('fr') ? '6em' : high}` } : {}) }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : []), ...(n.attrs['lines'] ? [drawnContents(JSON.parse(n.attrs['lines'] as string) as ContentsLine[])] : [])];
       },
     },
     // Where a box round several blocks starts, or ends (issue #454). What it
@@ -1107,8 +1120,8 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false }, number: { default: null } },
-      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}${n.attrs['kind'] === 'raw' && n.attrs['ownLine'] ? ' q-code-lines' : ''}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false }, number: { default: null }, /** Of the list of sources: what is in it, as JSON. */ lines: { default: null } },
+      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}${n.attrs['kind'] === 'raw' && n.attrs['ownLine'] ? ' q-code-lines' : ''}${n.attrs['lines'] ? ' q-sources' : ''}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string, ...(n.attrs['lines'] ? [drawnContents(JSON.parse(n.attrs['lines'] as string) as ContentsLine[])] : [])],
     },
   },
   marks: {
@@ -1371,6 +1384,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const said = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
         return { label: said || 'heading', kind: 'call', title: 'A heading written as Typst. Click to change it, or to write in it here.' };
       }
+      if (i.name === 'bibliography') return { label: CALL_NAMES[i.name]!, kind: 'call', title: 'The sources, as the pages list them. Choose Citation to cite one or to change the style. Click to edit this in Typst.' };
       return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call', title: BY_ITSELF };
     case 'item':
     case 'comment':
@@ -2095,7 +2109,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         const next = inlines.slice(n + 1).find((o) => o.type !== 'text' || o.text.trim() !== '');
         const kind = is === 'blank' && next && next.type !== 'linebreak' ? 'blank-short' : is;
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false, number: ownLine ? numbered(i.range.start) : null }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false, number: ownLine ? numbered(i.range.start) : null, lines: i.type === 'call' && i.name === 'bibliography' ? listedAt(i.range.start, raw, '#bibliography(', printed.sources) : null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }
@@ -2277,7 +2291,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const piece = pieceOf(b);
     if (piece) {
-      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, ...(piece.name === 'space' ? { high: piece.high } : {}), ...(piece.name === 'column' ? { title: 'To take it out, click it and press Delete.' } : {}), label: piece.name === 'space' ? 'Empty space' : piece.name === 'column' ? 'Column break' : piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, ...(piece.name === 'space' ? { high: piece.high } : {}), ...(piece.name === 'outline' ? { lines: listedAt(b.range.start, raw, '#outline(', printed.contents) } : {}), ...(piece.name === 'column' ? { title: 'To take it out, click it and press Delete.' } : {}), label: piece.name === 'space' ? 'Empty space' : piece.name === 'column' ? 'Column break' : piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
       pos += 1;
       continue;
@@ -2509,6 +2523,30 @@ function spaceIn(high: string): string {
   if (!high.endsWith('em')) return high.replace(/[a-z]+$/, ' $&');
   const lines = Math.round((much / LINE) * 10) / 10;
   return `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+}
+
+/** The lines of a table of contents or a list of sources, under its name in the writing. */
+function drawnContents(lines: readonly ContentsLine[]): DOMOutputSpec {
+  // Lists of figures and of deeper headings alone start at the side too.
+  const least = Math.min(...lines.map((l) => l.level));
+  return [
+    'ul',
+    { class: 'q-contents' },
+    ...lines.map((l): DOMOutputSpec => [
+      'li',
+      { style: `padding-inline-start: ${(l.level - least) * 1.5}em` },
+      ...(l.number ? [['span', { class: 'q-contents-number' }, l.number] as DOMOutputSpec] : []),
+      ['span', { class: 'q-contents-words' }, l.words],
+      ...(l.page ? [['span', { class: 'q-contents-page' }, l.page] as DOMOutputSpec] : []),
+    ]),
+  ];
+}
+
+/** What the `call` at byte `at` lists on the pages, as JSON, or null before they are drawn. */
+function listedAt(at: number, raw: Uint8Array, call: string, all: Printed['contents']): string | null {
+  if (!all) return null;
+  const lines = all[decoder.decode(raw.subarray(0, at)).split(call).length - 1];
+  return lines?.length ? JSON.stringify(lines) : null;
 }
 
 /** What a table of contents or page break says of itself in the writing. */

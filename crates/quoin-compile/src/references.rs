@@ -5,13 +5,17 @@
 //! the thing, and the word from the language and the template.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 
 use typst::foundations::{Content, NativeElement, Packed, Smart, StyleChain};
 use typst::introspection::{Introspector, Location, Tag};
 use typst::layout::{Frame, FrameItem};
 use typst::math::EquationElem;
-use typst::model::{FigureCaption, FigureElem, HeadingElem, RefElem, RefForm, Supplement};
+use typst::model::{
+    BibliographyElem, FigureCaption, FigureElem, HeadingElem, OutlineElem, OutlineEntry, RefElem,
+    RefForm, Supplement,
+};
+use typst::pdf::{PdfMarkerTag, PdfMarkerTagKind};
 use typst::syntax::{Span, VirtualRoot};
 use typst::text::TextItem;
 use typst::{World, WorldExt};
@@ -29,6 +33,33 @@ pub struct Printed {
     /// What stands beside each heading, caption and equation that has a
     /// number.
     pub beside: Vec<Beside>,
+    /// What each table of contents and list of sources has in it, in the
+    /// order of the pages.
+    pub contents: Vec<Contents>,
+}
+
+/// A table of contents, a list of figures or tables, or the sources that a
+/// document cites.
+#[derive(Debug, PartialEq)]
+pub struct Contents {
+    /// From the document's folder.
+    pub file: String,
+    /// Where its call begins, after the `#`.
+    pub at: usize,
+    /// It is a list of sources.
+    pub sources: bool,
+    pub lines: Vec<ContentsLine>,
+}
+
+/// One line of a table of contents, or one source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentsLine {
+    pub level: usize,
+    /// What stands before the words, such as `1.1` or `Figure 2`.
+    pub number: String,
+    pub words: String,
+    /// Empty where a template prints none.
+    pub page: String,
 }
 
 /// What can have a number of its own.
@@ -75,6 +106,9 @@ pub(crate) fn read(document: &PagedDocument, world: &dyn World) -> Printed {
             .collect(),
         titled: None,
         equation: None,
+        listing: None,
+        line: None,
+        before: None,
         seen: HashSet::new(),
     };
     for page in document.pages() {
@@ -108,6 +142,18 @@ fn one_line(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `line` with its number and its page out of all that is `drawn` of it,
+/// which has a word joiner before the page and may have dots up to it.
+fn told_apart(mut line: ContentsLine, drawn: &str) -> ContentsLine {
+    let (before, page) = drawn.rsplit_once('\u{2060}').unwrap_or((drawn, ""));
+    line.page = one_line(page);
+    let first = line.words.split(' ').next().unwrap_or_default();
+    if let Some(at) = before.find(first) {
+        line.number = one_line(&before[..at]);
+    }
+    line
+}
+
 /// A heading or a caption being drawn.
 struct Titled {
     ends: Location,
@@ -133,6 +179,12 @@ struct Walk<'a> {
     /// The equation being drawn: where it ends and is written, and its
     /// number so far.
     equation: Option<(Location, Span, String)>,
+    /// The table of contents being drawn: where it ends.
+    listing: Option<(Location, Contents)>,
+    /// The line of it being drawn: where it ends, and all that is drawn.
+    line: Option<(Location, ContentsLine, String)>,
+    /// What stands before a source, and where that ends.
+    before: Option<(Location, String)>,
     /// A heading in a running head is drawn on every page.
     seen: HashSet<Location>,
 }
@@ -157,6 +209,12 @@ impl Walk<'_> {
     fn text(&mut self, text: &TextItem) {
         if let Some((.., words)) = &mut self.reference {
             words.push_str(&text.text);
+        }
+        if let Some((.., drawn)) = &mut self.line {
+            drawn.push_str(&text.text);
+        }
+        if let Some((_, before)) = &mut self.before {
+            before.push_str(&text.text);
         }
         // The number is written where the whole equation is, and what is in
         // the equation where that is.
@@ -193,17 +251,53 @@ impl Walk<'_> {
         if words.is_empty() {
             return;
         }
-        if let Some(id) = place.id()
-            && matches!(id.root(), VirtualRoot::Project)
-            && let Some(range) = self.world.range(place)
-        {
+        if let Some((file, range)) = self.place(place) {
             self.out.beside.push(Beside {
-                file: file_name(id),
+                file,
                 at: range.start,
                 kind,
                 words,
             });
         }
+    }
+
+    /// Part of a source in the list of them: what stands before it, such as
+    /// `[1]`, or all the rest.
+    fn source(&mut self, part: &PdfMarkerTag, at: Location) {
+        let Some((_, all)) = self.listing.as_mut().filter(|(_, all)| all.sources) else {
+            return;
+        };
+        let line = || ContentsLine {
+            level: 1,
+            number: String::new(),
+            words: String::new(),
+            page: String::new(),
+        };
+        match part.kind {
+            // It is a link to where the source is cited, which has no plain
+            // text of its own.
+            PdfMarkerTagKind::ListItemLabel => {
+                all.lines.push(line());
+                self.before = Some((at, String::new()));
+            }
+            PdfMarkerTagKind::BibEntry => {
+                if all.lines.last().is_none_or(|last| !last.words.is_empty()) {
+                    all.lines.push(line());
+                }
+                if let Some(last) = all.lines.last_mut() {
+                    last.words = one_line(&part.body.plain_text());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Where something of the document's own is written.
+    fn place(&self, span: Span) -> Option<(String, Range<usize>)> {
+        let id = span
+            .id()
+            .filter(|id| matches!(id.root(), VirtualRoot::Project))?;
+        Some((file_name(id), self.world.range(span)?))
     }
 
     fn start(&mut self, content: &Content, at: Location) {
@@ -221,6 +315,31 @@ impl Walk<'_> {
             {
                 self.reference = Some((at, name, String::new()));
             }
+        } else if content.is::<OutlineElem>() || content.is::<BibliographyElem>() {
+            if let Some((file, range)) = self.place(content.span()) {
+                let all = Contents {
+                    file,
+                    at: range.start,
+                    sources: content.is::<BibliographyElem>(),
+                    lines: Vec::new(),
+                };
+                self.listing = Some((at, all));
+            }
+        } else if let Some(entry) = content.to_packed::<OutlineEntry>() {
+            if self.listing.is_some() {
+                let line = ContentsLine {
+                    level: entry.level.get(),
+                    number: String::new(),
+                    words: entry
+                        .body()
+                        .map(|body| one_line(&body.plain_text()))
+                        .unwrap_or_default(),
+                    page: String::new(),
+                };
+                self.line = Some((at, line, String::new()));
+            }
+        } else if let Some(part) = content.to_packed::<PdfMarkerTag>() {
+            self.source(part, at);
         } else if content.is::<EquationElem>() {
             // One inside another is part of it.
             if self.equation.is_none() && self.seen.insert(at) {
@@ -257,6 +376,23 @@ impl Walk<'_> {
     }
 
     fn end(&mut self, at: Location) {
+        if self.before.as_ref().is_some_and(|open| open.0 == at)
+            && let Some((_, before)) = self.before.take()
+            && let Some(last) = self.listing.as_mut().and_then(|all| all.1.lines.last_mut())
+        {
+            last.number = one_line(&before);
+        }
+        if self.line.as_ref().is_some_and(|open| open.0 == at)
+            && let Some((_, line, drawn)) = self.line.take()
+            && let Some((_, all)) = &mut self.listing
+        {
+            all.lines.push(told_apart(line, &drawn));
+        }
+        if self.listing.as_ref().is_some_and(|open| open.0 == at)
+            && let Some((_, all)) = self.listing.take()
+        {
+            self.out.contents.push(all);
+        }
         if self.reference.as_ref().is_some_and(|open| open.0 == at)
             && let Some((_, name, words)) = self.reference.take()
         {

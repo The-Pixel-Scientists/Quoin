@@ -582,7 +582,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // The writing is drawn anew when this changes, which is not at every letter.
   const chapters = useMemo(() => new Map(JSON.parse(chapterNames) as [string, string][]), [chapterNames]);
   /** The numbers on the pages, for the file on screen. */
-  const numbers = useMemo(() => ({ references: new Map(Object.entries(printed.references)), ...(file === null ? {} : printed.beside[file]) }), [printed, file]);
+  const numbers = useMemo(() => ({ references: new Map(Object.entries(printed.references)), ...(file === null ? {} : printed.beside[file]), ...(file !== null && printed.contents?.[file] ? { contents: printed.contents[file] } : {}), ...(file !== null && printed.sources?.[file] ? { sources: printed.sources[file] } : {}) }), [printed, file]);
   const view = visual && shown?.file === file ? shown.view : null;
   const outline = useOutline({ file, view, text, rest, printed, order: inOrder });
   const outlined = useRef({ file, view, text, rest });
@@ -600,6 +600,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [asking, setAsking] = useState<Asking | null>(null);
   /** The data file the Data dialog opens on, when one was dropped. */
   const [dataFile, setDataFile] = useState<string | null>(null);
+  /** That file was made from a table here, to have a chart of it. */
+  const [fromTable, setFromTable] = useState(false);
   const [askedAt, setAskedAt] = useState<At | null>(null);
   /** The colour the selected words have, and those of the template (issue #281). */
   const [colourNow, setColourNow] = useState<string | null>(null);
@@ -786,8 +788,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (!data) return say('There are no numbers in this table to draw.');
     const files = (): string[] => pane.current?.source().match(/data\/table[^"\n]*\.csv/g) ?? [];
     const before = files();
+    setFromTable(true);
     takeFiles([new File([data], 'table.csv', { type: 'text/csv' })], cell.table.end);
     void taking.current.then(() => {
+      setFromTable(false);
       const path = files().find((p) => !before.includes(p));
       if (path) say(`The chart has its numbers from ${path}. When the table changes, make it again or change that file.`);
     });
@@ -2405,6 +2409,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           at={askedAt?.to ?? null}
           use={dataUse}
           start={dataFile}
+          fromTable={fromTable && dataUse === null}
           copies={copy?.copies.file ?? null}
           forEachRow={asking === 'copies'}
           data={dataFiles}

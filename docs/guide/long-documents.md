@@ -21,8 +21,10 @@ In Expert, the **Outline** panel lists the headings of every file in the documen
 
 - **Contents** adds a table of contents, with the title and the depth of heading
   you choose. **What to list** makes it a list of the figures or the tables that
-  have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
-  the writing to change it or take it out.
+  have a caption instead. The writing shows it as the pages do, and it follows what you
+  write by itself.
+- **Page break**, or Ctrl+Enter, starts a new page.
+- Click either one in the writing to change it or take it out.
 
 ## Chapters and appendices
 
@@ -58,6 +60,8 @@ In Expert, the **Outline** panel lists the headings of every file in the documen
 - If Zotero is open on this computer, **Citation** can look in it too.
 - When you cite something, **Page or part** adds the place in it, such as `p. 14`.
   Click the citation to change that later.
+- The list of sources comes at the end with your first citation, and the writing shows
+  it as the pages word it. **Citation** has the citation style of the whole document.
 
 ## Books and theses
 

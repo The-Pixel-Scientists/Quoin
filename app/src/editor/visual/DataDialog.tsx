@@ -238,6 +238,8 @@ interface Props {
   start?: string | null;
   /** The file whose rows the document has copies for. */
   copies?: string | null;
+  /** `start` was made from a table in the writing, to have a chart of it. */
+  fromTable?: boolean;
   /** A copy for each row is what was asked for. */
   forEachRow?: boolean;
   data: NonNullable<Backend['data']>;
@@ -248,7 +250,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function DataDialog({ open, at, use, start = null, copies = null, forEachRow = false, data, onTally, apply, onClose }: Props) {
+export function DataDialog({ open, at, use, start = null, fromTable = false, copies = null, forEachRow = false, data, onTally, apply, onClose }: Props) {
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [choice, setChoice] = useState<Choice>(() => firstChoice(undefined));
   const [caption, setCaption] = useState('');
@@ -401,8 +403,8 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title={use ? (each ? 'Change what each copy has here' : `Change this ${noun}`) : 'Add data from a file'}
-      description="It is drawn from the file each time, so when the file changes, the page does too."
+      title={use ? (each ? 'Change what each copy has here' : `Change this ${noun}`) : fromTable ? 'Make a chart of the table' : 'Add data from a file'}
+      description={fromTable ? `The table’s numbers are copied to ${start ?? 'a file'}. If you change the table later, change them there too, or make the chart again.` : 'It is drawn from the file each time, so when the file changes, the page does too.'}
       wide
       actions={
         <>
@@ -418,7 +420,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
       ) : (
         <DialogBody>
           <div ref={form} className="flex flex-col gap-4" onKeyDown={onEnter(() => void go())}>
-            <div className="flex flex-wrap items-end gap-3">
+            {!fromTable && <div className="flex flex-wrap items-end gap-3">
               {files.length > 0 ? (
                 <Field label="File" className="flex-1">
                   <select data-autofocus className={field} value={choice.file} onChange={(e) => chooseFile(files.find((f) => f.file === e.target.value))}>
@@ -437,7 +439,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
                 Add a file…
               </Button>
               {onTally && !use && <Button onClick={onTally}>From Tally…</Button>}
-            </div>
+            </div>}
             {file?.problem && (
               <p role="alert" className="text-sm text-danger">
                 {file.problem}
@@ -445,7 +447,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
             )}
             {file && !file.problem && (
               <>
-                <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+                {!fromTable && <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
                   <legend className="mb-1 font-semibold">Show it as</legend>
                   {SHAPES.map((s) => (
                     <label key={s.id} className={cx('flex items-center gap-2', s.id !== 'number' && file.tables.length === 0 ? 'text-muted' : 'cursor-pointer')}>
@@ -453,7 +455,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
                       {s.label}
                     </label>
                   ))}
-                </fieldset>
+                </fieldset>}
 
                 {places.length > 1 && (
                   <Field label={choice.shape === 'number' ? 'Which one' : 'Which table'}>
@@ -505,7 +507,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, forEach
                   <>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field label="Kind of chart">
-                        <select className={field} value={choice.kind} onChange={(e) => set({ kind: e.target.value as ChartKind })}>
+                        <select {...(fromTable ? { 'data-autofocus': true } : {})} className={field} value={choice.kind} onChange={(e) => set({ kind: e.target.value as ChartKind })}>
                           {KINDS.map((k) => (
                             <option key={k.id} value={k.id}>
                               {k.label}
