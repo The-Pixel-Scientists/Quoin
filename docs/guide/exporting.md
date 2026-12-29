@@ -122,8 +122,9 @@ the Word file if you want them in the document.
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
 words and their structure, and leave out most of the page layout. Word and LaTeX
 keep the columns you choose in **Settings**, with what runs across them, and the
-look of a [template](templates.md) as far as each can have it. Words in
-a grid, a box or columns of your own follow one another in reading order, and
+look of a [template](templates.md) as far as each can have it. Part of a page that you
+put in two or three columns is in them in Word, LaTeX and web pages. Words in
+a grid or a box of your own follow one another in reading order, and
 centred words and headings stay centred. Tabs line words up in all of them.
 
 In Word, a figure or a table with a caption stays on one page with it.

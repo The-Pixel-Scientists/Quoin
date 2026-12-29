@@ -39,7 +39,7 @@ mod steps;
 mod stories;
 pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod groups;
-pub use groups::{KEPT, TOGETHER, TOGETHER_FITS};
+pub use groups::{COLUMNS, EVEN_COLUMNS, TOGETHER, TOGETHER_FITS, round_blocks};
 mod held;
 pub use held::{Named, files_named, named_in, names_used};
 mod highlight;

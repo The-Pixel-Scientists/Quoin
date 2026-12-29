@@ -154,6 +154,7 @@ fn read_with(
         keeps_tabs: false,
         size: Page::default().size,
         columns: 1,
+        page_columns: 1,
         from_right: letters::from_right(language.as_deref()),
         english: language.as_ref().is_none_or(|l| l.starts_with("en")),
     };
@@ -177,7 +178,9 @@ fn read_with(
         word.index.get_or_insert(1);
     }
     word.size = page.size.clone();
-    word.columns = page.columns;
+    word.page_columns = page.columns;
+    let first = word.sections.first().and_then(|s| s.split);
+    word.columns = first.unwrap_or(page.columns);
     word.find_clauses(body);
     let hyphens = word.setting("autoHyphenation");
     let mut doc = Doc {
@@ -297,6 +300,8 @@ struct Section {
     runs_on: bool,
     /// Whether it has one column where the document has more.
     single: bool,
+    /// How many columns it has, where the document has one (issue #501).
+    split: Option<usize>,
     /// The side its first page is on.
     next: NextPage,
     /// How its pages count, where they start again.
@@ -389,8 +394,9 @@ struct Word<'a> {
     keeps_tabs: bool,
     /// The document's paper.
     size: PageSize,
-    /// How many columns the text is in, from 1.
+    /// How many columns the text is in, from 1, and most of the document.
     columns: usize,
+    page_columns: usize,
     /// The label that what each bookmark is on got.
     labels: HashMap<String, (String, Target)>,
     equations: equations::Counted,
@@ -443,8 +449,11 @@ impl Word<'_> {
         let mut pieces = Vec::new();
         self.pieces(node, &mut pieces);
         self.depth -= 1;
-        if self.depth == 0 && self.sections.last().is_some_and(|s| s.single) {
-            pieces.push(blocks::Piece::Ends(true));
+        if self.depth == 0
+            && let Some(last) = self.sections.last()
+            && (last.single || last.split.is_some())
+        {
+            pieces.push(blocks::Piece::Ends(last.single, last.split));
         }
         let mut blocks = self.assemble(pieces);
         if self.depth > 0 {
@@ -624,8 +633,26 @@ impl Word<'_> {
             let n = child(*s, "cols").and_then(|c| attr(c, "num"));
             n.map_or(1, |n| n.parse().unwrap_or(1).clamp(1, 9))
         };
-        let most = same.map_or(1, |at| columns(&sections[at]));
+        let last = same.map_or(1, |at| columns(&sections[at]));
+        // Where only the end of a document is in columns, most of it is not.
+        let mut words = [0, 0];
+        if last > 1 {
+            let ends = |s: &Node| {
+                let paragraph = s.ancestors().find(|a| a.tag_name().name() == "p");
+                paragraph.map_or(s.range(), |p| p.range()).end
+            };
+            let ends: Vec<usize> = sections.iter().map(ends).collect();
+            let text = (body.descendants()).filter(|n| n.tag_name().name() == "t");
+            for t in text.filter(|t| !t.ancestors().any(|a| a.tag_name().name() == "tbl")) {
+                let at = ends.partition_point(|end| *end < t.range().start);
+                let one = sections.get(at).is_some_and(|s| columns(s) == 1);
+                words[usize::from(one)] += t.text().map_or(0, str::len);
+            }
+        }
+        let most = if words[1] > words[0] { 1 } else { last };
         let single = |s: &Node| most > 1 && columns(s) == 1;
+        // A document has them in two or three.
+        let split = |s: &Node| Some(columns(s)).filter(|n| most == 1 && (2..=3).contains(n));
         let shape = |s: &Node| -> Vec<Option<String>> {
             let get =
                 |name: &str, a: &str| child(*s, name).and_then(|n| attr(n, a)).map(str::to_string);
@@ -633,7 +660,10 @@ impl Word<'_> {
             let sides = ["left", "right", "top", "bottom"];
             let margins = either(sides.iter().map(|s| get("pgMar", s)).collect());
             // What has one column is seen to where it stands.
-            let columns = if single(s) { most } else { columns(s) };
+            let columns = match single(s) || split(s).is_some() {
+                true => most,
+                false => columns(s),
+            };
             [paper, margins, vec![Some(columns.to_string())]].concat()
         };
         if sections.windows(2).any(|w| shape(&w[0]) != shape(&w[1])) {
@@ -645,6 +675,7 @@ impl Word<'_> {
             side: on_side(s),
             runs_on: kind(s).as_deref() == Some("continuous"),
             single: single(s),
+            split: split(s),
             next: match kind(s).as_deref() {
                 Some("oddPage") => NextPage::Odd,
                 Some("evenPage") => NextPage::Even,

@@ -1587,6 +1587,46 @@ fn a_section_that_runs_on_does_not_cut_a_list_in_two() {
 }
 
 #[test]
+fn a_section_in_columns_is_part_of_the_page() {
+    // #501. Word gives the last section the columns when the end is in them.
+    let long = "All the words that go before what is in the columns.";
+    let made = |parts: &[String]| {
+        let made = read(&document(&parts.concat())).unwrap();
+        assert!(!made.main.contains("page(columns"), "{}", made.main);
+        (
+            made.main.split_once(long).unwrap().1.to_string(),
+            made.notes,
+        )
+    };
+    let two = "\n\n#columns(2, gutter: 2em)[\n\nButter\n\nEggs\n\n]\n";
+    let last = [
+        ends(long, "", 1),
+        p("Normal", &t("Butter")),
+        p("Normal", &t("Eggs")),
+        section(2),
+    ];
+    assert_eq!(made(&last), (two.to_string(), vec![]));
+    let middle = [
+        ends(long, "", 1),
+        p("Normal", &t("Butter")),
+        ends("Eggs", "", 2),
+        p("Normal", &t("Mix.")),
+        section(1),
+    ];
+    assert_eq!(made(&middle), (format!("{two}\nMix.\n"), vec![]));
+    // Four are more than there is here for part of a page.
+    let four = [
+        ends(long, "", 1),
+        ends("Eggs", "", 4),
+        p("Normal", &t("Mix.")),
+        section(1),
+    ];
+    let (text, notes) = made(&four);
+    assert_eq!(text, "\n\nEggs\n\nMix.\n");
+    assert_eq!(notes.len(), 1);
+}
+
+#[test]
 fn a_table_longer_than_a_page_stays_in_its_column() {
     let with = |rows: usize| {
         let row = format!("<w:tr><w:tc>{}</w:tc></w:tr>", p("Normal", &t("Hull")));

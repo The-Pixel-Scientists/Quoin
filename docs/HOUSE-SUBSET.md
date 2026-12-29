@@ -173,6 +173,7 @@ every file in `tests/corpus`.
 | Page break that turns the pages after it | `#set page(flipped: true)` as a block of its own, after the first words, and `false` to turn them upright again. Before the first words it is a setting of the whole document |
 | Lines to write on, or an empty box | `#box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))` for each line, or `#box(width: 1fr, height: 4cm, stroke: 0.5pt)`, on a new line (` \ `) of the paragraph. A single line goes after the words |
 | Words at both sides of a line | `#h(1fr)` between them, or `#box(width: 1fr, repeat(gap: 0.2em)[.])` with dots. In the lines of a selection, one takes the place of the other |
+| Something round several blocks | A box is a paragraph style's call, `#boxed[`, a line with `]` at its end, and empty lines between those and the blocks. What is kept on one page has `#block(breakable: false)[`, and a part in columns `#columns(2, gutter: 2em)[`, or 3. The first of either adds a `show` rule at the top, which lets something higher than a page run on, or makes the columns the same height. Only on the page itself, and no columns in columns |
 | Line across the page | `#line(length: 100%)` as a block of its own. One of another length or at a slant stays as it was written |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |

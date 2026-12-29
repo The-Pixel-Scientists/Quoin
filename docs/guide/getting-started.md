@@ -101,6 +101,12 @@ they will in the finished document.
   box off** in Ctrl+K leaves the words. The first box makes a style called Boxed, which
   you can change for all of them in [Styles](styles.md). Word, LaTeX, web pages and
   e-books get the box too.
+- For a list of ingredients or a comparison in columns while the rest of the page runs
+  across, select it, press Ctrl+K, type `columns` and choose **Put what is selected in
+  two columns**, or three. The cursor in a list takes the whole of it. The pages make
+  the columns the same height, unless you **Add a column break** in them to say where the
+  next one starts. In the writing they go down one after the other, with a dashed line at
+  the side. **Take this out of its columns** has them run across again.
 - To keep a question with its answers, or some words with the table they are about, select
   them, press Ctrl+K, type `keep together` and choose **Keep what is selected on one
   page**. They go to the next page together when they do not fit on this one. Something
@@ -156,7 +162,7 @@ they will in the finished document.
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
-- Where the writing is in columns, **Add a column break** in **Find anything** has what
+- Where all the writing is in columns, or part of it, **Add a column break** in **Find anything** has what
   comes next start in the next column. Click it and press Delete to take it out.
 - Type `---` or `***` on a line of its own and press Enter for a line across the page. It
   is in **Find anything** too. Backspace just after it takes it out.

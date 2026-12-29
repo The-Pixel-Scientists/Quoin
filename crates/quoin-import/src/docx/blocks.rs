@@ -20,7 +20,7 @@ use crate::model::{
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
-use quoin_source::{NextPage, StyleLook, TOGETHER};
+use quoin_source::{COLUMNS, NextPage, StyleLook, TOGETHER};
 
 /// How far in what goes on under a list item stands, in centimetres.
 const SET_IN: f64 = 0.6;
@@ -60,9 +60,9 @@ pub(super) enum Piece {
     },
     /// The bookmarks are those in its first cell.
     Table(Block, Vec<String>),
-    /// The end of a section, and whether that had one column where the
-    /// document has more.
-    Ends(bool),
+    /// The end of a section, whether that had one column where the document
+    /// has more, and how many it had where the document has one.
+    Ends(bool, Option<usize>),
 }
 
 impl Word<'_> {
@@ -429,7 +429,7 @@ impl Word<'_> {
 
     /// The new page that a paragraph's settings ask for after it, which may
     /// lie otherwise than the one before.
-    fn section_end(&self, settings: Option<Node>, out: &mut Vec<Piece>) {
+    fn section_end(&mut self, settings: Option<Node>, out: &mut Vec<Piece>) {
         let Some(section) = settings.and_then(|p| child(p, "sectPr")) else {
             return;
         };
@@ -438,9 +438,10 @@ impl Word<'_> {
             return;
         };
         // A list, say, goes on over any other.
-        if here.single || next.single {
-            out.push(Piece::Ends(here.single));
+        if here.single || next.single || here.split.is_some() || next.split.is_some() {
+            out.push(Piece::Ends(here.single, here.split));
         }
+        self.columns = next.split.unwrap_or(self.page_columns);
         if here.side != next.side {
             // A size of its own is turned from what it is.
             let own = matches!(self.size, PageSize::Custom(..)) && self.sections[0].side;
@@ -846,9 +847,18 @@ impl Word<'_> {
             let on_before = std::mem::take(&mut on_last);
             match piece {
                 Piece::Block(b) => out.push(b),
-                Piece::Ends(single) => {
+                Piece::Ends(single, split) => {
                     if single {
                         self.across(&mut out[section..]);
+                    }
+                    if let Some(columns) = split {
+                        // What starts the section on a page comes before.
+                        let starts = |b: &&Block| {
+                            matches!(b, Block::PageBreak | Block::NewPage(..) | Block::Turn(_))
+                        };
+                        let before = out[section..].iter().take_while(starts).count();
+                        let inside = out.split_off(section + before);
+                        out.push(Block::Boxed(COLUMNS[columns - 2].into(), inside));
                     }
                     section = out.len();
                 }

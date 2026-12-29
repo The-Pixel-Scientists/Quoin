@@ -36,6 +36,7 @@ use crate::drawn;
 use crate::equation_numbers;
 use crate::front;
 use crate::index;
+use crate::laid_out;
 use crate::latex_cites::{self, Works};
 use crate::latex_edges::{self, Edges};
 use crate::latex_maths::{self, math};
@@ -110,6 +111,7 @@ pub(crate) fn latex(
         figures: [edges.look.unwrap_or("arabic"); 2],
         edges,
         sure_room: SURE_ROOM,
+        all_in_columns: look.columns > 1,
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -203,6 +205,10 @@ struct Writer<'a> {
     /// Whether this is kept on one page (issue #455), where nothing floats.
     kept: bool,
     keeps: bool,
+    /// All of it is in columns, which a class can do.
+    all_in_columns: bool,
+    /// In a part of the page in columns (issue #501).
+    in_columns: bool,
     /// In words set in the middle or to one side, where nothing lines up.
     to_a_side: bool,
     /// In a table's cell whose words are in its middle or at its right.
@@ -1151,7 +1157,9 @@ impl<'a> Writer<'a> {
             // In a class with two columns this goes on to the next of them.
             "div" if turns::is_column_break(el) => {
                 self.paragraph_break();
-                if !self.in_cell {
+                if self.in_columns {
+                    self.out.push_str("\\columnbreak\n");
+                } else if !self.in_cell {
                     self.out.push_str("\\newpage\n");
                 }
             }
@@ -1206,6 +1214,26 @@ impl<'a> Writer<'a> {
                     && !(self.in_own_box || self.in_cell || self.in_figure) =>
             {
                 self.own_box(el, name, &look);
+            }
+            "div"
+                if let Some(columns) = laid_out::columns(el)
+                    && !self.all_in_columns
+                    && !self.in_columns
+                    && !(self.in_own_box || self.in_cell || self.in_figure) =>
+            {
+                self.paragraph_break();
+                self.anchor(id);
+                let _ = writeln!(self.out, "\\begin{{multicols}}{{{columns}}}");
+                let floating = std::mem::replace(&mut self.floating, true);
+                self.in_columns = true;
+                let kept = std::mem::replace(&mut self.kept, true);
+                self.children(el);
+                (self.in_columns, self.kept) = (false, kept);
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                self.out.push_str("\n\\end{multicols}");
+                self.land(floating, "\n");
+                self.paragraph_break();
             }
             "div"
                 if rules::is_kept(el)
@@ -1915,6 +1943,9 @@ impl<'a> Writer<'a> {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
             }
+        }
+        if self.out.contains("\\begin{multicols}") {
+            tex.push_str("\\usepackage{multicol}\n\\setlength{\\columnsep}{2em}\n");
         }
         if self.keeps {
             tex.push_str(ONE_PAGE);

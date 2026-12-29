@@ -1646,6 +1646,7 @@ fn html_library(row: Option<usize>) -> Library {
     rules::keep(&mut library);
     spaces::keep(&mut library);
     page_refs::keep(&mut library);
+    laid_out::keep_breaks(&mut library);
     library
 }
 

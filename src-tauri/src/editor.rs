@@ -1376,8 +1376,11 @@ impl EditorDoc {
             add(&mut doc, patch);
         }
         if kept {
-            let patch = doc.together_fits();
-            add(&mut doc, patch);
+            // A rule for each page, and one for columns.
+            for _ in 0..2 {
+                let patch = doc.together_fits();
+                add(&mut doc, patch);
+            }
         }
         if speaks {
             let patch = doc.says_language();
@@ -2790,7 +2793,7 @@ impl EditorDoc {
             | Edit::SetCharacterStyle { style: name, .. }
             | Edit::MakeAlike {
                 style: Some(name), ..
-            } if name != quoin_source::TOGETHER => self.doc.import_style(name),
+            } if quoin_source::round_blocks(name) == name => self.doc.import_style(name),
             // The first box to tick, or one the pages show beside a bullet.
             _ if self.doc.ticks() > ticks || matches!(edit, Edit::SetTick { .. }) => {
                 self.doc.ready_ticks()

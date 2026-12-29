@@ -22,7 +22,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, rowsOf, saidBeside } from './cells.ts';
 import { isAnother, isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, partColumns, inColumns, roundLabel, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -203,6 +203,8 @@ export interface VisualEditorHandle {
   setStyle: (style: string | null, round?: boolean) => Promise<string | null>;
   /** Keeps what is selected on one page, or lets what the cursor is in run over two (issue #455). */
   keepTogether: (on: boolean) => Promise<string | null>;
+  /** Puts what is selected, or the block or list the cursor is in, in `count` columns while the rest of the page is not, or with 0 takes it out of them (issue #501). */
+  putInColumns: (count: number) => Promise<string | null>;
   /** Sets what is selected in the middle or on the right, or back. Answers whether some of it stays where it is, such as a table. */
   toggleSide: (side: Side) => Promise<boolean>;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
@@ -324,6 +326,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   box?: string;
   /** Whether that is kept on one page (issue #455). */
   kept?: boolean;
+  /** How many columns it is in where the rest of the page is not, or 0. */
+  columns?: number;
 };
 
 interface Props {
@@ -784,7 +788,7 @@ function thingAt(state: EditorState, block: BlockMap | undefined | null): string
   const node = state.selection instanceof NodeSelection ? state.selection.node : null;
   if (node?.type.name === 'picture' || node?.type.name === 'shot') return 'Picture';
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
-  if (block?.piece) return block.box?.style === KEPT ? 'Kept on one page' : THINGS[block.piece];
+  if (block?.piece) return (block.box && roundLabel(block.box.style)) ?? THINGS[block.piece];
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
   if (block?.frame?.callee === 'quote') return 'Quotation';
@@ -1086,7 +1090,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       else if (place.role === 'cell') place.line = lineIn(state.selection);
       const [first, last] = blocksOf(b, state.selection);
       place.box = block && boxRound(b, block)?.style;
-      place.kept = Boolean(block && boxRound(b, block, true));
+      place.kept = Boolean(block && boxRound(b, block, 'kept'));
+      place.columns = partColumns((block && boxRound(b, block, 'columns')?.style) ?? '');
       place.several = first !== undefined && first.index !== last?.index;
       place.tabbed = block?.kind.type === 'paragraph' && state.selection.$head.parent.textContent.includes('\t');
     }
@@ -1552,10 +1557,23 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (on: boolean) =>
       run((bb, state) => {
         const here = blockOfHead(bb, state.selection);
-        const kept = here && boxRound(bb, here, true);
+        const kept = here && boxRound(bb, here, 'kept');
         if (!here || (kept && on)) return [];
         if (!on) return kept ? [{ op: 'setParagraphStyle', block: kept.index, style: null, around: true }] : [];
         return here.index < 0 ? [] : [putRound(bb, state.selection, here, KEPT)];
+      }, true),
+    [run],
+  );
+
+  const putInColumns = useCallback(
+    (count: number) =>
+      run((bb, state) => {
+        const here = blockOfHead(bb, state.selection);
+        const there = here && boxRound(bb, here, 'columns');
+        if (!here || (there ? partColumns(there.style) === count : count === 0)) return [];
+        // Those that are there go, or change their number.
+        if (there) return [{ op: 'setParagraphStyle', block: there.index, style: count ? inColumns(count) : null, around: true }];
+        return here.index < 0 ? [] : [putRound(bb, state.selection, here, inColumns(count))];
       }, true),
     [run],
   );
@@ -2712,6 +2730,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       setStyle,
       keepTogether,
+      putInColumns,
       toggleSide: (side) => {
         const done = toggleSide(side);
         pm.current?.focus();

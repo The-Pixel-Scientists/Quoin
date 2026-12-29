@@ -89,7 +89,9 @@ static TOGETHER: NativeFuncData = NativeFuncData {
         let plain = StyleChain::default();
         // A panel that a template draws has a colour or a line, too.
         let kept = |b: &&Packed<BlockElem>| {
-            html && !b.breakable.get(plain) && b.fill.get_ref(plain).is_none() && {
+            // One with a height of its own holds a part in columns (#501).
+            let high = !matches!(b.height.get(plain), Sizing::Auto);
+            html && !high && !b.breakable.get(plain) && b.fill.get_ref(plain).is_none() && {
                 let lines = b.stroke.get_cloned(plain);
                 let lines = [lines.left, lines.top, lines.right, lines.bottom];
                 lines.into_iter().all(|side| side.flatten().is_none())

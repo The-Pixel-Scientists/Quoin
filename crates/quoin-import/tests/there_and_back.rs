@@ -682,6 +682,32 @@ fn a_column_break_comes_back() {
 }
 
 #[test]
+fn a_part_of_the_page_in_columns_still_is() {
+    // #501.
+    let two = "#columns(2, gutter: 2em)[\n\n== What you need\n\n- Butter\n- Eggs\n\n#colbreak()\n\n- Lemons\n\n]";
+    let three = "#columns(3, gutter: 2em)[\n\nOne paragraph only.\n\n]";
+    let text = format!("= Cake\n\nFor eight.\n\n{two}\n\nThen bake it.\n\n{three}\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        // Among others, all there is, and one after another. LaTeX has the
+        // first heading as the highest.
+        let alone = two.replace("== ", "= ");
+        for text in [
+            text.clone(),
+            format!("{alone}\n"),
+            format!("{alone}\n\n{three}\n"),
+        ] {
+            let imported = by_way_of(&format, &text);
+            assert!(
+                imported.main.ends_with(&text),
+                "{format:?}\n{}",
+                imported.main
+            );
+            assert!(imported.main.contains(quoin_source::EVEN_COLUMNS));
+        }
+    }
+}
+
+#[test]
 fn words_of_another_language_are_still_of_it() {
     let text = "= The #text(lang: \"cy\")[bara brith] of the coast\n\nA #text(lang: \"cy\")[hiraeth _am_ adref], the #text(lang: \"fr\")[#text(fill: rgb(\"#b00020\"))[plat du jour]] and a #text(lang: \"la\")[Parus major] in a line that is longer than all of those together, as most are.\n\nThe Greek #text(lang: \"el\")[λόγος] is a word, and most of this is in English.";
     // Typst takes the first language there is for the document's.

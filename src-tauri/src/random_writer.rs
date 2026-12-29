@@ -7,8 +7,8 @@ use std::ops::Range;
 
 use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{
-    APPENDIX, Arg, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines, NextPage,
-    Place, Restart, Room, RowChange, Shades, TOGETHER, TableChange as Table,
+    APPENDIX, Arg, COLUMNS, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines,
+    NextPage, Place, Restart, Room, RowChange, Shades, TOGETHER, TableChange as Table,
 };
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -651,9 +651,13 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&str, &st
         }
         if styles && dice.upto(5) == 0 {
             let block = block.map_or(0, |b| b.index);
-            // Kept on one page, which only goes round them.
-            let kept = dice.upto(4) == 0;
-            let style = if kept { TOGETHER } else { "note" };
+            // Kept on one page or in columns, which only go round them.
+            let style = match dice.upto(8) {
+                0 | 1 => TOGETHER,
+                2 | 3 => COLUMNS[dice.upto(2)],
+                _ => "note",
+            };
+            let kept = style != "note";
             edits = vec![Edit::SetParagraphStyle {
                 block,
                 last: Some(block + dice.upto(4)),

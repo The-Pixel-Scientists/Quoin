@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, Config, Document, INDEX_FILE, ITEMS, KEPT,
-    LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER, TOGETHER_FITS, UNNUMBERED,
-    unnumbered_rule, with_tabs, with_ticks,
+    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, Document, EVEN_COLUMNS,
+    INDEX_FILE, ITEMS, LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER,
+    TOGETHER_FITS, UNNUMBERED, round_blocks, unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -82,6 +82,10 @@ pub fn write(doc: &Doc) -> String {
     let kept = |b: &Block| matches!(b, Block::Boxed(name, _) if name == TOGETHER);
     if doc.blocks.iter().any(kept) {
         out.push_str(TOGETHER_FITS);
+    }
+    let columns = |b: &Block| matches!(b, Block::Boxed(name, _) if COLUMNS.contains(&&**name));
+    if doc.blocks.iter().any(columns) {
+        out.push_str(EVEN_COLUMNS);
     }
     let mut paragraphs = Vec::new();
     if let Some(ems) = doc.indent.filter(|e| (0.1..10.0).contains(e)) {
@@ -550,8 +554,7 @@ fn block(b: &Block) -> String {
         }
         Block::Boxed(style, body) => match blocks(body) {
             body if body.is_empty() => body,
-            body if style == TOGETHER => format!("#{KEPT}[\n\n{body}\n\n]"),
-            body => format!("#{style}[\n\n{body}\n\n]"),
+            body => format!("#{}[\n\n{body}\n\n]", round_blocks(style)),
         },
         Block::Aligned(align, body) => {
             let body = blocks(body);
