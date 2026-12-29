@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Crops a picture (issue #410). The part to keep is dragged on the picture,
-// or given as numbers. The shell makes a new file of it, and the whole
+// or given as numbers. It can be kept square, or cut to a circle (issue
+// #508), as for a photo of someone. The shell makes a new file of it, and the whole
 // picture stays beside that one to go back to.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
@@ -40,6 +41,36 @@ export function widthAfter(width: string, share: number): string {
   return `${Math.max(tenths(unit === '%' ? Math.min(next, 100) : next), 0.1)}${unit}`;
 }
 
+/** What is left: as it is dragged, or with sides that are the same length, all of it or the circle in it. */
+type Shape = 'free' | 'square' | 'circle';
+const SHAPES: readonly [Shape, string][] = [
+  ['free', 'Any shape'],
+  ['square', 'Square'],
+  ['circle', 'Circle'],
+];
+
+/** `cut` with sides of the same length on a picture of `wide` by `high`, after `moved` edges changed. The ones across from those stay where they are. */
+export function squared(cut: Cut, moved: readonly Edge[], wide: number, high: number): Cut {
+  const share = { x: wide / 100, y: high / 100 };
+  const w = (100 - cut.left - cut.right) * share.x;
+  const h = (100 - cut.top - cut.bottom) * share.y;
+  const x = moved.find((e) => e === 'left' || e === 'right');
+  const y = moved.find((e) => e === 'top' || e === 'bottom');
+  const middle = { x: (cut.left + (100 - cut.left - cut.right) / 2) * share.x, y: (cut.top + (100 - cut.top - cut.bottom) / 2) * share.y };
+  const room = [
+    x === undefined ? 2 * Math.min(middle.x, wide - middle.x) : wide - cut[x === 'left' ? 'right' : 'left'] * share.x,
+    y === undefined ? 2 * Math.min(middle.y, high - middle.y) : high - cut[y === 'top' ? 'bottom' : 'top'] * share.y,
+  ];
+  const wanted = x && y ? Math.max(w, h) : x ? w : y ? h : Math.min(w, h);
+  const side = Math.min(wanted, ...room);
+  const from = {
+    x: x === undefined ? middle.x - side / 2 : x === 'left' ? wide - cut.right * share.x - side : cut.left * share.x,
+    y: y === undefined ? middle.y - side / 2 : y === 'top' ? high - cut.bottom * share.y - side : cut.top * share.y,
+  };
+  const most = (n: number) => within(n, 100 - LEAST);
+  return { left: most(from.x / share.x), top: most(from.y / share.y), right: most(100 - (from.x + side) / share.x), bottom: most(100 - (from.y + side) / share.y) };
+}
+
 interface Props {
   picture: Picture | null;
   /** The picture as it is in the writing. */
@@ -53,6 +84,7 @@ interface Props {
 
 export function CropDialog({ picture, url, file, backend, apply, onClose }: Props) {
   const [cut, setCut] = useState(NOTHING);
+  const [shape, setShape] = useState<Shape>('free');
   /** What the boxes say, which may be no number yet. */
   const [typed, setTyped] = useState<Partial<Record<Edge, string>>>({});
   const [refused, setRefused] = useState<string | null>(null);
@@ -68,6 +100,7 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
   const { wholePicture } = backend;
   useEffect(() => {
     setCut(NOTHING);
+    setShape('free');
     setTyped({});
     setRefused(null);
     setBefore(null);
@@ -86,6 +119,11 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
     setCut(next);
     setTyped({});
   };
+  /** The same with sides as long as each other, where the shape asks for that. */
+  const fitted = (next: Cut, moved: readonly Edge[], now = shape) => {
+    const box = image.current?.getBoundingClientRect();
+    return now === 'free' || !box?.width || !box.height ? next : squared(next, moved, box.width, box.height);
+  };
   const showWhole = async () => {
     if (!before || !backend.picture) return;
     try {
@@ -94,6 +132,7 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
       const bytes = await backend.picture(file!, at);
       setWhole({ path: at, url: URL.createObjectURL(new Blob([bytes], { type: kindOf(at) ?? '' })) });
       set(NOTHING);
+      setShape('free');
       // The button that was pressed goes.
       first.current?.focus();
     } catch (e) {
@@ -128,7 +167,7 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
       const inward = edge === 'left' || edge === 'top' ? on : -on;
       next[edge] = within(at.cut[edge] + inward, 100 - LEAST - at.cut[other]);
     }
-    set(next);
+    set(at.edges.length === 0 ? next : fitted(next, at.edges));
   };
   const drop = () => {
     drag.current = null;
@@ -138,10 +177,11 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
   const type = (edge: Edge, other: Edge, words: string) => {
     setTyped((all) => ({ ...all, [edge]: words }));
     const n = Number(words.trim().replace(',', '.'));
-    if (Number.isFinite(n)) setCut((now) => ({ ...now, [edge]: within(n, 100 - LEAST - now[other]) }));
+    if (Number.isFinite(n)) setCut((now) => fitted({ ...now, [edge]: within(n, 100 - LEAST - now[other]) }, [edge]));
   };
 
-  const cuts = Object.values(cut).some((n) => n > 0);
+  const round = shape === 'circle';
+  const cuts = round || Object.values(cut).some((n) => n > 0);
   const save = async () => {
     if (!picture || !file || busy || (!cuts && !whole)) return;
     setBusy(true);
@@ -150,7 +190,7 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
       const from = whole?.path ?? picture.path;
       if (cuts) {
         const area = { left: cut.left / 100, top: cut.top / 100, right: 1 - cut.right / 100, bottom: 1 - cut.bottom / 100 };
-        made = (await backend.cropPicture?.(file, from, area)) ?? null;
+        made = (await backend.cropPicture?.(file, from, area, round)) ?? null;
       }
       const width = picture.look?.width;
       const share = (whole && before ? before.wider : 1) * (1 - (cut.left + cut.right) / 100);
@@ -199,7 +239,7 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
           <div className="q-crop">
             <img ref={image} src={shown} alt="" draggable={false} />
             {/* The numbers below say and do the same without a mouse. */}
-            <div className="q-crop-shade" aria-hidden="true">
+            <div className={`q-crop-shade${round ? ' q-crop-round' : ''}`} aria-hidden="true">
               <div style={frame} />
             </div>
             <div className="q-crop-frame" aria-hidden="true" style={frame} onPointerDown={start([])} {...dragged}>
@@ -208,6 +248,23 @@ export function CropDialog({ picture, url, file, backend, apply, onClose }: Prop
               ))}
             </div>
           </div>
+          <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <legend className="mb-1.5 font-semibold">Shape</legend>
+            {SHAPES.map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="q-crop-shape"
+                  checked={shape === value}
+                  onChange={() => {
+                    setShape(value);
+                    set(fitted(cut, [], value));
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <fieldset className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
             <legend className="mb-1.5 font-semibold">Cut off each side, in per cent</legend>
             {EDGES.map(([edge, label, other], n) => (

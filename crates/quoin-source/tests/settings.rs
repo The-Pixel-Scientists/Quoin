@@ -265,6 +265,21 @@ fn main_headings_can_each_start_a_page() {
     assert!(set(before, None).is_err() && set(&after, Some("true")).is_err());
 }
 
+#[test]
+fn main_headings_can_have_a_line_under_them() {
+    let before = "#set text(lang: \"en\")\n\n= One\n\nWords.\n";
+    let set = |text: &str, value: Option<&str>| {
+        let mut d = Document::open(text, Config::default());
+        let patch = d.set_doc_setting("heading", "line under", value)?;
+        d.apply_locked(&patch).unwrap();
+        Ok::<_, quoin_source::EditError>((d.source().to_string(), d.doc_settings().ruled))
+    };
+    let (after, on) = set(before, Some("true")).unwrap();
+    assert!(on && after.contains(&format!("\n{}\n= One", quoin_source::HEADING_LINES)));
+    assert_eq!(set(&after, None).unwrap(), (before.to_string(), false));
+    assert!(set(before, None).is_err() && set(&after, Some("true")).is_err());
+}
+
 /// The title stands in the middle by a rule of its own (#430).
 #[test]
 fn the_title_can_stand_in_the_middle() {

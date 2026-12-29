@@ -11,9 +11,9 @@ use std::fmt::Write as _;
 
 use quoin_source::{
     APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, COLUMNS, Config, Document, EVEN_COLUMNS,
-    INDEX_FILE, ITEMS, LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS, TOGETHER,
-    TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks, unnumbered_rule, with_tabs,
-    with_ticks,
+    HEADING_LINES, INDEX_FILE, ITEMS, LONG_TABLES, NextPage, STYLES_FILE, TAB, TITLE_ACROSS,
+    TOGETHER, TOGETHER_FITS, UNNUMBERED, code_lines, code_words, round_blocks, unnumbered_rule,
+    with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -139,6 +139,9 @@ pub fn write(doc: &Doc) -> String {
             "#show selector(heading).or(title): set text(fill: rgb({}))",
             string(&format!("#{colour}"))
         );
+    }
+    if doc.ruled {
+        out.push_str(HEADING_LINES);
     }
     if doc.centred_title {
         out.push_str("#show title: set align(center)\n");

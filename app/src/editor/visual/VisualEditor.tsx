@@ -22,7 +22,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, columnOf, leaving, onwards, rowsOf, saidBeside } from './cells.ts';
 import { isAnother, isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, codeBefore, codeIn, partColumns, inColumns, roundLabel, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, KEPT, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, boxRound, codeBefore, codeIn, partColumns, inColumns, roundLabel, boxed, build, caretAt, findingAt, inAnother, inLastLine, inText, isItem, languageAmong, lastFigure, linkAt, listRound, paragraphsIn, reach, readOut, signBeside, swapBefore, ENDS, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -43,7 +43,7 @@ import { givesWay, productsOf, sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks, PictureChange } from './pictures.ts';
 import { dragCorner } from './pictureDrag.ts';
-import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, Code, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands } from './model.ts';
+import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, Code, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange, Stands, Swap } from './model.ts';
 import { nextSize, shareOf } from './sizes.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -347,6 +347,10 @@ interface Props {
   hideSettings?: boolean;
   /** Paragraphs start with an indented line, and have no space between them (issue #374). */
   indented?: boolean;
+  /** What a few letters stand for, as the person has it in Preferences. */
+  swaps?: readonly Swap[];
+  /** Main headings have a line under them (issue #507). */
+  ruled?: boolean;
   /** Where the headings of each level stand, in a chapter as its main file says. */
   headingSides?: HeadingSides;
   /** The document's language, or null when it does not say. */
@@ -965,7 +969,9 @@ const NO_SIDES: HeadingSides = {};
 /** Where the headings of each level stand, for the style sheet. */
 const sidesOf = (sides: HeadingSides) => Object.fromEntries(Object.entries(sides).map(([level, side]) => [`--h${level}-side`, side])) as CSSProperties;
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, headingSides = NO_SIDES, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+const NO_SWAPS: readonly Swap[] = [];
+
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, ruled = false, headingSides = NO_SIDES, swaps = NO_SWAPS, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, onCode, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -1015,7 +1021,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const escaped = useRef(false);
   /** Whether the key just pressed goes to the start of a line. */
   const homing = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides });
+  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides, swaps });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -1055,7 +1061,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides };
+  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onCode, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides, swaps };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -1315,6 +1321,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       void run((now, state) => {
         const typed = toSource(now, state.selection.head);
         return written() === was && typed !== undefined && typed >= r.to ? [{ op: 'makeLink', ...r, url: address.url, typed }] : [];
+      }, true);
+    },
+    [run],
+  );
+
+  /** Puts what a few letters stand for in their place, once they are typed (issue #510). It is a step of its own too. */
+  const swapTyped = useCallback(
+    (b: Built, swap: ReturnType<typeof swapBefore>) => {
+      const r = swap && toSourceRange(b, swap.from, swap.to);
+      if (!r) return;
+      const written = () => new TextDecoder().decode(new TextEncoder().encode(shownSource.current).subarray(r.from, r.to));
+      const was = written();
+      void run((now, state) => {
+        const typed = toSource(now, state.selection.head);
+        return written() === was && typed !== undefined && typed >= r.to ? [{ op: 'replaceText', ...r, text: swap.text, typed }] : [];
       }, true);
     },
     [run],
@@ -1820,6 +1841,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const { doc, selection } = view.state;
           const start = selection.head - typed.text.length;
           if (typed.text.endsWith('`')) codeTyped(built.current, codeBefore(doc, selection.head));
+          const { swaps } = latest.current;
+          // From the last, as each moves what comes after it.
+          for (const end of [...typed.text.matchAll(ENDS)].reverse()) if (start + end.index > 0) swapTyped(built.current, swapBefore(doc, start + end.index, swaps));
           for (const space of typed.text.matchAll(/\s/g)) if (start + space.index > 0) linkAddress(built.current, addressBefore(doc, start + space.index));
         });
         if (!first) waiting.current = typed;
@@ -2272,7 +2296,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!r) return [];
             const { from: at, to: end } = r;
             const address = addressBefore(state.doc, state.selection.from);
-            ended = () => linkAddress(bb, address);
+            const swap = end > at ? null : swapBefore(state.doc, state.selection.from, latest.current.swaps);
+            ended = () => {
+              linkAddress(bb, address);
+              swapTyped(bb, swap);
+            };
             if (end > at) return [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }];
             const fence = fenceAt(bb, state);
             if (fence && latest.current.onCode) {
@@ -2844,5 +2872,5 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} style={sidesOf(headingSides)} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
+  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} style={sidesOf(headingSides)} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${ruled ? ' q-ruled' : ''}${hideSettings ? ' q-plain' : ''}`} />;
 });

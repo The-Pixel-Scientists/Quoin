@@ -133,7 +133,8 @@ they will in the finished document.
   one you can write in.
 - The foot of the window says which page the cursor is on and how many words there are,
   or how many you have selected. Rest the pointer on the number for how long they take to
-  read, and to read aloud. Click the page, or press Ctrl+G, to go to another.
+  read, and to read aloud. Click the number to see what the words are in, to set a
+  limit, and to see how easy they are to read, for writing in English. Click the page, or press Ctrl+G, to go to another.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
@@ -320,6 +321,8 @@ they will in the finished document.
 - **Crop** beside that cuts off what you do not want. Drag the edges, or type how much
   to take off each side. What is left stays as large as it was, and is a file of its
   own: the whole picture stays in the document's folder, and **Crop** can show it again.
+  **Square** keeps the sides as long as each other, and **Circle** cuts a round picture,
+  such as a photo of someone in a CV.
   If there is something in it that nobody should see, take the whole one out of the
   folder before you send that. Drawings in SVG and PDF cannot be cropped.
 - **Turn** turns a photo or a scan that lies on its side, a quarter to the right with each
@@ -417,6 +420,8 @@ to tick for that.
 - **Main headings** can start a page, however you move the chapters about, or
   **Start a page on the right, as in a book**. The page before is left empty where
   it has to be.
+- **Line under each main heading** draws one across the page, as many CVs and minutes
+  have it. Word, LaTeX, web pages and e-books get it too.
 - **Put the main heading that each page is under in the header** saves readers from turning
   back to see where they are. A page that a chapter starts on goes without.
 
@@ -460,6 +465,14 @@ anything has these two as well. Page breaks, the start of the appendices and the
 references stay where they are, and Ctrl+Z puts the section back.
 
 In Expert, the **Outline** panel lists the headings of every file in the document.
+
+## Have words put right as you type
+
+**Preferences** (Ctrl+,) has a list of its own for this, **Replace as you type**. Say
+what you type and what goes in its place: `teh` and "the", or `wrt` and "with regard to".
+A space, a full stop or Enter after the word replaces it. One Undo gives back what you
+typed. A word with a capital at its start gets one. The list is yours, on this computer,
+and not part of any document.
 
 ## Check the grammar
 

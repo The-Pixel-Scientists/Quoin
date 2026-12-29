@@ -3,6 +3,8 @@
 // How the person likes to work, kept in this window's storage and applied
 // to the page element at once, without a restart (issues #46 and #48).
 
+import type { Swap } from '../editor/visual/model.ts';
+
 export type Mode = 'basic' | 'expert';
 export type PageColour = 'light' | 'dark';
 export type ReadingFont = 'sans' | 'serif' | 'mono';
@@ -33,13 +35,26 @@ export interface Prefs {
   template: string;
   /** Quoin saves a few seconds after the typing stops (issue #282). */
   bySelf: boolean;
+  /** What a few letters become as they are typed (issue #510). */
+  swaps: Swap[];
+}
+
+/** The most of them, and the most letters on each side. */
+export const SWAPS = { most: 300, typed: 40, becomes: 400 };
+
+/** Those that can work: something on both sides, and what is typed is one word. */
+export function cleanSwaps(raw: unknown): Swap[] {
+  if (!Array.isArray(raw)) return [];
+  const line = (s: unknown, most: number) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, most) : '');
+  const all = raw.map((s: Partial<Swap> | null) => ({ typed: line(s?.typed, SWAPS.typed), becomes: line(s?.becomes, SWAPS.becomes) }));
+  return all.filter((s, i) => s.typed && s.becomes && s.typed !== s.becomes && !s.typed.includes(' ') && all.findIndex((o) => o.typed === s.typed) === i).slice(0, SWAPS.most);
 }
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22, 25, 28, 32, 40] as const;
 /** The size they start at. */
 export const READING_SIZE = 16;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', grammar: 'quoin.grammar', languagetool: 'quoin.languagetool', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', grammar: 'quoin.grammar', languagetool: 'quoin.languagetool', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself', swaps: 'quoin.swaps' } as const;
 
 function get(key: string): string | null {
   try {
@@ -63,6 +78,14 @@ export function cleanTemplateId(raw: unknown): string | undefined {
   return typeof raw === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(raw) ? raw : undefined;
 }
 
+function readSwaps(): Swap[] {
+  try {
+    return cleanSwaps(JSON.parse(get(KEYS.swaps) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
+
 export function readPrefs(): Prefs {
   const mode = get(KEYS.mode);
   const page = get(KEYS.page);
@@ -81,6 +104,7 @@ export function readPrefs(): Prefs {
     author: (get(KEYS.author) ?? '').slice(0, 80),
     template: cleanTemplateId(get(KEYS.template)) ?? 'plain',
     bySelf: get(KEYS.bySelf) === 'on',
+    swaps: readSwaps(),
   };
 }
 
@@ -95,6 +119,7 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.author, prefs.author);
   set(KEYS.template, prefs.template);
   set(KEYS.bySelf, prefs.bySelf ? 'on' : 'off');
+  set(KEYS.swaps, JSON.stringify(prefs.swaps));
 }
 
 /** Puts the preferences on the page element, where quoin.css reads them. */

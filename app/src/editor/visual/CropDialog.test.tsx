@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CropDialog, widthAfter } from './CropDialog.tsx';
+import { CropDialog, squared, widthAfter } from './CropDialog.tsx';
 import type { Picture } from './model.ts';
 import { canCrop } from './pictures.ts';
 
@@ -23,7 +23,7 @@ describe('cropping a picture (issue #410)', () => {
 
   const open = (picture = boat, whole: { path: string; wider: number } | null = null, refuses: string | null = null) => {
     const sent: unknown[] = [];
-    const cropPicture = vi.fn(async (_file: string, _path: string, _area: object) => 'assets/boat-cropped.jpg');
+    const cropPicture = vi.fn(async (_file: string, _path: string, _area: object, _round?: boolean) => 'assets/boat-cropped.jpg');
     const takeBack = vi.fn(async () => true);
     const onClose = vi.fn();
     const backend = { picture: async () => new ArrayBuffer(1), cropPicture, takeBack, wholePicture: async () => whole };
@@ -46,7 +46,7 @@ describe('cropping a picture (issue #410)', () => {
     // Enter in a box crops.
     fireEvent.keyDown(box('Bottom'), { key: 'Enter' });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(cropPicture).toHaveBeenCalledWith('main.typ', '/assets/boat.jpg', { left: 0.25, top: 0, right: 1, bottom: 0.9 });
+    expect(cropPicture).toHaveBeenCalledWith('main.typ', '/assets/boat.jpg', { left: 0.25, top: 0, right: 1, bottom: 0.9 }, false);
     expect(sent).toEqual([{ op: 'setPicture', from: 8, to: 60, path: 'assets/boat-cropped.jpg', width: '60%' }]);
   });
 
@@ -70,6 +70,32 @@ describe('cropping a picture (issue #410)', () => {
     // Once let go, it stays.
     fireEvent.pointerMove(frame, { clientX: 5, clientY: 5 });
     expect(cuts()).toEqual([98, 0, 0, 10]);
+  });
+
+  it('keeps a square, or a circle (issue #508)', async () => {
+    const { sent, cropPicture, onClose } = open();
+    const cuts = () => ['Left', 'Top', 'Right', 'Bottom'].map((n) => Number(box(n).value));
+    fireEvent.click(screen.getByRole('radio', { name: 'Square' }));
+    // As large as fits in the middle.
+    expect(cuts()).toEqual([25, 0, 25, 0]);
+    fireEvent.change(box('Top'), { target: { value: '20' } });
+    expect(cuts()).toEqual([30, 20, 30, 0]);
+    const corner = document.querySelector('.q-crop-frame [data-edges="right bottom"]')!;
+    fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(corner, { clientX: -40, clientY: -30 });
+    fireEvent.pointerUp(corner);
+    expect(cuts()).toEqual([30, 20, 45, 30]);
+    fireEvent.click(screen.getByRole('radio', { name: 'Circle' }));
+    expect(cuts()).toEqual([30, 20, 45, 30]);
+    expect(document.querySelector('.q-crop-round')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Crop' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [, , area, round] = cropPicture.mock.calls[0]!;
+    expect(round).toBe(true);
+    expect(Object.values(area).map((n) => Math.round(n * 100))).toEqual([30, 20, 55, 70]);
+    expect(sent).toMatchObject([{ width: '20%' }]);
+    // It never goes over the edge.
+    expect(squared({ left: 0, top: 50, right: 0, bottom: 0 }, ['left'], 200, 100)).toEqual({ left: 75, top: 50, right: 0, bottom: 0 });
   });
 
   it('goes back to the whole picture', async () => {

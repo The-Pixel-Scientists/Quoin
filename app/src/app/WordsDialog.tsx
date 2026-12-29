@@ -8,6 +8,8 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { onEnter } from '../ui/onEnter.ts';
+import { sayEase } from './readingEase.ts';
+import type { Ease } from './readingEase.ts';
 import { apartFrom, sayReading } from './words.ts';
 import type { Length, Limit } from './words.ts';
 
@@ -16,11 +18,13 @@ interface Props {
   /** The whole document's. */
   length: Length;
   limit: Limit | null;
+  /** How easy the writing in this file is to read, where that can be said. */
+  ease?: Ease | null | undefined;
   keep: (limit: Limit | null) => void;
   onClose: () => void;
 }
 
-export function WordsDialog({ open, length, limit, keep, onClose }: Props) {
+export function WordsDialog({ open, length, limit, ease, keep, onClose }: Props) {
   const [most, setMost] = useState('');
   const [alone, setAlone] = useState(false);
   const [wrong, setWrong] = useState(false);
@@ -80,6 +84,16 @@ export function WordsDialog({ open, length, limit, keep, onClose }: Props) {
           </tr>
         </tbody>
       </table>
+      {ease && (
+        <div className="flex flex-col gap-1 text-sm">
+          <p>
+            <span className="font-semibold">Reading ease:</span> {ease.score} of 100, {sayEase(ease.score)}
+          </p>
+          <p className="text-muted">
+            Sentences have about {ease.each} words. {ease.longest.words > 30 && `The longest has ${ease.longest.words}: “${ease.longest.text.split(' ').slice(0, 8).join(' ')}…”`}
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-2 text-sm" onKeyDown={onEnter(save)}>
         <label className="flex flex-col gap-1.5 font-semibold">
           Word limit

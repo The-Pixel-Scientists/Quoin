@@ -4,7 +4,7 @@
 // in the writing already (issue #186). links-view.json is what the shell's
 // mapper answers for a document with each of them.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EditorView as PMView } from 'prosemirror-view';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -14,7 +14,7 @@ import { CitationDialog } from './CitationDialog.tsx';
 import { InsertDialogs } from './InsertTools.tsx';
 import type { Asking, Changing } from './InsertTools.tsx';
 import { addressBefore, addressIn, build, linkAt, toPm, toSourceRange, wordsInView } from './model.ts';
-import type { Edit, EditorView, Printed, RefTarget } from './model.ts';
+import type { Edit, EditorView, Printed, RefTarget, Swap } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import stored from './links-view.json';
@@ -305,7 +305,7 @@ describe('addresses in plain words (issue #242)', () => {
     blocks: [{ index: 0, depth: 0, kind: { type: 'paragraph' }, range: { start: 0, end: words.length }, inlines: [{ type: 'text', text: words, exact: true, marks: [], range: { start: 0, end: words.length } }] }],
   }) as unknown as EditorView;
 
-  const open = (words: string) => {
+  const open = (words: string, swaps: Swap[] = []) => {
     let now = saying(words);
     const edits: Edit[] = [];
     let pane: PMView | undefined;
@@ -320,7 +320,7 @@ describe('addresses in plain words (issue #242)', () => {
       if (e.op === 'insertText') now = { ...saying(now.source.slice(0, e.at) + e.text + now.source.slice(e.at, -1)), caret: e.at + e.text.length };
       return now;
     };
-    render(<VisualEditor ref={ref} file="main.typ" view={now} send={send} onView={() => {}} onRefused={() => {}} />);
+    render(<VisualEditor ref={ref} file="main.typ" view={now} swaps={swaps} send={send} onView={() => {}} onRefused={() => {}} />);
     act(() => ref.current!.reveal(words.length));
     const type = (text: string) => pane!.someProp('handleTextInput', (f) => f(pane!, 0, 0, text, () => pane!.state.tr));
     spy.mockRestore();
@@ -344,6 +344,25 @@ describe('addresses in plain words (issue #242)', () => {
     fireEvent.keyDown(two.box, { key: 'Enter' });
     await waitFor(() => expect(two.edits).toHaveLength(2));
     expect(two.edits).toEqual([{ op: 'splitBlock', at: 12 }, { op: 'makeLink', from: 4, to: 12, url: 'mailto:jo@a.org', typed: 12 }]);
+  });
+
+  it('puts what letters stand for in their place (issue #510)', async () => {
+    const swaps = [{ typed: 'teh', becomes: 'the' }, { typed: 'NHS', becomes: 'National Health Service' }];
+    const one = open('Over (Teh', swaps);
+    one.type(',');
+    await waitFor(() => expect(one.edits).toHaveLength(2));
+    expect(one.edits[1]).toEqual({ op: 'replaceText', from: 6, to: 9, text: 'The', typed: 10 });
+    cleanup();
+    // Two at once, the last one first, and only whole words with their own capitals.
+    const two = open('S', swaps);
+    two.type('teh teh nhs NHS! ');
+    await waitFor(() => expect(two.edits).toHaveLength(3));
+    expect(two.edits.slice(1)).toMatchObject([{ from: 13, to: 16, text: 'National Health Service' }, { from: 5, to: 8, text: 'the' }]);
+    cleanup();
+    const three = open('teh', swaps);
+    fireEvent.keyDown(three.box, { key: 'Enter' });
+    await waitFor(() => expect(three.edits).toHaveLength(2));
+    expect(three.edits).toEqual([{ op: 'splitBlock', at: 3 }, { op: 'replaceText', from: 0, to: 3, text: 'the', typed: 3 }]);
   });
 
   it('links one that is pasted alone', async () => {

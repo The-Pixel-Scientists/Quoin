@@ -81,6 +81,9 @@ pub struct DocSettings {
     /// where that is one on the right (issue #445).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chapters: Option<String>,
+    /// Whether each main heading has a line under it (issue #507).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ruled: bool,
     /// Where the title stands, `left`, `center` or `right`, if not where lines
     /// start (issue #430).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +120,12 @@ const PAGES_STARTED: [(&str, &str); 2] = [("true", CHAPTERS), ("right", CHAPTERS
 /// The name the form gives that rule, which has no arguments.
 const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
 
+/// Draws a line under each main heading, as wide as the text (#507).
+pub const HEADING_LINES: &str = "#show heading.where(level: 1): set block(width: 100%, inset: (bottom: 0.3em), stroke: (bottom: 0.5pt))\n";
+
+/// The name the form gives that rule.
+const RULED: (&str, &str) = ("heading", "line under");
+
 /// The side of the title. An `#align` round the title would hide it from the
 /// writing, so it is a rule.
 const TITLE_SIDE: (&str, &str) = ("title", "align");
@@ -136,6 +145,7 @@ pub(crate) fn heading_align(level: u8) -> String {
 
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
+    RULED,
     ("document", "title"),
     ("document", "author"),
     ("page", "paper"),
@@ -305,6 +315,13 @@ impl Document {
         })
     }
 
+    /// Where the rule is that draws a line under each main heading.
+    fn ruled(&self) -> Option<Range<usize>> {
+        let rule = HEADING_LINES.trim_start_matches('#').trim_end();
+        let found = self.show_rule(|text| (text == rule).then_some(()))?;
+        Some(found.0)
+    }
+
     /// Where the rule is that sets the side of the title, and which it is.
     fn title_side(&self) -> Option<(Range<usize>, &'static str)> {
         self.side_by(TITLE_ALIGN.0)
@@ -372,6 +389,7 @@ impl Document {
         let s = self.src.text();
         let mut d = DocSettings {
             chapters: self.chapters().map(|(_, name)| name.to_string()),
+            ruled: self.ruled().is_some(),
             title_side: self.title_side().map(|(_, side)| side.into()),
             heading_sides: (1..=6)
                 .filter_map(|n| Some((n, self.side_by(&heading_align(n))?.1.into())))
@@ -471,6 +489,13 @@ impl Document {
                         None => self.settings_patch((*rule).to_string()),
                     })
                 }
+                _ => Err(EditError::WrongKind),
+            };
+        }
+        if (func, name) == RULED {
+            return match (value, self.ruled()) {
+                (None, Some(range)) => Ok(self.without_rule(range)),
+                (Some("true"), None) => Ok(self.settings_patch(HEADING_LINES.to_string())),
                 _ => Err(EditError::WrongKind),
             };
         }

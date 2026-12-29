@@ -42,6 +42,7 @@ import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFro
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
+import { readingEase } from './readingEase.ts';
 import { WordsDialog } from './WordsDialog.tsx';
 import { keepLimit, limitOf, sayReading, sayWords, together } from './words.ts';
 import type { Limit } from './words.ts';
@@ -237,6 +238,7 @@ const SETTINGS = [
   ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing odd and even pages mirror margins two sided bound book thesis', 'Margins'],
   ['Change the font or the size of the text…', 'default fonts typeface text size letters bigger larger smaller 11 12 pt points times new roman arial calibri large print', 'Text font'],
   ['Change the font of the headings…', 'heading titles typeface', 'Heading font'],
+  ['Draw a line under each main heading…', 'underline headings rule lines border under below title section cv resume minutes', 'Line under each main heading'],
   ['Change the sign of bulleted lists…', 'bullet style sign symbol dash square tick arrow points marker list', 'Bulleted lists'],
   ['Change the colour of the headings…', 'color of headings heading colour titles brand', 'Colour of the headings'],
   ['Break long words at the ends of lines, or not…', 'hyphenation hyphens hyphenate split words', 'Break long words at the ends of lines'],
@@ -2029,13 +2031,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share fit autofit', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
       cell && ['Delete table', 'table remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
-      onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
+      onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom to a circle round square shape profile portrait headshot', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
       onPicture && ['Turn the picture to the right', 'image photo rotate quarter 90 degrees clockwise sideways upside down', withPicture((p) => turnPicture(p))],
       onPicture && ['Turn the picture to the left', 'image photo rotate quarter 90 degrees anticlockwise counterclockwise sideways', withPicture((p) => turnPicture(p, 3))],
       onPicture && backend.addPicture && ['Replace the picture…', 'image photo change swap switch another file newer update', withPicture((p) => void replacePicture(p))],
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
-      !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim turn rotate replace another wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
+      !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim circle round square profile portrait headshot turn rotate replace another wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       cell && !place?.cells && [TURN, 'table transpose flip turn round the other way switch exchange rotate wide', () => rowEdit({ op: 'turnTable', from: cell.table.start, to: cell.table.end, row: cell.row, column: cell.column })],
       cell && !place?.cells && [TO_LINES, 'convert table to text remove the table keep its words tabs paragraphs', () => rowEdit({ op: 'tableToLines', from: cell.table.start, to: cell.table.end })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
@@ -2045,7 +2047,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
       ['An empty box to draw or write in…', 'answer blank space for a drawing sketch picture frame rectangle form office use only comments worksheet exam test add insert', () => add('box')],
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
-      ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
+      ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv resume exam on align aligned right hand side', putAtRight],
       ['Fill the line with dots', 'up to the right of the line dot leader leaders dotted line price prices list menu programme row of full stops fill between words and page number', putDots],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials sign off approval add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
@@ -2103,7 +2105,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
       ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
-      counted !== undefined && ['How many words…', 'word count number limit goal target most maximum reading time minutes speech talk length characters without footnotes headings references excluding', () => setAskingWords(true), undefined, counted],
+      counted !== undefined && ['How many words…', 'word count number limit goal target most maximum reading time minutes ease level readability score flesch kincaid grade plain english easy to read hard speech talk length characters without footnotes headings references excluding', () => setAskingWords(true), undefined, counted],
       ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
       ['Put a picture behind the page…', 'letterhead background image photo stationery certificate invitation wallpaper full page cover watermark logo', () => openSettings('Picture behind the page')],
       ['Colour of the page…', 'paper background colour color cream yellow tint shade dyslexia', () => openSettings('Colour of the page')],
@@ -2501,6 +2503,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           open={askingWords}
           length={together(shown.view.counts, rest)}
           limit={limit}
+          ease={askingWords && isEnglish(written) ? readingEase(pane.current?.paragraphs() ?? []) : null}
           keep={(to) => {
             keepLimit(limitKey, to);
             setLimit(to);
@@ -2583,7 +2586,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} headingSides={headingSides} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} onCode={setCodeAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} ruled={(shown.view.settings?.ruled ?? rest?.main?.settings?.ruled) === true} headingSides={headingSides} swaps={prefs.swaps} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={alterPicture} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} onCode={setCodeAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

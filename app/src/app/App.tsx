@@ -149,7 +149,7 @@ function Window() {
   const [renaming, setRenaming] = useState(false);
   const [updating, setUpdating] = useState(false);
   useUpdateNotice(() => setUpdating(true));
-  const [preferences, setPreferences] = useState(false);
+  const [preferences, setPreferences] = useState<boolean | 'swaps'>(false);
   const [focus, setFocus] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(null);
   const fitted = useRef(1);
@@ -691,6 +691,7 @@ function Window() {
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
+      { id: 'swaps', group: 'Actions', title: 'Replace words as you type…', icon: 'chevron', words: 'autocorrect auto correct autotext text expander abbreviation abbreviations shorthand typo typos mistype expand short for replacement', run: () => setPreferences('swaps') },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     if (desktop) {
@@ -724,7 +725,7 @@ function Window() {
       <LicencesDialog open={licences} onClose={() => setLicences(false)} />
       <RenameDialog open={renaming && doc !== null} name={doc?.name ?? ''} rename={rename} onClose={() => setRenaming(false)} />
       <UpdateDialog open={updating} onClose={() => setUpdating(false)} />
-      <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
+      <PreferencesDialog open={preferences !== false} at={preferences === 'swaps' ? 'swaps' : undefined} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
       <StarterDialog
         open={choosingStarter}
         picture={backend.starterPicture}

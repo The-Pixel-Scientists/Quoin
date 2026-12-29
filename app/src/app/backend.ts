@@ -492,7 +492,7 @@ export interface Backend {
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
   /** Makes a file of part of that picture, its sides as shares from the top left; its path in the document's folder (issue #410). */
-  cropPicture?(file: string, path: string, area: { left: number; top: number; right: number; bottom: number }): Promise<string>;
+  cropPicture?(file: string, path: string, area: { left: number; top: number; right: number; bottom: number }, /** Only the circle in it (issue #508). */ round?: boolean): Promise<string>;
   /** Turns that picture to the right by `quarters` of a full turn, into a file of its own: its path, and how many times as wide it is (issue #496). */
   turnPicture?(file: string, path: string, quarters: 1 | 3): Promise<{ path: string; wider: number }>;
   /** The picture that one was cropped from and how many times as wide it is, or null when it is not there. */
@@ -660,7 +660,7 @@ export const desktopBackend: Backend = {
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
-  cropPicture: (file, path, area) => call('crop_picture', { file, path, area }),
+  cropPicture: (file, path, area, round = false) => call('crop_picture', { file, path, area, round }),
   turnPicture: (file, path, quarters) => call('turn_picture', { file, path, quarters }),
   wholePicture: (file, path) => call('whole_picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),

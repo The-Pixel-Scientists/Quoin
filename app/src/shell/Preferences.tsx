@@ -16,7 +16,7 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
-import { LANGUAGETOOL, READING_SIZES } from '../app/prefs.ts';
+import { LANGUAGETOOL, READING_SIZES, SWAPS, cleanSwaps } from '../app/prefs.ts';
 import type { Grammar, Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import type { Starter } from '../app/backend.ts';
@@ -146,7 +146,66 @@ function GrammarSettings() {
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange, workspace, starters = [] }: { open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
+/** What a few letters become as they are typed (issue #510). */
+function SwapSettings({ first: starts }: { first: boolean }) {
+  const { prefs, setPrefs } = useStore();
+  const { swaps } = prefs;
+  const [typed, setTyped] = useState('');
+  const [becomes, setBecomes] = useState('');
+  const first = useRef<HTMLInputElement>(null);
+  const field = 'min-h-control w-full rounded-md border border-divider bg-surface px-2.5 text-sm font-normal';
+  const [one] = cleanSwaps([{ typed, becomes }]);
+  const there = swaps.some((s) => s.typed === one?.typed);
+  const add = () => {
+    if (!one) return;
+    setPrefs({ swaps: [...swaps.filter((s) => s.typed !== one.typed), one] });
+    setTyped('');
+    setBecomes('');
+    first.current?.focus();
+  };
+  const enter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    add();
+  };
+  return (
+    <section aria-labelledby="pref-swaps" className="flex flex-col gap-3">
+      <h3 id="pref-swaps" className="font-semibold">
+        Replace as you type
+      </h3>
+      <p className="-mt-1 text-sm text-muted">For words you often mistype, and long ones you would rather not type at all. A space, a full stop or Enter replaces them, and Undo gives back what you typed.</p>
+      {swaps.length > 0 && (
+        <ul aria-label="Replaced as you type" className="flex max-h-60 flex-col gap-1 overflow-y-auto text-sm">
+          {swaps.map((s) => (
+            <li key={s.typed} className="flex items-center gap-3 border-b border-divider py-1">
+              <span className="w-32 shrink-0 truncate font-semibold">{s.typed}</span>
+              <span className="min-w-0 flex-1 break-words">{s.becomes}</span>
+              <Button aria-label={`Remove ${s.typed}`} onClick={() => setPrefs({ swaps: swaps.filter((o) => o !== s) })}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex w-32 flex-col gap-1 text-sm font-semibold">
+          When I type
+          <input ref={first} data-autofocus={starts || undefined} value={typed} maxLength={SWAPS.typed} spellCheck={false} placeholder="teh" onChange={(e) => setTyped(e.target.value)} onKeyDown={enter} className={field} />
+        </label>
+        <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm font-semibold">
+          Put this in its place
+          <input value={becomes} maxLength={SWAPS.becomes} placeholder="the" onChange={(e) => setBecomes(e.target.value)} onKeyDown={enter} className={field} />
+        </label>
+        <Button aria-disabled={!one || undefined} onClick={add}>
+          {there ? 'Change' : 'Add'}
+        </Button>
+      </div>
+      {typed.trim().includes(' ') && <p className="text-sm text-muted">What you type has to be one word, with no spaces in it.</p>}
+    </section>
+  );
+}
+
+export function PreferencesDialog({ open, onOpenChange, workspace, starters = [], at }: { /** Where it opens, if not at the top. */ at?: 'swaps' | undefined; open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
   const { prefs, setPrefs, say, backend } = useStore();
   return (
     <Dialog
@@ -154,7 +213,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
       onOpenChange={onOpenChange}
       title="Preferences"
       actions={
-        <Button variant="primary" data-autofocus onClick={() => onOpenChange(false)}>
+        <Button variant="primary" data-autofocus={at === undefined || undefined} onClick={() => onOpenChange(false)}>
           Done
         </Button>
       }
@@ -273,6 +332,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
               onChange={(spelling) => setPrefs({ spelling })}
             />
           </section>
+          <SwapSettings first={at === 'swaps'} />
           {backend.grammar && <GrammarSettings />}
           {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
           <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />

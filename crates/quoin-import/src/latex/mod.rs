@@ -1536,6 +1536,23 @@ impl Reader<'_> {
                     self.input.push(&format!("{across}\\par "));
                 }
             }
+            // A line under the main headings (#507).
+            "sectionfont" | "chapterfont" if !self.body => {
+                self.doc.ruled |= self.input.group().contains("\\sectionrule");
+            }
+            "titleformat" if !self.body => {
+                let short = self.input.take('*');
+                let what = self.input.group();
+                self.input.option();
+                let mut look = String::new();
+                for _ in 0..if short { 1 } else { 4 } {
+                    look.push_str(&self.input.group());
+                }
+                look.push_str(&self.input.option().unwrap_or_default());
+                let main = matches!(what.trim(), "\\section" | "\\chapter");
+                let line = ["\\titlerule", "\\hrule", "\\rule{\\"];
+                self.doc.ruled |= main && line.iter().any(|l| look.contains(l));
+            }
             // The colour of the headings, where all of them have one.
             "allsectionsfont" if !self.body => {
                 let look = self.input.group();

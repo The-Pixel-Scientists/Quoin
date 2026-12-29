@@ -47,6 +47,8 @@ pub struct Doc {
     pub centred_title: bool,
     /// The levels of heading that do not stand where lines start.
     pub heading_sides: BTreeMap<u8, Align>,
+    /// Each main heading has a line under it.
+    pub ruled: bool,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     /// The sign of its bulleted lists, where it is none of the usual ones.
