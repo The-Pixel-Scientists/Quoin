@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use quoin_compile::{Compiler, Level, Location};
+use quoin_compile::{Compiler, ExportFormat, Level, Location};
 use quoin_source::{
     APPENDIX, Arg, COLUMNS, CellBlock, CellWords, CellsChange, Config, Document, Inline, Lines,
     NextPage, Place, Restart, Room, RowChange, Shades, TOGETHER, TableChange as Table,
@@ -846,6 +846,13 @@ fn random_keys_never_stop_the_pages() {
     std::fs::write(folder.path().join("main.typ"), "").unwrap();
     let place = Location::find(folder.path()).unwrap();
     let mut pages = Compiler::open(&place).unwrap();
+    // As many pages as are ever asked for.
+    pages
+        .set_source("main.typ", "#for n in range(4) { page[] }")
+        .unwrap();
+    let plain = ExportFormat::Pdf { standard: None };
+    let paper = pages.export(&plain).unwrap().remove(0);
+    std::fs::write(folder.path().join("a.pdf"), paper).unwrap();
     let mut stops = |text: &str| -> Vec<String> {
         pages.set_source("main.typ", text).unwrap();
         let said = pages.compile(&HashSet::new()).diagnostics;
