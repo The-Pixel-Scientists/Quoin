@@ -546,6 +546,10 @@ pub enum Edit {
         /// As for `AddLabel`'s `at`.
         #[serde(default)]
         names_at: Option<usize>,
+        /// Whether it says the page that is on, or what it is. Missing, it
+        /// stays as it is (issue #533).
+        #[serde(default)]
+        page: Option<bool>,
     },
     /// Sends the link at `from..to` to `url`.
     SetLink {
@@ -580,6 +584,9 @@ pub enum Edit {
         /// As for `AddLabel`'s `at`.
         #[serde(default)]
         names_at: Option<usize>,
+        /// Whether it says the page that is on (issue #533).
+        #[serde(default)]
+        page: bool,
     },
     /// Has the document ready for references to a `kind` of thing in its
     /// other files (#215).
@@ -2221,6 +2228,12 @@ impl EditorDoc {
                 language,
                 lines,
             } => d.change_code(range(*from, *to), text, language.as_deref(), *lines),
+            Edit::InsertReference {
+                at,
+                label,
+                page: true,
+                ..
+            } => d.insert_page_reference(*at, label),
             Edit::InsertReference { at, label, words, .. } => d.insert_reference(*at, label, words),
             Edit::MakeLink {
                 from,
@@ -2247,6 +2260,13 @@ impl EditorDoc {
                 }
                 Ok(patch) => Ok(patch),
             },
+            Edit::PointReference {
+                from,
+                to,
+                label,
+                page: Some(page),
+                ..
+            } => d.turn_reference(range(*from, *to), label, *page),
             Edit::PointReference {
                 from,
                 to,
@@ -4311,9 +4331,25 @@ mod tests {
         let there = serde_json::json!({ "op": "setPapers", "block": block });
         let view = doc.edit(&papers(false, there)).unwrap();
         assert!(view.source.contains("#for n in (1, 2) {\n  image("));
+        // With a name, in the table of contents, and pointed at (#533).
+        let there = serde_json::json!({ "op": "setPapers", "block": block, "name": "a" });
+        let view = doc.edit(&papers(true, there)).unwrap();
+        assert_eq!(
+            (view.targets[0].kind, &view.targets[0].text[..]),
+            ("heading", "A")
+        );
+        let see = serde_json::json!({ "op": "insertReference", "at": 6, "label": "a", "page": true, "ready": "page" });
+        let view = doc.edit(&serde_json::from_value(see).unwrap()).unwrap();
+        assert!(
+            view.source.contains("Before #ref(<a>, form: \"page\")."),
+            "{}",
+            view.source
+        );
+        assert!(view.running.numbers.is_some());
+        doc.edit(&Edit::Undo).unwrap();
         doc.edit(&Edit::RemovePiece { block }).unwrap();
         assert!(!doc.source().contains("#for"), "{}", doc.source());
-        for _ in 0..3 {
+        for _ in 0..4 {
             doc.edit(&Edit::Undo).unwrap();
         }
         assert_eq!(doc.source(), source);
@@ -4707,6 +4743,7 @@ mod tests {
                 ready: None,
                 names: None,
                 names_at: None,
+                page: false,
             },
         );
         assert_eq!(
@@ -4727,6 +4764,7 @@ mod tests {
                 ready: None,
                 names: None,
                 names_at: None,
+                page: false,
             },
         );
         assert!(v.source.starts_with("As @ada shown."), "{}", v.source);
@@ -4744,6 +4782,7 @@ mod tests {
                 ready: None,
                 names: None,
                 names_at: None,
+                page: false,
             })
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
@@ -4760,6 +4799,7 @@ mod tests {
             ready: Some("heading".into()),
             names: None,
             names_at: None,
+            page: false,
         };
         let source = "= Tides <tides>\n\nSee.\n";
         let mut doc = EditorDoc::open(source, None);
@@ -4788,6 +4828,7 @@ mod tests {
             ready: Some("item".into()),
             names: Some(item),
             names_at: None,
+            page: false,
         };
         let v = edit(&mut doc, see);
         let words = "\n+ One\n+ Two <item:two>\n\nSee @item:two.\n";
@@ -4935,6 +4976,7 @@ mod tests {
             ready: Some("heading".into()),
             names: Some(names),
             names_at: None,
+            page: false,
         };
         // Before the words that point at it, and after them.
         for (source, now) in [
@@ -5004,6 +5046,7 @@ mod tests {
                 ready: None,
                 names: None,
                 names_at: None,
+                page: None,
             },
         );
         assert!(v.source.contains("and @b.#foot"));
@@ -5052,6 +5095,7 @@ mod tests {
                 ready: None,
                 names: None,
                 names_at: None,
+                page: false,
             },
         );
         assert!(v.source.contains("See @method here."), "{:?}", v.source);

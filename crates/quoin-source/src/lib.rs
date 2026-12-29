@@ -1371,6 +1371,22 @@ impl Document {
         label: &str,
         words: &str,
     ) -> Result<Patch, EditError> {
+        self.insert_pointer(at, label, |before, after| {
+            notes::reference(label, words, before, after)
+        })
+    }
+
+    /// The same for one that says the page that `label` is on (issue #533).
+    pub fn insert_page_reference(&self, at: usize, label: &str) -> Result<Patch, EditError> {
+        self.insert_pointer(at, label, |_, after| notes::page_reference(label, after))
+    }
+
+    fn insert_pointer(
+        &self,
+        at: usize,
+        label: &str,
+        write: impl Fn(&str, &str) -> String,
+    ) -> Result<Patch, EditError> {
         if !notes::is_label(label) {
             return Err(EditError::WrongKind);
         }
@@ -1381,13 +1397,13 @@ impl Document {
             };
             let runs_on = after.starts_with(char::is_alphanumeric);
             Ok(if before.ends_with(ends_words) && !runs_on {
-                format!(" {}", notes::reference(label, words, " ", after))
+                format!(" {}", write(" ", after))
             } else if before.ends_with(' ')
                 && (runs_on || after.starts_with(['*', '_', '@', '(', '“', '‘']))
             {
-                format!("{} ", notes::reference(label, words, before, " "))
+                format!("{} ", write(before, " "))
             } else {
-                notes::reference(label, words, before, after)
+                write(before, after)
             })
         })
     }

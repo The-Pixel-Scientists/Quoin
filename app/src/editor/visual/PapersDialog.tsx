@@ -11,6 +11,7 @@ import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { onEnter } from '../../ui/onEnter.ts';
 import { pagesShort, whatIs } from './model.ts';
 import type { Edit, Papers } from './model.ts';
+import { suggestName } from './InsertTools.tsx';
 
 /** The most that the shell puts in at once. */
 export const MOST_PAPERS = 300;
@@ -44,6 +45,10 @@ interface Props {
   at: number;
   /** Those to change, which are block `block`. */
   now?: { block: number } & Papers;
+  /** Whether the document has a table of contents. */
+  contents: boolean;
+  /** The names that cross-references have for other things. */
+  taken: readonly string[];
   /** Whether the document is in English, so that a page can be called one. */
   english: boolean;
   /** How wide and high each page of a PDF is. */
@@ -54,13 +59,14 @@ interface Props {
 }
 
 /** Drawn only while it is open. */
-export function PapersDialog({ path, at, now, english, sizesOf, refused, send, onClose }: Props) {
+export function PapersDialog({ path, at, now, contents, taken, english, sizesOf, refused, send, onClose }: Props) {
   const file = now?.path ?? path ?? '';
   const [sizes, setSizes] = useState<[number, number][] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [what, setWhat] = useState(now ? whatIs(now.said) : nameOf(file));
   const [which, setWhich] = useState(now ? pagesShort(now.pages) : '');
   const [own, setOwn] = useState(now?.own ?? true);
+  const [listed, setListed] = useState(now ? now.listed !== null : contents);
   useEffect(() => {
     let live = true;
     sizesOf(file).then(
@@ -82,7 +88,8 @@ export function PapersDialog({ path, at, now, english, sizesOf, refused, send, o
     if (!sizes || !pages || many) return;
     const wide = [...new Set(pages)].filter((n) => sizes[n - 1]![0] > sizes[n - 1]![1]);
     const said = `${what.trim() || nameOf(file)}, ${english ? 'page ' : ''}`;
-    void send({ ...(now ? { op: 'setPapers', block: now.block } : { op: 'insertPapers', at }), path: file, pages, wide, said, own });
+    const name = own && listed ? (now?.listed ?? suggestName('heading', what.trim() || nameOf(file), taken)) : null;
+    void send({ ...(now ? { op: 'setPapers', block: now.block } : { op: 'insertPapers', at }), path: file, pages, wide, said, own, name });
   };
   return (
     <Dialog
@@ -135,6 +142,15 @@ export function PapersDialog({ path, at, now, english, sizesOf, refused, send, o
               </label>
             ))}
           </fieldset>
+          {own && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+              <span>
+                List {count === 1 ? 'it' : 'them'} in the table of contents
+                <span className="block text-muted">As “{what.trim() || nameOf(file)}”, at the first of these pages. A cross-reference can point there too.</span>
+              </span>
+            </label>
+          )}
         </div>
       )}
       {refused && (

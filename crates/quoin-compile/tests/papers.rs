@@ -34,6 +34,7 @@ fn minutes(own: bool) -> String {
         wide: vec![3],
         said: "Budget, page ".into(),
         own,
+        name: None,
     });
     format!(
         "#set document(title: \"Minutes\")\n#set page(width: 220pt, height: 330pt, numbering: \"1\", columns: 2)\nBefore.\n\n{}\n\nAfter.\n",
@@ -83,6 +84,46 @@ fn on_the_screen_they_are_pictures() {
     });
     let drawn: Vec<bool> = drawn.collect();
     assert_eq!(drawn, [false, true, true, true, false]);
+}
+
+/// Issue #533.
+#[test]
+fn a_table_of_contents_and_a_reference_say_where_they_start() {
+    let papers = papers_markup(&Papers {
+        path: "paper.pdf".into(),
+        pages: vec![2, 1],
+        said: "Budget, page ".into(),
+        own: true,
+        name: Some("budget".into()),
+        ..Papers::default()
+    });
+    let text = format!(
+        "#set document(title: \"Pack\")\n#set text(lang: \"en\")\n#set page(numbering: \"1\")\n#outline(title: none)\n\n= Agenda\n\nSee #ref(<budget>, form: \"page\").\n\n{}\n",
+        papers.unwrap()
+    );
+    let paper = paper();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.typ"), &text).unwrap();
+    std::fs::write(dir.path().join("paper.pdf"), &paper).unwrap();
+    let mut compiler = Compiler::open(&Location::find(dir.path()).unwrap()).unwrap();
+    let made = compiler.compile(&Default::default());
+    assert!(made.diagnostics.is_empty(), "{:?}", made.diagnostics);
+    let words = compiler.page_text(0).unwrap();
+    assert!(words.contains("page\u{a0}2"), "{words}");
+    let printed = compiler.printed();
+    let lines = printed.contents.iter().flat_map(|c| &c.lines);
+    let lines: Vec<_> = lines.map(|l| (&l.words[..], &l.page[..])).collect();
+    assert_eq!(lines, [("Agenda", "1"), ("Budget", "2")]);
+    // No heading shows on it.
+    assert_eq!(compiler.page_text(1).unwrap().trim(), "");
+    let standard = Some(PdfKind::Ua1);
+    let made = export(&text, Some(&paper), &ExportFormat::Pdf { standard });
+    assert_eq!(pages_of(made).unwrap().len(), 3);
+    let word = export(&text, Some(&paper), &ExportFormat::Docx);
+    let word = part(word, "word/document.xml");
+    let entry = word.split("PAGEREF budget").nth(1).unwrap();
+    let entry = &entry[..entry.find("</w:p>").unwrap()];
+    assert!(entry.contains("<w:t>2</w:t>"), "{entry}");
 }
 
 #[test]

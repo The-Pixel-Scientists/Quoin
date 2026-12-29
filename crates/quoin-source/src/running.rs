@@ -439,6 +439,19 @@ impl Document {
         })
     }
 
+    /// Patch that has the pages numbered, for references to say which, or
+    /// nothing where they are or a template sees to them.
+    pub(crate) fn ready_pages(&self) -> Option<Patch> {
+        let now = self.running();
+        let there = now.numbers.is_some() || now.look.is_some() || now.footer_by_hand;
+        let numbered = Running {
+            numbers: Some("\"1\"".into()),
+            top: false,
+            ..now
+        };
+        (!there).then(|| self.set_running(&numbered))?.ok()
+    }
+
     /// Patch that gives the pages this header, footer and number, in one
     /// `#set page(..)`. An edge written by hand is left as it is, so no
     /// number can go there. Apply it with [`Document::apply_locked`].

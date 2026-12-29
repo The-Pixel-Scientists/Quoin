@@ -45,6 +45,8 @@ In Expert, the **Outline** panel lists the headings of every file in the documen
 - **Cross-reference** lists every heading, figure, table, equation and numbered item in
   the whole document. Choose one, and it reads as on the page, such as "Table 1". The number
   follows any change, and stands before the table's caption as well.
+- To say the page instead, such as "page 12", choose **Its page** under **What it says**.
+  Pages without numbers get them at the foot then.
 - When you delete something that a cross-reference points at, the pages say `??` in
   its place, and the foot of the window says where. Click the reference to point it
   at something else. If the list of sources goes, **Put the list back** is there too.

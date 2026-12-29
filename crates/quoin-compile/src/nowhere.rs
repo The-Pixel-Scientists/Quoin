@@ -41,6 +41,8 @@ enum Why {
     Gone,
     /// What has it has no number to say. A link can still lead there.
     NoNumber,
+    /// The page it is on has none.
+    NoPageNumber,
     /// More than one thing has it.
     Several,
 }
@@ -187,7 +189,9 @@ impl Nowhere {
                 .iter()
                 .map(|it| {
                     let numbering = it.with::<dyn Refable>().map(|it| it.numbering().is_some());
-                    format!("{} {numbering:?} {rules}", it.func().name())
+                    let at = it.location();
+                    let page = at.is_some_and(|at| introspector.page_numbering(at).is_some());
+                    format!("{} {numbering:?} {rules} {page}", it.func().name())
                 })
                 .collect();
             let has = has.join("\n");
@@ -238,6 +242,13 @@ impl Nowhere {
                         ),
                         Vec::new(),
                     ),
+                    None if self.names[&place.name] == Why::NoPageNumber => (
+                        format!(
+                            "A reference says the page of “{}”, and the pages have no numbers, so they say {UNKNOWN} there.",
+                            place.name
+                        ),
+                        vec!["Put page numbers on under Settings.".into()],
+                    ),
                     None => (
                         format!(
                             "A reference points at “{}”, which {}, so the pages say {UNKNOWN} there.",
@@ -245,7 +256,7 @@ impl Nowhere {
                             match self.names[&place.name] {
                                 Why::Gone => "is not in the document",
                                 Why::Several => "is the name of more than one thing",
-                                Why::NoNumber => "has no number",
+                                Why::NoNumber | Why::NoPageNumber => "has no number",
                             }
                         ),
                         vec![
@@ -281,6 +292,9 @@ fn in_vain(message: &str) -> Option<Why> {
     }
     if label && message.ends_with("` occurs multiple times in the document") {
         return Some(Why::Several);
+    }
+    if message == "cannot reference without page numbering" {
+        return Some(Why::NoPageNumber);
     }
     let bare = message.starts_with("cannot reference ");
     bare.then_some(Why::NoNumber)

@@ -39,7 +39,7 @@ import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { dayIn, isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
-import { bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, hasAppendices, isIndented, isItem, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { hasNumbers, bibliographyCall, chapterFile, chaptersIn, CLAUSES, countingOf, fileFrom, hasAppendices, isIndented, isItem, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { GoToPage } from './GoToPage.tsx';
@@ -525,8 +525,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         if (why !== null) return why;
       }
     }
-    const to = e.op === 'insertReference' || e.op === 'pointReference' ? (names?.kind ?? targets.find((t) => t.name === e.label)?.kind) : undefined;
-    if (to !== 'heading' && to !== 'equation' && to !== 'item') return applyHere(e);
+    const to = (e.op === 'insertReference' || e.op === 'pointReference') && e.page ? 'page' : e.op === 'insertReference' || e.op === 'pointReference' ? (names?.kind ?? targets.find((t) => t.name === e.label)?.kind) : undefined;
+    if (to !== 'heading' && to !== 'equation' && to !== 'item' && to !== 'page') return applyHere(e);
     if (!rest?.main || !doc) return applyHere({ ...e, ready: to } as Edit);
     return (await editIn(doc.main, { op: 'readyReferences', kind: to })) ?? applyHere(e);
   };
@@ -733,7 +733,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   );
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
-    ({ kind, from, to, target, words }: ChipToChange) => {
+    ({ kind, from, to, target, words, page }: ChipToChange) => {
       const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === from) : undefined;
       if (kind === 'footnote' && !note) return say('This footnote is written by hand in Typst. Change it in the Typst view.', 'neutral');
       if (kind === 'entry') {
@@ -745,7 +745,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       }
       pane.current?.focus();
       if (kind === 'cite') readBibliography();
-      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}) } });
+      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}), ...(page ? { page } : {}) } });
       setAsking(kind === 'ref' ? 'reference' : kind === 'cite' ? 'citation' : kind);
     },
     [shown, readBibliography, say],
@@ -2552,6 +2552,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           path={adding?.path ?? null}
           at={adding?.at ?? 0}
           {...(pieceAt?.piece?.name === 'papers' ? { now: pieceAt.piece } : {})}
+          contents={Object.values(printed.contents ?? {}).some((all) => all.length > 0)}
+          taken={targets.map((t) => t.name)}
           english={isEnglish(written)}
           sizesOf={sizesOf}
           refused={addRefused}
@@ -2635,7 +2637,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       />
       <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} apply={applyReference} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} numbered={hasNumbers((rest?.main ?? shown?.view)?.running)} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}

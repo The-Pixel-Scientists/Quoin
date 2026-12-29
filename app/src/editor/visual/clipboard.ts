@@ -14,7 +14,7 @@ export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' 
 export type RichRun =
   | { text: string; marks?: RichMark[]; link?: string; colour?: string; /** In hundredths of that around it. */ size?: number; /** The code of the language they say they are in (issue #497). */ language?: string }
   /** `shown` is how it read, for a document that does not have what it points at. */
-  | { reference: string; words?: string; /** How a citation reads, when not as its style has it. */ form?: 'year' | 'prose'; shown: string }
+  | { reference: string; words?: string; /** How a citation reads, when not as its style has it, or a cross-reference that says the page. */ form?: 'year' | 'prose' | 'page'; shown: string }
   | { math: string }
   | { footnote: string }
   /** A mark for the index or the glossary (issue #307). */
@@ -169,7 +169,7 @@ class Reader {
     const shown = el.textContent ?? '';
     const { target, words, entry, form } = el.dataset;
     const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
-    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), ...(form === 'year' || form === 'prose' ? { form } : {}), shown });
+    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), ...(form === 'year' || form === 'prose' || form === 'page' ? { form } : {}), shown });
     else if (el.classList.contains('q-code-lines') && !around.small) {
       this.flush();
       this.blocks.push({ type: 'code', text: shown });

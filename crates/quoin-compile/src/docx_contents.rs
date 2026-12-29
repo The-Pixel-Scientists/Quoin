@@ -253,8 +253,16 @@ impl Writer<'_> {
                 words(&mut own(item), &mut said);
                 let said = plain(said.trim_start_matches([':', ' ', '\u{a0}']));
                 // They come in the order of the document.
-                let mut left = self.pages[*from..].iter();
-                let found = left.position(|(l, words, _)| *l == level && *words == said);
+                let left = &self.pages[*from..];
+                let found = left
+                    .iter()
+                    .position(|(l, words, _)| *l == level && *words == said);
+                // A heading that nothing shows of has no level here, as over
+                // the pages of a PDF.
+                let found = found.or_else(|| {
+                    let same = left.iter().position(|(_, words, _)| *words == said);
+                    same.filter(|_| level.is_none())
+                });
                 let page = found.map(|n| {
                     *from += n + 1;
                     self.pages[*from - 1].2.clone()

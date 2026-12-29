@@ -66,7 +66,8 @@ fn the_corpus_exports_to_archive_and_accessible_pdf() {
     let pages = quoin_compile::pdf_pages::pages_of(paper.clone()).unwrap();
     fs::write(minutes.join("paper.pdf"), paper).unwrap();
     let mut text =
-        "#set document(title: \"Minutes\")\n#set text(lang: \"en\")\n\n= Minutes\n".to_owned();
+        "#set document(title: \"Minutes\")\n#set text(lang: \"en\")\n\n= Minutes\n\n#outline()\n"
+            .to_owned();
     for own in [true, false] {
         let papers = quoin_source::papers_markup(&quoin_source::Papers {
             path: "paper.pdf".into(),
@@ -74,6 +75,7 @@ fn the_corpus_exports_to_archive_and_accessible_pdf() {
             wide: Vec::new(),
             said: "Report, page ".into(),
             own,
+            name: own.then(|| "report".into()),
         });
         text += &format!("\nThe report.\n\n{}\n", papers.unwrap());
     }
