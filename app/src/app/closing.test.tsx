@@ -66,6 +66,8 @@ async function changed(bySelf: boolean, trouble?: NotSaved, comments: string | n
   };
   render(<App backend={backend} />);
   const page = await screen.findByRole('textbox', { name: 'Text of main.typ' });
+  // Changes are followed for the comments that have been read.
+  if (comments) await screen.findByText(/^1 comment/);
   fireEvent.change(page, { target: { value: 'Changed' } });
   await waitFor(() => expect(shell.unsaved).toBe(true));
 }
