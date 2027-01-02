@@ -11,10 +11,11 @@ maintainer decides what gets built and is responsible for the result.
   saving a set of sample documents to prove that nothing in them is lost.
 - A person does not review every change. That includes changes to how Typst
   source is read or written, and to pinned libraries.
-- A second run of Claude reviews pull requests that change the most sensitive
-  code, in GitHub Actions. Its reviews are advice and block nothing.
-  The workflow holds one secret, the API key that pays for the runs.
-- Apart from that key, agents never have access to secrets, signing keys or
+- A second run of Claude, and Gemini, Google's AI model, each review pull
+  requests that change the most sensitive code, in GitHub Actions. Their
+  reviews are advice and block nothing. Each workflow holds one secret, the API
+  key that pays for its runs.
+- Apart from those keys, agents never have access to secrets, signing keys or
   anyone's private documents.
 - Other agent configuration is kept outside the repository. The standards
   agents work to are the same ones in this repository's contributing guide and

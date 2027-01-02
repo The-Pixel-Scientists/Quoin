@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Gemini reviews a pull request once, when it is opened or marked ready, if it
+# changes the Rust code or a workflow, as Claude does. To review anything
+# else, or to ask for a second look, run this workflow by hand with the pull
+# request's number.
+#
+# It is advice, and blocks nothing. What Gemini may do, the limits on each run
+# and the reasons for them are in the workflow this calls, which every Pixel
+# Scientists repository shares:
+# https://github.com/The-Pixel-Scientists/.github/blob/main/.github/workflows/gemini-review.yml
+
+name: Gemini review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+    paths:
+      - 'crates/**'
+      - 'src-tauri/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  gemini:
+    name: Gemini
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: The-Pixel-Scientists/.github/.github/workflows/gemini-review.yml@main
+    with:
+      number: ${{ inputs.number }}
+      focus: |
+        This is Quoin, a desktop editor for Typst documents. Take most care over:
+        - text lost or changed when a document is opened, edited or saved, since
+          a file must come back byte for byte apart from the edit
+        - crashes, hangs, and work lost when something fails
+        - security problems, including in workflows
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
